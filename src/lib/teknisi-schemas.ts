@@ -58,8 +58,8 @@ const rentalMachinesSchema = z.object({
   sn: z.string().trim().min(1, "Serial Number wajib diisi").max(120),
   machine_type: z.string().trim().min(1, "Tipe mesin wajib diisi").max(160),
   category: z.enum(["Sewa BW", "Sewa Color"]).default("Sewa BW"),
-  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
-  address: optStr(500),
+  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(500),
+  address: optStr(1500),
   branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
   start_date: optStr(40),
 });
@@ -67,8 +67,8 @@ const rentalMachinesSchema = z.object({
 const machineWithdrawalsSchema = z.object({
   sn: z.string().trim().min(1, "Serial Number wajib diisi").max(120),
   machine_type: z.string().trim().min(1, "Tipe mesin wajib diisi").max(160),
-  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
-  address: optStr(500),
+  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(500),
+  address: optStr(1500),
   branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
   withdrawal_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal tarik wajib YYYY-MM-DD"),
   reason: optStr(1000),

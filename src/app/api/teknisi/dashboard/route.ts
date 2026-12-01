@@ -14,9 +14,23 @@ export async function GET(request: Request) {
 
   const supabase = createServerSupabase();
 
+  const fetchAllMachines = async () => {
+    const rows: { id: string; category: string; branch_name: string }[] = [];
+    for (let from = 0; from < 10000; from += 1000) {
+      const { data, error } = await supabase
+        .from("tech_rental_machines")
+        .select("id, category, branch_name")
+        .range(from, from + 999);
+      if (error || !data || data.length === 0) break;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
+    return rows;
+  };
+
   const [
     branchesRes,
-    machinesRes,
+    allMachines,
     techniciansRes,
     serviceCallsRes,
     overtimeRes,
@@ -26,7 +40,7 @@ export async function GET(request: Request) {
     partReplacementsRes,
   ] = await Promise.all([
     supabase.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
-    supabase.from("tech_rental_machines").select("id, category, branch_name").limit(5000),
+    fetchAllMachines(),
     supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
     supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
     supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status").limit(2000),
@@ -37,7 +51,6 @@ export async function GET(request: Request) {
   ]);
 
   const branches = branchesRes.data || [];
-  const allMachines = machinesRes.data || [];
   const allTechs = techniciansRes.data || [];
   const allCalls = serviceCallsRes.data || [];
   const allOvertimes = overtimeRes.data || [];

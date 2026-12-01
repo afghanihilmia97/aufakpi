@@ -29,6 +29,21 @@ function normalizeKey(str: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+const MONTH_MAP: Record<string, string> = {
+  jan: "01", januari: "01", january: "01",
+  feb: "02", februari: "02", february: "02",
+  mar: "03", maret: "03", march: "03",
+  apr: "04", april: "04",
+  may: "05", mei: "05",
+  jun: "06", juni: "06", june: "06",
+  jul: "07", juli: "07", july: "07",
+  aug: "08", agu: "08", agt: "08", agustus: "08", august: "08",
+  sep: "09", sept: "09", september: "09",
+  oct: "10", okt: "10", oktober: "10", october: "10",
+  nov: "11", november: "11",
+  dec: "12", des: "12", desember: "12", december: "12",
+};
+
 function formatExcelDate(val: unknown): string {
   if (val == null || val === "") return "";
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -46,21 +61,32 @@ function formatExcelDate(val: unknown): string {
   const s = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   // Support DD/MM/YYYY or DD-MM-YYYY
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
   if (dmy) {
-    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    const yr = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${yr}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  // Support DD-MMM-YY or DD-MMM-YYYY (English & Indonesian months, e.g. 02-Nov-26, 1-Agu-29, 1-Des-29)
+  const dMonY = s.match(/^(\d{1,2})[\s\/\-]([a-zA-Z]+)[\s\/\-](\d{2,4})$/);
+  if (dMonY) {
+    const mon = MONTH_MAP[dMonY[2].toLowerCase()];
+    if (mon) {
+      const yr = dMonY[3].length === 2 ? `20${dMonY[3]}` : dMonY[3];
+      return `${yr}-${mon}-${dMonY[1].padStart(2, "0")}`;
+    }
   }
   return s;
 }
 
 const KEY_ALIASES: Record<string, string[]> = {
   sn: ["serial_number", "no_sn", "sn_mesin"],
-  machine_type: ["tipe_mesin", "type_mesin", "mesin"],
+  machine_type: ["tipe", "type", "tipe_mesin", "type_mesin", "mesin", "model"],
   category: ["kategori", "jenis_sewa"],
   client_pt: ["klien_pt", "nama_klien_pt", "klien", "perusahaan", "customer", "pt"],
-  client_name: ["nama_klien", "klien", "customer", "perusahaan", "klien_pt"],
+  client_name: ["nama_klien", "klien", "customer", "perusahaan", "klien_pt", "pt"],
   branch_name: ["cabang", "nama_cabang", "branch"],
   branch_id: ["cabang", "penempatan_cabang", "branch", "nama_cabang", "kode_cabang"],
+  start_date: ["awal_sewa", "mulai_sewa", "tanggal_mulai", "tanggal_mulai_sewa", "tgl_mulai", "tgl_sewa"],
   technician_name: ["nama_teknisi", "teknisi", "teknisi_ditugaskan"],
   part_name: ["nama_sparepart", "sparepart", "nama_part", "part"],
   qty: ["jumlah", "kuantitas"],
@@ -100,6 +126,7 @@ export function TechImportModal({
   const [fileName, setFileName] = useState("");
   const [parsedRows, setParsedRows] = useState<ParsedRowResult[]>([]);
   const [importing, setImporting] = useState(false);
+  const [progressText, setProgressText] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -247,7 +274,10 @@ export function TechImportModal({
             continue;
           }
 
-          const strVal = String(rawVal ?? "").trim();
+          const strVal =
+            f.key === "sn"
+              ? String(rawVal ?? "").replace(/\s+/g, " ").trim()
+              : String(rawVal ?? "").trim();
 
           if (f.type === "branch_name" || f.type === "branch_id") {
             if (!strVal) {
@@ -302,28 +332,49 @@ export function TechImportModal({
     if (validRows.length === 0) return;
     setImporting(true);
     setErrorMsg("");
+    setProgressText("");
+
+    const CHUNK_SIZE = 400;
+    let totalInserted = 0;
+    let totalUpdated = 0;
+    let totalSkipped = 0;
+    let totalFailed = 0;
+
     try {
-      const res = await fetch(`/api/teknisi/${moduleSlug}/import`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: validRows.map((r) => r.data) }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrorMsg(json.error || "Gagal mengimpor data ke database.");
-      } else {
-        const parts: string[] = [];
-        if (json.inserted > 0) parts.push(`${json.inserted} data baru ditambahkan`);
-        if (json.updated > 0) parts.push(`${json.updated} data diperbarui (anti-duplikat)`);
-        if (json.skipped > 0) parts.push(`${json.skipped} duplikat dilewati`);
-        if (json.failed > 0) parts.push(`${json.failed} baris gagal`);
-        onImported(`Import selesai: ${parts.join(", ") || "0 perubahan"}.`);
-        onClose();
+      for (let i = 0; i < validRows.length; i += CHUNK_SIZE) {
+        const chunk = validRows.slice(i, i + CHUNK_SIZE);
+        setProgressText(`Mengimpor ${Math.min(i + chunk.length, validRows.length)} / ${validRows.length} baris...`);
+
+        const res = await fetch(`/api/teknisi/${moduleSlug}/import`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rows: chunk.map((r) => r.data) }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setErrorMsg(json.error || `Gagal mengimpor batch pada baris ${i + 1}.`);
+          setImporting(false);
+          setProgressText("");
+          return;
+        }
+        totalInserted += Number(json.inserted || 0);
+        totalUpdated += Number(json.updated || 0);
+        totalSkipped += Number(json.skipped || 0);
+        totalFailed += Number(json.failed || 0);
       }
+
+      const parts: string[] = [];
+      if (totalInserted > 0) parts.push(`${totalInserted} data baru ditambahkan`);
+      if (totalUpdated > 0) parts.push(`${totalUpdated} data diperbarui (anti-duplikat)`);
+      if (totalSkipped > 0) parts.push(`${totalSkipped} duplikat dilewati`);
+      if (totalFailed > 0) parts.push(`${totalFailed} baris gagal`);
+      onImported(`Import selesai: ${parts.join(", ") || "0 perubahan"}.`);
+      onClose();
     } catch {
       setErrorMsg("Terjadi kesalahan jaringan saat mengimpor data.");
     } finally {
       setImporting(false);
+      setProgressText("");
     }
   }
 
@@ -489,7 +540,7 @@ export function TechImportModal({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              {importing ? "Mengimpor..." : `Import ${validRows.length} Baris Valid`}
+              {importing ? (progressText || "Mengimpor...") : `Import ${validRows.length} Baris Valid`}
             </button>
           </div>
         </div>

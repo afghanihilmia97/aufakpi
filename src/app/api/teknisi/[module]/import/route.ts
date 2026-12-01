@@ -46,8 +46,8 @@ export async function POST(request: Request, { params }: { params: { module: str
   if (!Array.isArray(body.rows) || body.rows.length === 0) {
     return NextResponse.json({ error: "Daftar baris import kosong." }, { status: 400 });
   }
-  if (body.rows.length > 2000) {
-    return NextResponse.json({ error: "Maksimal 2.000 baris per sekali import." }, { status: 400 });
+  if (body.rows.length > 5000) {
+    return NextResponse.json({ error: "Maksimal 5.000 baris per sekali import." }, { status: 400 });
   }
 
   const supabase = createServerSupabase();
@@ -136,22 +136,34 @@ export async function POST(request: Request, { params }: { params: { module: str
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     inserted = uniqueRows.length;
   } else if (params.module === "rental-machines") {
-    // Anti-duplikat berdasarkan Serial Number (sn)
+    // Anti-duplikat berdasarkan Serial Number (sn) + clamp panjang varchar sesuai skema DB
     const dedupMap = new Map<string, Record<string, unknown>>();
     for (const p of validPayloads) {
-      const snKey = String(p.sn || "").trim().toUpperCase();
-      dedupMap.set(snKey, { ...p, sn: String(p.sn || "").trim() });
+      const cleanSn = String(p.sn || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      const snKey = cleanSn.toUpperCase();
+      dedupMap.set(snKey, {
+        ...p,
+        sn: cleanSn,
+        machine_type: String(p.machine_type || "").trim().slice(0, 120),
+        client_pt: String(p.client_pt || "").trim().slice(0, 200),
+        branch_name: String(p.branch_name || "").trim().slice(0, 80),
+        start_date: p.start_date ? String(p.start_date).trim().slice(0, 40) : null,
+      });
     }
     const uniqueRows = Array.from(dedupMap.values());
     skipped = validPayloads.length - uniqueRows.length;
 
-    const { data: existingRows } = await supabase
-      .from("tech_rental_machines")
-      .select("id, sn")
-      .limit(5000);
     const existingBySn = new Map<string, string>();
-    for (const r of existingRows || []) {
-      if (r.sn) existingBySn.set(String(r.sn).trim().toUpperCase(), r.id);
+    for (let from = 0; from < 10000; from += 1000) {
+      const { data: existingRows, error: fetchErr } = await supabase
+        .from("tech_rental_machines")
+        .select("id, sn")
+        .range(from, from + 999);
+      if (fetchErr || !existingRows || existingRows.length === 0) break;
+      for (const r of existingRows) {
+        if (r.sn) existingBySn.set(String(r.sn).trim().toUpperCase(), r.id);
+      }
+      if (existingRows.length < 1000) break;
     }
 
     const toInsert: Record<string, unknown>[] = [];

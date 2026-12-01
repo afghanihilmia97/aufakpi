@@ -39,24 +39,33 @@ export async function GET(request: Request, { params }: { params: { module: stri
   const branchIdParam = searchParams.get("branchId");
 
   const supabase = createServerSupabase();
-  let query = supabase.from(mod.table).select(mod.select);
+  const PAGE_SIZE = 1000;
+  const MAX_ROWS = 10000;
+  const allRows: unknown[] = [];
 
-  for (const ord of mod.orderBy) {
-    query = query.order(ord.column, { ascending: ord.ascending });
-  }
+  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
+    let query = supabase.from(mod.table).select(mod.select);
 
-  if (mod.branchColumn && branchParam && branchParam !== "ALL") {
-    query = query.eq(mod.branchColumn, branchParam);
-  }
-  if (params.module === "technicians" && branchIdParam && branchIdParam !== "ALL") {
-    query = query.eq("branch_id", branchIdParam);
-  }
+    for (const ord of mod.orderBy) {
+      query = query.order(ord.column, { ascending: ord.ascending });
+    }
 
-  const { data, error } = await query.limit(2000);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (mod.branchColumn && branchParam && branchParam !== "ALL") {
+      query = query.eq(mod.branchColumn, branchParam);
+    }
+    if (params.module === "technicians" && branchIdParam && branchIdParam !== "ALL") {
+      query = query.eq("branch_id", branchIdParam);
+    }
+
+    const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
 
   return NextResponse.json({
-    data: data || [],
+    data: allRows,
     viewer: { role: profile.role, full_name: profile.full_name, id: profile.id },
   });
 }
