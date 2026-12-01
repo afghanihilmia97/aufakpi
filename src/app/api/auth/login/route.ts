@@ -55,7 +55,7 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase
     .from("users")
-    .select("is_active")
+    .select("is_active, role")
     .eq("id", data.user.id)
     .maybeSingle();
 
@@ -64,5 +64,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Akun Anda sedang dinonaktifkan." }, { status: 403 });
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, role: profile?.role || null });
 }

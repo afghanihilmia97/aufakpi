@@ -1,0 +1,760 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { Download, Plus, Search, X, Image as ImageIcon } from "lucide-react";
+
+export interface BranchOption {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export type FieldType =
+  | "text"
+  | "textarea"
+  | "date"
+  | "number"
+  | "select"
+  | "branch_name"
+  | "branch_id"
+  | "checkbox"
+  | "file";
+
+export interface CrudField {
+  key: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  placeholder?: string;
+  options?: { value: string; label: string }[];
+  defaultValue?: string | number | boolean;
+  colSpan?: 1 | 2;
+  step?: string;
+}
+
+export interface CrudColumn<T = Record<string, unknown>> {
+  key: string;
+  label: string;
+  csvValue?: (row: T) => string | number;
+  render?: (row: T) => React.ReactNode;
+  className?: string;
+}
+
+export interface SummaryCard {
+  label: string;
+  value: string | number;
+  accent?: "navy" | "sky" | "emerald" | "amber" | "rose";
+}
+
+export interface TechCrudProps<T extends Record<string, unknown> = Record<string, unknown>> {
+  moduleSlug: string;
+  title: string;
+  subtitle: string;
+  csvFilename: string;
+  fields: CrudField[];
+  columns: CrudColumn<T>[];
+  branchFilterMode?: "branch_name" | "branch_id" | "none";
+  managerOnlyWrite?: boolean;
+  computeSummary?: (rows: T[]) => SummaryCard[];
+  renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
+  renderRowActions?: (row: T, helpers: { quickPatch: (id: string, patch: Record<string, unknown>, msg?: string) => Promise<void>; canManage: boolean }) => React.ReactNode;
+}
+
+export function formatRupiah(value: unknown): string {
+  const num = Number(value || 0);
+  if (Number.isNaN(num)) return "Rp 0";
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(num);
+}
+
+export function calculateTenure(joinDateStr?: string | null): string {
+  if (!joinDateStr) return "-";
+  const join = new Date(joinDateStr);
+  if (Number.isNaN(join.getTime())) return "-";
+  const now = new Date();
+  let months = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
+  if (now.getDate() < join.getDate()) months -= 1;
+  if (months < 0) return "Belum mulai";
+  const years = Math.floor(months / 12);
+  const remMonths = months % 12;
+  if (years === 0) return `${remMonths} bln`;
+  if (remMonths === 0) return `${years} thn`;
+  return `${years} thn ${remMonths} bln`;
+}
+
+const CARD_ACCENT: Record<string, string> = {
+  navy: "border-slate-200 text-[#0B1F3A]",
+  sky: "border-sky-200 text-sky-800",
+  emerald: "border-emerald-200 text-emerald-800",
+  amber: "border-amber-200 text-amber-800",
+  rose: "border-rose-200 text-rose-800",
+};
+
+function toCsvCell(val: unknown): string {
+  const str = val == null ? "" : String(val);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function TechCrudModule<T extends Record<string, unknown> = Record<string, unknown>>({
+  moduleSlug,
+  title,
+  subtitle,
+  csvFilename,
+  fields,
+  columns,
+  branchFilterMode = "branch_name",
+  managerOnlyWrite = false,
+  computeSummary,
+  renderFormExtra,
+  renderRowActions,
+}: TechCrudProps<T>) {
+  const [rows, setRows] = useState<T[]>([]);
+  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [viewerRole, setViewerRole] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const [branchFilter, setBranchFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  const buildEmptyForm = (branchList: BranchOption[]) => {
+    const obj: Record<string, unknown> = {};
+    const today = new Date().toISOString().slice(0, 10);
+    for (const f of fields) {
+      if (f.defaultValue !== undefined) {
+        obj[f.key] = f.defaultValue;
+      } else if (f.type === "date") {
+        obj[f.key] = f.required ? today : "";
+      } else if (f.type === "checkbox") {
+        obj[f.key] = true;
+      } else if (f.type === "number") {
+        obj[f.key] = 0;
+      } else if (f.type === "branch_name") {
+        obj[f.key] = branchList[0]?.name || "";
+      } else if (f.type === "branch_id") {
+        obj[f.key] = branchList[0]?.id || "";
+      } else if (f.type === "select" && f.options?.[0]) {
+        obj[f.key] = f.options[0].value;
+      } else {
+        obj[f.key] = "";
+      }
+    }
+    return obj;
+  };
+
+  const [form, setForm] = useState<Record<string, unknown>>(() => buildEmptyForm([]));
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    if (!previewUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewUrl(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewUrl]);
+
+  async function loadAll() {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const qs = new URLSearchParams();
+      if (branchFilter !== "ALL") {
+        if (branchFilterMode === "branch_name") qs.set("branch", branchFilter);
+        if (branchFilterMode === "branch_id") qs.set("branchId", branchFilter);
+      }
+      const queryStr = qs.toString() ? `?${qs.toString()}` : "";
+
+      const [dataRes, branchRes] = await Promise.all([
+        fetch(`/api/teknisi/${moduleSlug}${queryStr}`),
+        fetch("/api/teknisi/branches"),
+      ]);
+
+      const dataJson = await dataRes.json();
+      const branchJson = await branchRes.json();
+
+      if (!dataRes.ok) {
+        setErrorMsg(dataJson.error || "Gagal memuat data.");
+      }
+
+      const loadedBranches: BranchOption[] = branchRes.ok ? branchJson.data || [] : [];
+      setBranches(loadedBranches);
+      setRows((dataJson.data || []) as T[]);
+      if (dataJson.viewer?.role) setViewerRole(dataJson.viewer.role);
+
+      setForm((prev) => {
+        const next = { ...prev };
+        for (const f of fields) {
+          if (f.type === "branch_name" && !next[f.key] && loadedBranches[0]?.name) {
+            next[f.key] = loadedBranches[0].name;
+          }
+          if (f.type === "branch_id" && !next[f.key] && loadedBranches[0]?.id) {
+            next[f.key] = loadedBranches[0].id;
+          }
+        }
+        return next;
+      });
+    } catch {
+      setErrorMsg("Koneksi bermasalah saat memuat data.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleSlug, branchFilter]);
+
+  const canManage = viewerRole === "ADMIN" || viewerRole === "MANAGER_TEKNISI";
+  const canWrite = managerOnlyWrite ? canManage : canManage || viewerRole === "TEKNISI";
+
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((row) => {
+      const text = columns
+        .map((c) => (c.csvValue ? String(c.csvValue(row) ?? "") : String(row[c.key] ?? "")))
+        .join(" ")
+        .toLowerCase();
+      return text.includes(q);
+    });
+  }, [rows, debouncedSearch, columns]);
+
+  const summaryCards = useMemo(() => {
+    return computeSummary ? computeSummary(filtered) : [];
+  }, [computeSummary, filtered]);
+
+  async function handleFileUpload(fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingKey(fieldKey);
+    setErrorMsg("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const json = await res.json();
+      if (res.ok && json.url) {
+        setForm((prev) => ({ ...prev, [fieldKey]: json.url }));
+      } else {
+        setErrorMsg(json.error || "Gagal mengunggah file.");
+      }
+    } catch {
+      setErrorMsg("Gagal mengunggah file.");
+    } finally {
+      setUploadingKey(null);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const payload: Record<string, unknown> = {};
+      for (const f of fields) {
+        const val = form[f.key];
+        if (f.type === "number") {
+          payload[f.key] = val === "" || val == null ? 0 : Number(val);
+        } else if (f.type === "checkbox") {
+          payload[f.key] = Boolean(val);
+        } else {
+          payload[f.key] = val === "" ? null : val;
+        }
+      }
+
+      const method = editingId ? "PATCH" : "POST";
+      const body = editingId ? { id: editingId, ...payload } : payload;
+
+      const res = await fetch(`/api/teknisi/${moduleSlug}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setStatusMsg(editingId ? "Data berhasil diperbarui." : "Data baru berhasil ditambahkan.");
+        setEditingId(null);
+        setForm(buildEmptyForm(branches));
+        setShowForm(false);
+        loadAll();
+      } else {
+        setErrorMsg(json.error || "Gagal menyimpan data.");
+      }
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menyimpan data.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function quickPatch(id: string, patch: Record<string, unknown>, successText = "Status diperbarui.") {
+    setErrorMsg("");
+    setStatusMsg("");
+    const res = await fetch(`/api/teknisi/${moduleSlug}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...patch }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setStatusMsg(successText);
+      loadAll();
+    } else {
+      setErrorMsg(json.error || "Gagal memperbarui data.");
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!window.confirm("Yakin ingin menghapus data ini?")) return;
+    setErrorMsg("");
+    setStatusMsg("");
+    const res = await fetch(`/api/teknisi/${moduleSlug}?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setStatusMsg("Data berhasil dihapus.");
+      loadAll();
+    } else {
+      setErrorMsg(json.error || "Gagal menghapus data.");
+    }
+  }
+
+  function handleEdit(row: T) {
+    const next: Record<string, unknown> = {};
+    for (const f of fields) {
+      const val = row[f.key];
+      if (f.type === "checkbox") next[f.key] = Boolean(val);
+      else if (f.type === "number") next[f.key] = val ?? 0;
+      else next[f.key] = val ?? "";
+    }
+    setEditingId(String(row.id));
+    setForm(next);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleExportCsv() {
+    const headers = ["No", ...columns.map((c) => c.label)];
+    const lines = [
+      headers.map(toCsvCell).join(","),
+      ...filtered.map((row, idx) =>
+        [
+          idx + 1,
+          ...columns.map((c) => (c.csvValue ? c.csvValue(row) : row[c.key] ?? "")),
+        ]
+          .map(toCsvCell)
+          .join(",")
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${csvFilename}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0B1F3A]">{title}</h1>
+          <p className="text-sm text-slate-600">{subtitle}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => {
+                if (showForm && !editingId) {
+                  setShowForm(false);
+                } else {
+                  setEditingId(null);
+                  setForm(buildEmptyForm(branches));
+                  setShowForm(true);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              {showForm && !editingId ? "Tutup Form" : "Tambah Data"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      {summaryCards.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {summaryCards.map((card) => (
+            <div
+              key={card.label}
+              className={`bg-white rounded-2xl border p-4 ${CARD_ACCENT[card.accent || "navy"]}`}
+            >
+              <div className="text-xs font-semibold opacity-80">{card.label}</div>
+              <div className="text-xl font-extrabold mt-0.5">{card.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Feedback Banner */}
+      {(statusMsg || errorMsg) && (
+        <div className="space-y-2">
+          {statusMsg && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
+              <span>{statusMsg}</span>
+              <button type="button" onClick={() => setStatusMsg("")} aria-label="Tutup notifikasi" className="p-1 cursor-pointer">
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 flex items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg("")} aria-label="Tutup error" className="p-1 cursor-pointer">
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Form Tambah / Edit */}
+      {showForm && canWrite && (
+        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#0B1F3A]">
+              {editingId ? "Edit Data" : "Tambah Data Baru"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              aria-label="Tutup form"
+              className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-4 h-4 text-slate-600" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {fields.map((f) => {
+              const spanClass = f.colSpan === 2 ? "sm:col-span-2" : "";
+              const id = `tech-field-${f.key}`;
+              return (
+                <div key={f.key} className={spanClass}>
+                  {f.type !== "checkbox" && (
+                    <label htmlFor={id} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      {f.label} {f.required && <span className="text-rose-600">*</span>}
+                    </label>
+                  )}
+
+                  {f.type === "textarea" ? (
+                    <textarea
+                      id={id}
+                      rows={2}
+                      required={f.required}
+                      placeholder={f.placeholder}
+                      value={String(form[f.key] ?? "")}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                    />
+                  ) : f.type === "select" ? (
+                    <select
+                      id={id}
+                      required={f.required}
+                      value={String(form[f.key] ?? "")}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+                    >
+                      {(f.options || []).map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  ) : f.type === "branch_name" ? (
+                    <select
+                      id={id}
+                      required={f.required}
+                      value={String(form[f.key] ?? "")}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+                    >
+                      <option value="">Pilih Cabang</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.name}>{b.name} ({b.code})</option>
+                      ))}
+                    </select>
+                  ) : f.type === "branch_id" ? (
+                    <select
+                      id={id}
+                      required={f.required}
+                      value={String(form[f.key] ?? "")}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+                    >
+                      <option value="">Pilih Cabang</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                      ))}
+                    </select>
+                  ) : f.type === "checkbox" ? (
+                    <label htmlFor={id} className="flex items-center gap-2 pt-5 text-xs font-semibold text-[#0B1F3A] cursor-pointer">
+                      <input
+                        id={id}
+                        type="checkbox"
+                        checked={Boolean(form[f.key])}
+                        onChange={(e) => setForm({ ...form, [f.key]: e.target.checked })}
+                        className="w-4 h-4 rounded cursor-pointer"
+                      />
+                      <span>{f.label}</span>
+                    </label>
+                  ) : f.type === "file" ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        id={id}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.pdf"
+                        onChange={(e) => handleFileUpload(f.key, e)}
+                        className="text-xs w-full"
+                      />
+                      {uploadingKey === f.key && <span className="text-[11px] text-sky-700 shrink-0">Upload...</span>}
+                      {Boolean(form[f.key]) && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewUrl(String(form[f.key]))}
+                          className="text-[11px] font-semibold text-emerald-700 underline shrink-0 cursor-pointer"
+                        >
+                          Lihat
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <input
+                      id={id}
+                      type={f.type}
+                      step={f.step}
+                      required={f.required}
+                      placeholder={f.placeholder}
+                      value={String(form[f.key] ?? "")}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {renderFormExtra && renderFormExtra(form)}
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={saving || uploadingKey !== null}
+              className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "Simpan Data"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              className="px-4 py-2 rounded-xl border text-xs hover:bg-slate-50 cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter & Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              type="text"
+              aria-label="Cari data"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari data di tabel..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs bg-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {branchFilterMode !== "none" && (
+              <select
+                aria-label="Filter Cabang"
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+              >
+                <option value="ALL">Semua Cabang ({branches.length})</option>
+                {branches.map((b) => (
+                  <option
+                    key={b.id}
+                    value={branchFilterMode === "branch_id" ? b.id : b.name}
+                  >
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="text-xs text-slate-600 font-semibold">
+              {filtered.length} data
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left whitespace-nowrap">
+            <thead className="bg-[#0B1F3A] text-white">
+              <tr>
+                <th className="p-2.5">No</th>
+                {columns.map((c) => (
+                  <th key={c.key} className="p-2.5">{c.label}</th>
+                ))}
+                {(canWrite || canManage) && <th className="p-2.5 text-center">Aksi</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={columns.length + 2} className="p-6 text-center text-slate-500">
+                    Memuat data...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={columns.length + 2} className="p-6 text-center text-slate-500">
+                    Belum ada data yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((row, idx) => (
+                  <tr key={String(row.id)} className="border-b hover:bg-slate-50/70 align-top">
+                    <td className="p-2.5">{idx + 1}</td>
+                    {columns.map((c) => (
+                      <td key={c.key} className={`p-2.5 ${c.className || ""}`}>
+                        {c.render ? (
+                          c.render(row)
+                        ) : c.key === "file_url" || c.key === "signature_url" ? (
+                          row[c.key] ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewUrl(String(row[c.key]))}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" aria-hidden="true" /> Lihat
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )
+                        ) : (
+                          String(row[c.key] ?? "-")
+                        )}
+                      </td>
+                    ))}
+                    {(canWrite || canManage) && (
+                      <td className="p-2.5 text-center">
+                        <div className="flex flex-wrap items-center justify-center gap-1">
+                          {renderRowActions && renderRowActions(row, { quickPatch, canManage })}
+                          {canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(row)}
+                              className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold hover:bg-sky-100 cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(String(row.id))}
+                              className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal Preview File */}
+      {previewUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setPreviewUrl(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Lampiran"
+        >
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b pb-2">
+              <span className="font-bold text-sm text-[#0B1F3A]">Preview Lampiran</span>
+              <button
+                type="button"
+                onClick={() => setPreviewUrl(null)}
+                aria-label="Tutup preview"
+                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {previewUrl.toLowerCase().endsWith(".pdf") ? (
+              <iframe src={previewUrl} className="w-full h-[70vh] rounded-xl border" title="Preview PDF" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewUrl} alt="Lampiran" className="max-h-[70vh] mx-auto rounded-xl object-contain" />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -26,7 +26,11 @@ export default function LoginPage() {
       setError(json.error || "NIP atau password tidak valid.");
       return;
     }
-    router.push("/dashboard");
+    const target =
+      json.role === "MANAGER_TEKNISI" || json.role === "TEKNISI"
+        ? "/teknisi/dashboard"
+        : "/dashboard";
+    router.push(target);
     router.refresh();
   }
 

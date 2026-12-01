@@ -1,0 +1,145 @@
+import { NextResponse } from "next/server";
+import { createServerSupabase } from "@/lib/supabase/server";
+import { getSessionProfile, hasRole } from "@/lib/auth-server";
+
+export async function GET(request: Request) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRole(profile, ["ADMIN", "MANAGER_TEKNISI", "TEKNISI"])) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const branchParam = searchParams.get("branch") || "ALL";
+
+  const supabase = createServerSupabase();
+
+  const [
+    branchesRes,
+    machinesRes,
+    techniciansRes,
+    serviceCallsRes,
+    overtimeRes,
+    claimsRes,
+    pmRes,
+    serviceReportsRes,
+  ] = await Promise.all([
+    supabase.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
+    supabase.from("tech_rental_machines").select("id, category, branch_name").limit(5000),
+    supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
+    supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
+    supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status").limit(2000),
+    supabase.from("tech_operational_claims").select("id, branch_name, amount, status").limit(2000),
+    supabase.from("tech_pm_reports").select("id, branch_name").limit(2000),
+    supabase.from("tech_service_reports").select("id, branch_name").limit(2000),
+  ]);
+
+  const branches = branchesRes.data || [];
+  const allMachines = machinesRes.data || [];
+  const allTechs = techniciansRes.data || [];
+  const allCalls = serviceCallsRes.data || [];
+  const allOvertimes = overtimeRes.data || [];
+  const allClaims = claimsRes.data || [];
+  const allPm = pmRes.data || [];
+  const allServiceReports = serviceReportsRes.data || [];
+
+  const isFiltered = branchParam !== "ALL";
+  const matchBranch = (b?: string | null) => !isFiltered || (b || "").toLowerCase() === branchParam.toLowerCase();
+
+  const filteredMachines = allMachines.filter((m) => matchBranch(m.branch_name));
+  const filteredTechs = allTechs.filter((t) => {
+    if (!isFiltered) return true;
+    const rel = t.branch as unknown as { name?: string } | { name?: string }[] | null;
+    const bName = Array.isArray(rel) ? rel[0]?.name : rel?.name;
+    return matchBranch(bName);
+  });
+  const filteredCalls = allCalls.filter((c) => matchBranch(c.branch_name));
+  const filteredOvertimes = allOvertimes.filter((o) => matchBranch(o.branch_name));
+  const filteredClaims = allClaims.filter((c) => matchBranch(c.branch_name));
+  const filteredPm = allPm.filter((p) => matchBranch(p.branch_name));
+  const filteredReports = allServiceReports.filter((r) => matchBranch(r.branch_name));
+
+  let bwMachines = 0;
+  let colorMachines = 0;
+  for (const m of filteredMachines) {
+    if (m.category === "Sewa Color") colorMachines++;
+    else bwMachines++;
+  }
+
+  const activeTechnicians = filteredTechs.filter((t) => t.is_active).length;
+  const openServiceCalls = filteredCalls.filter(
+    (c) => !["Selesai", "Done", "Closed"].includes(String(c.status || ""))
+  ).length;
+
+  let totalOvertimeAmount = 0;
+  let totalOvertimeHours = 0;
+  let pendingOvertime = 0;
+  for (const o of filteredOvertimes) {
+    totalOvertimeAmount += Number(o.total_amount || 0);
+    totalOvertimeHours += Number(o.duration_hours || 0);
+    if (o.status === "Pending") pendingOvertime++;
+  }
+
+  let totalClaimsAmount = 0;
+  let pendingClaims = 0;
+  for (const c of filteredClaims) {
+    totalClaimsAmount += Number(c.amount || 0);
+    if (c.status === "Pending") pendingClaims++;
+  }
+
+  // Distribusi Mesin per Cabang (always covers all branches, highlighted or filtered)
+  const branchMap = new Map<string, { branch: string; code: string; total: number; bw: number; color: number }>();
+  for (const b of branches) {
+    branchMap.set(b.name.toLowerCase(), {
+      branch: b.name,
+      code: b.code,
+      total: 0,
+      bw: 0,
+      color: 0,
+    });
+  }
+  for (const m of allMachines) {
+    const key = (m.branch_name || "Lainnya").toLowerCase();
+    const existing = branchMap.get(key) || {
+      branch: m.branch_name || "Lainnya",
+      code: (m.branch_name || "OTH").slice(0, 3).toUpperCase(),
+      total: 0,
+      bw: 0,
+      color: 0,
+    };
+    existing.total++;
+    if (m.category === "Sewa Color") existing.color++;
+    else existing.bw++;
+    branchMap.set(key, existing);
+  }
+
+  const branchDistribution = Array.from(branchMap.values()).filter((row) =>
+    isFiltered ? row.branch.toLowerCase() === branchParam.toLowerCase() : true
+  );
+
+  return NextResponse.json({
+    branches,
+    kpi: {
+      totalMachines: filteredMachines.length,
+      bwMachines,
+      colorMachines,
+      activeTechnicians,
+      totalTechnicians: filteredTechs.length,
+      openServiceCalls,
+      totalServiceCalls: filteredCalls.length,
+      totalOvertimeAmount,
+      totalOvertimeHours,
+      pendingOvertime,
+      totalClaimsAmount,
+      pendingClaims,
+      totalPmReports: filteredPm.length,
+      totalServiceReports: filteredReports.length,
+    },
+    branchDistribution,
+    categoryDistribution: [
+      { name: "Sewa BW", value: bwMachines },
+      { name: "Sewa Color", value: colorMachines },
+    ],
+    recentServiceCalls: filteredCalls.slice(0, 8),
+  });
+}

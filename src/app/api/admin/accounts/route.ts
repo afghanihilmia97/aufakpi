@@ -7,7 +7,7 @@ const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
   password: z.string().min(8, "Password minimal 8 karakter"),
   full_name: z.string().trim().min(2).max(120),
-  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING"]),
+  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "TEKNISI"]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
   regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
@@ -32,19 +32,22 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const profile = await getSessionProfile();
-  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING"])) {
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI"])) {
     return NextResponse.json({ error: "Hanya Admin atau Manager yang dapat membuat akun." }, { status: 403 });
   }
 
   const parsed = createAccountSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  // Manager hanya boleh membuat akun bawahannya: Manager Marketing -> MARKETING, Manager Sales -> SALES
+  // Manager hanya boleh membuat akun bawahannya: Manager Marketing -> MARKETING, Manager Sales -> SALES, Manager Teknisi -> TEKNISI
   if (profile!.role === "MANAGER_MARKETING" && parsed.data.role !== "MARKETING") {
     return NextResponse.json({ error: "Manager Marketing hanya dapat membuat akun Marketing." }, { status: 403 });
   }
   if (profile!.role === "MANAGER_SALES" && parsed.data.role !== "SALES") {
     return NextResponse.json({ error: "Manager Sales hanya dapat membuat akun Sales." }, { status: 403 });
+  }
+  if (profile!.role === "MANAGER_TEKNISI" && parsed.data.role !== "TEKNISI") {
+    return NextResponse.json({ error: "Manager Teknisi hanya dapat membuat akun Teknisi." }, { status: 403 });
   }
 
   const nipUpper = parsed.data.nip.toUpperCase();
@@ -105,6 +108,14 @@ export async function POST(request: Request) {
         is_active: true,
       });
     }
+  }
+  if (parsed.data.role === "TEKNISI") {
+    await admin.from("tech_technicians").insert({
+      user_id: authCreated.user.id,
+      name: parsed.data.full_name,
+      employment_status: "Tetap",
+      is_active: true,
+    });
   }
 
   await logAudit({

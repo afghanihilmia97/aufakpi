@@ -73,13 +73,18 @@ export default function MasterDataPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#0B1F3A]">Master Data — Akun Login (NIP &amp; Password)</h1>
-        <p className="text-sm text-slate-500">Buat, edit NIP, reset password, nonaktifkan, atau hapus akun Sales, Marketing, Manager Sales, dan Manager Marketing.</p>
+        <p className="text-sm text-slate-500">Buat, edit NIP, reset password, nonaktifkan, atau hapus akun Sales, Marketing, Manager Sales, Manager Marketing, Manager Teknisi, dan Teknisi.</p>
       </div>
       {msg && <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-sm">{msg}</div>}
 
       <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold">
-          <option value="SALES">Sales</option><option value="MARKETING">Marketing</option><option value="MANAGER_SALES">Manager Sales</option><option value="MANAGER_MARKETING">Manager Marketing</option>
+          <option value="SALES">Sales</option>
+          <option value="MARKETING">Marketing</option>
+          <option value="MANAGER_SALES">Manager Sales</option>
+          <option value="MANAGER_MARKETING">Manager Marketing</option>
+          <option value="MANAGER_TEKNISI">Manager Teknisi</option>
+          <option value="TEKNISI">Teknisi</option>
         </select>
         <input type="text" required placeholder="Nama Lengkap" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
         <select value={form.regional_id} onChange={(e) => setForm({ ...form, regional_id: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs bg-white">

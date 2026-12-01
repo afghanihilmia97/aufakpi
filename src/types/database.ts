@@ -1,4 +1,11 @@
-export type UserRole = "ADMIN" | "MANAGER_SALES" | "MANAGER_MARKETING" | "MARKETING" | "SALES";
+export type UserRole =
+  | "ADMIN"
+  | "MANAGER_SALES"
+  | "MANAGER_MARKETING"
+  | "MARKETING"
+  | "SALES"
+  | "MANAGER_TEKNISI"
+  | "TEKNISI";
 
 export type TransactionCategory =
   | "JUAL_BARU"

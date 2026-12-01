@@ -1,0 +1,257 @@
+import { z } from "zod";
+
+const optStr = (max = 500) =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+
+const optDate = () =>
+  z.preprocess(
+    (v) => (v === "" ? null : v),
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal wajib YYYY-MM-DD").nullable().optional()
+  );
+
+const optUuid = () =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable().optional());
+
+const optNum = (min = 0) =>
+  z.preprocess(
+    (v) => (v === undefined ? undefined : v === "" || v === null ? 0 : typeof v === "string" ? Number(v) : v),
+    z.number().min(min).optional()
+  );
+
+const optInt = (min = 0) =>
+  z.preprocess(
+    (v) => (v === undefined ? undefined : v === "" || v === null ? 0 : typeof v === "string" ? Number(v) : v),
+    z.number().int().min(min).optional()
+  );
+
+export interface TechModuleConfig {
+  table: string;
+  select: string;
+  orderBy: { column: string; ascending: boolean }[];
+  hasCreatedBy: boolean;
+  branchColumn?: string;
+  managerOnlyWrite?: boolean;
+  createSchema: z.ZodObject<z.ZodRawShape>;
+  updateSchema: z.ZodObject<z.ZodRawShape>;
+}
+
+const branchesSchema = z.object({
+  code: z.string().trim().min(2, "Kode cabang minimal 2 karakter").max(20).transform((v) => v.toUpperCase()),
+  name: z.string().trim().min(2, "Nama cabang wajib diisi").max(120),
+  address: optStr(500),
+  pic: optStr(120),
+  is_active: z.boolean().optional().default(true),
+});
+
+const techniciansSchema = z.object({
+  name: z.string().trim().min(2, "Nama teknisi wajib diisi").max(160),
+  join_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal masuk wajib YYYY-MM-DD"),
+  employment_status: z.enum(["Tetap", "Kontrak"]).default("Tetap"),
+  birth_date: optDate(),
+  phone: optStr(40),
+  address: optStr(500),
+  branch_id: optUuid(),
+  is_active: z.boolean().optional().default(true),
+});
+
+const rentalMachinesSchema = z.object({
+  sn: z.string().trim().min(1, "Serial Number wajib diisi").max(120),
+  machine_type: z.string().trim().min(1, "Tipe mesin wajib diisi").max(160),
+  category: z.enum(["Sewa BW", "Sewa Color"]).default("Sewa BW"),
+  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
+  address: optStr(500),
+  branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
+  start_date: optStr(40),
+});
+
+const machineWithdrawalsSchema = z.object({
+  sn: z.string().trim().min(1, "Serial Number wajib diisi").max(120),
+  machine_type: z.string().trim().min(1, "Tipe mesin wajib diisi").max(160),
+  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
+  address: optStr(500),
+  branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
+  withdrawal_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal tarik wajib YYYY-MM-DD"),
+  reason: optStr(1000),
+});
+
+const partReplacementsSchema = z.object({
+  client_name: z.string().trim().min(1, "Nama Klien wajib diisi").max(200),
+  machine_type: z.string().trim().min(1, "Tipe mesin wajib diisi").max(160),
+  sn: optStr(120),
+  part_name: z.string().trim().min(1, "Nama sparepart wajib diisi").max(200),
+  qty: optInt(1).default(1),
+  damage_desc: optStr(1000),
+  status: z.string().trim().min(1).max(60).default("Proses"),
+  branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
+  file_url: optStr(1000),
+  signature_url: optStr(1000),
+});
+
+const serviceCallsSchema = z.object({
+  client_name: z.string().trim().min(1, "Nama Klien wajib diisi").max(200),
+  issue: z.string().trim().min(1, "Keluhan / kerusakan wajib diisi").max(1500),
+  machine_type: optStr(160),
+  address: optStr(500),
+  contact: optStr(100),
+  technician_name: optStr(160),
+  technician_wa: optStr(40),
+  branch_name: optStr(120),
+  status: z.string().trim().min(1).max(60).default("Menunggu antrian"),
+});
+
+const serviceReportsSchema = z.object({
+  client_name: z.string().trim().min(1, "Nama Klien wajib diisi").max(200),
+  machine_type: optStr(160),
+  sn: optStr(120),
+  issue: optStr(1500),
+  action_taken: optStr(1500),
+  technician_name: optStr(160),
+  report_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal laporan wajib YYYY-MM-DD"),
+  branch_name: optStr(120),
+  file_url: optStr(1000),
+  signature_url: optStr(1000),
+});
+
+const pmReportsSchema = z.object({
+  client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
+  machine_type: optStr(160),
+  sn: optStr(120),
+  counter_start: optInt(0).default(0),
+  counter_end: optInt(0).default(0),
+  technician_name: optStr(160),
+  time_in: optStr(40),
+  time_out: optStr(40),
+  branch_name: optStr(120),
+  location: optStr(500),
+  file_url: optStr(1000),
+  signature_url: optStr(1000),
+});
+
+// Note: total_amount in tech_overtime_logs is GENERATED ALWAYS AS (duration_hours * rate_per_hour)
+const overtimeLogsSchema = z.object({
+  overtime_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal lembur wajib YYYY-MM-DD"),
+  technician_name: z.string().trim().min(1, "Nama teknisi wajib diisi").max(160),
+  branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
+  overtime_hours_label: optStr(80),
+  day_type: z.string().trim().min(1).max(60).default("Hari Kerja"),
+  duration_hours: optNum(0.25).default(1),
+  rate_per_hour: optNum(0).default(0),
+  task_notes: optStr(1500),
+  status: z.enum(["Pending", "Approved", "Rejected"]).default("Pending"),
+});
+
+const operationalClaimsSchema = z.object({
+  technician_name: z.string().trim().min(1, "Nama teknisi wajib diisi").max(160),
+  branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
+  claim_type: z.string().trim().min(1, "Jenis claim wajib diisi").max(120),
+  contact: optStr(80),
+  claim_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal claim wajib YYYY-MM-DD"),
+  amount: optNum(0).default(0),
+  status: z.string().trim().min(1).max(60).default("Pending"),
+  file_url: optStr(1000),
+});
+
+export const TECH_MODULES: Record<string, TechModuleConfig> = {
+  branches: {
+    table: "tech_branches",
+    select: "*",
+    orderBy: [{ column: "name", ascending: true }],
+    hasCreatedBy: false,
+    managerOnlyWrite: true,
+    createSchema: branchesSchema,
+    updateSchema: branchesSchema.partial(),
+  },
+  technicians: {
+    table: "tech_technicians",
+    select: "*, branch:branch_id(id, code, name)",
+    orderBy: [{ column: "name", ascending: true }],
+    hasCreatedBy: false,
+    managerOnlyWrite: true,
+    createSchema: techniciansSchema,
+    updateSchema: techniciansSchema.partial(),
+  },
+  "rental-machines": {
+    table: "tech_rental_machines",
+    select: "*",
+    orderBy: [{ column: "created_at", ascending: false }],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: rentalMachinesSchema,
+    updateSchema: rentalMachinesSchema.partial(),
+  },
+  "machine-withdrawals": {
+    table: "tech_machine_withdrawals",
+    select: "*",
+    orderBy: [
+      { column: "withdrawal_date", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: machineWithdrawalsSchema,
+    updateSchema: machineWithdrawalsSchema.partial(),
+  },
+  "part-replacements": {
+    table: "tech_part_replacements",
+    select: "*",
+    orderBy: [{ column: "created_at", ascending: false }],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: partReplacementsSchema,
+    updateSchema: partReplacementsSchema.partial(),
+  },
+  "service-calls": {
+    table: "tech_service_calls",
+    select: "*",
+    orderBy: [{ column: "created_at", ascending: false }],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: serviceCallsSchema,
+    updateSchema: serviceCallsSchema.partial(),
+  },
+  "service-reports": {
+    table: "tech_service_reports",
+    select: "*",
+    orderBy: [
+      { column: "report_date", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: serviceReportsSchema,
+    updateSchema: serviceReportsSchema.partial(),
+  },
+  "pm-reports": {
+    table: "tech_pm_reports",
+    select: "*",
+    orderBy: [{ column: "created_at", ascending: false }],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: pmReportsSchema,
+    updateSchema: pmReportsSchema.partial(),
+  },
+  "overtime-logs": {
+    table: "tech_overtime_logs",
+    select: "*",
+    orderBy: [
+      { column: "overtime_date", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: overtimeLogsSchema,
+    updateSchema: overtimeLogsSchema.partial(),
+  },
+  "operational-claims": {
+    table: "tech_operational_claims",
+    select: "*",
+    orderBy: [
+      { column: "claim_date", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
+    hasCreatedBy: true,
+    branchColumn: "branch_name",
+    createSchema: operationalClaimsSchema,
+    updateSchema: operationalClaimsSchema.partial(),
+  },
+};
