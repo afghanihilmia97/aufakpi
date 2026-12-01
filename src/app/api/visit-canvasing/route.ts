@@ -1,0 +1,120 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createServerSupabase } from "@/lib/supabase/server";
+import { getSessionProfile, logAudit } from "@/lib/auth-server";
+
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((v) => (v && /^https?:\/\//i.test(v) ? v : null));
+
+const visitSchema = z.object({
+  sales_id: z.string().uuid().optional(),
+  visit_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal kunjungan wajib format YYYY-MM-DD"),
+  visit_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "Jam kunjungan wajib format HH:MM").default("09:00"),
+  visit_type: z.enum(["VISIT", "CANVASING"]).default("VISIT"),
+  customer_name: z.string().trim().min(2, "Nama PIC / Customer minimal 2 karakter").max(160),
+  instansi: z.string().trim().min(1).max(160).default("Pribadi"),
+  phone: z.string().trim().max(40).optional().nullable(),
+  location: z.string().trim().min(2, "Alamat / Lokasi kunjungan wajib diisi").max(500),
+  status: z.enum(["TERJADWAL", "SELESAI", "BATAL"]).default("TERJADWAL"),
+  notes: z.string().trim().max(1500).optional().nullable(),
+  proof_url: optionalHttpUrl,
+});
+
+export async function GET(request: Request) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!["ADMIN", "MANAGER_SALES", "SALES"].includes(profile.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const salesIdParam = searchParams.get("salesId");
+  const statusParam = searchParams.get("status");
+
+  const supabase = createServerSupabase();
+  let query = supabase
+    .from("sales_visits")
+    .select("*, sales:sales_id(id, name, sales_code, regional_id)")
+    .order("visit_date", { ascending: false })
+    .order("visit_time", { ascending: false });
+
+  if (profile.role === "SALES") {
+    if (!profile.sales_id) {
+      return NextResponse.json({ data: [], viewer: { role: profile.role, sales_id: null, full_name: profile.full_name } });
+    }
+    query = query.eq("sales_id", profile.sales_id);
+  } else if (salesIdParam && salesIdParam !== "ALL") {
+    query = query.eq("sales_id", salesIdParam);
+  }
+
+  if (statusParam && ["TERJADWAL", "SELESAI", "BATAL"].includes(statusParam)) {
+    query = query.eq("status", statusParam);
+  }
+
+  const { data, error } = await query.limit(1000);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({
+    data: data || [],
+    viewer: { role: profile.role, sales_id: profile.sales_id, full_name: profile.full_name },
+  });
+}
+
+export async function POST(request: Request) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
+    return NextResponse.json({ error: "Hanya Sales atau Admin yang dapat membuat jadwal kunjungan." }, { status: 403 });
+  }
+
+  const parsed = visitSchema.safeParse(await request.json());
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Data kunjungan tidak valid.", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const targetSalesId = profile.role === "SALES" ? profile.sales_id : parsed.data.sales_id;
+  if (!targetSalesId) {
+    return NextResponse.json({ error: "Identitas Sales wajib dipilih." }, { status: 400 });
+  }
+
+  const payload = {
+    sales_id: targetSalesId,
+    visit_date: parsed.data.visit_date,
+    visit_time: parsed.data.visit_time,
+    visit_type: parsed.data.visit_type,
+    customer_name: parsed.data.customer_name,
+    instansi: parsed.data.instansi,
+    phone: parsed.data.phone || null,
+    location: parsed.data.location,
+    status: parsed.data.status,
+    notes: parsed.data.notes || null,
+    proof_url: parsed.data.proof_url || null,
+    created_by: profile.id,
+  };
+
+  const supabase = createServerSupabase();
+  const { data, error } = await supabase
+    .from("sales_visits")
+    .insert(payload)
+    .select("*, sales:sales_id(id, name, sales_code, regional_id)")
+    .single();
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await logAudit({
+    actor: profile,
+    action: "CREATE",
+    entity_type: "sales_visits",
+    entity_id: data.id,
+    new_data: payload,
+  });
+
+  return NextResponse.json({ data }, { status: 201 });
+}
