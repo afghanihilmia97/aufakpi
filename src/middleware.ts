@@ -10,7 +10,8 @@ export async function middleware(request: NextRequest) {
   if (
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.startsWith("/_next") ||
-    pathname.startsWith("/api/")
+    pathname.startsWith("/api/") ||
+    /\.(?:png|jpg|jpeg|gif|webp|svg|ico)$/i.test(pathname)
   ) {
     return NextResponse.next();
   }
@@ -44,4 +45,6 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico)$).*)"],
+};
