@@ -10,6 +10,23 @@ const optionalHttpUrl = z
   .nullable()
   .transform((v) => (v && /^https?:\/\//i.test(v) ? v : null));
 
+const optionalCoord = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === undefined ? undefined : v === "" || v === null ? null : typeof v === "string" ? Number(v) : v),
+    z.number().min(min).max(max).nullable().optional()
+  );
+
+const optionalEmptyToNull = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (v === "" ? null : v), schema.nullable().optional());
+
+const VISIT_OUTCOMES = [
+  "Minta Penawaran",
+  "Butuh Demo Mesin",
+  "Negosiasi",
+  "Closing / Deal",
+  "Belum Minat",
+] as const;
+
 const visitSchema = z.object({
   sales_id: z.string().uuid().optional(),
   visit_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal kunjungan wajib format YYYY-MM-DD"),
@@ -22,6 +39,14 @@ const visitSchema = z.object({
   status: z.enum(["TERJADWAL", "SELESAI", "BATAL"]).default("TERJADWAL"),
   notes: z.string().trim().max(1500).optional().nullable(),
   proof_url: optionalHttpUrl,
+  checkin_lat: optionalCoord(-90, 90),
+  checkin_lng: optionalCoord(-180, 180),
+  checkin_at: optionalEmptyToNull(z.string().trim().min(1).max(64)),
+  outcome: optionalEmptyToNull(z.enum(VISIT_OUTCOMES)),
+  follow_up_date: optionalEmptyToNull(
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal follow-up wajib format YYYY-MM-DD")
+  ),
+  pipeline_id: optionalEmptyToNull(z.string().uuid("Pipeline ID tidak valid")),
 });
 
 export async function GET(request: Request) {
@@ -96,6 +121,12 @@ export async function POST(request: Request) {
     status: parsed.data.status,
     notes: parsed.data.notes || null,
     proof_url: parsed.data.proof_url || null,
+    checkin_lat: parsed.data.checkin_lat ?? null,
+    checkin_lng: parsed.data.checkin_lng ?? null,
+    checkin_at: parsed.data.checkin_at || null,
+    outcome: parsed.data.outcome || null,
+    follow_up_date: parsed.data.follow_up_date || null,
+    pipeline_id: parsed.data.pipeline_id || null,
     created_by: profile.id,
   };
 
