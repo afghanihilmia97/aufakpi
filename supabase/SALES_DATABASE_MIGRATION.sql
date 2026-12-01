@@ -1,6 +1,6 @@
 -- ============================================================================
--- MENU DATABASE SALES (PRIVAT PER SALES, HANYA BISA DILIHAT MANAGER SALES,
--- MANAGER MARKETING, DAN ADMIN; TIDAK BISA DILIHAT SALES LAIN / MARKETING)
+-- MENU DATABASE SALES (PRIVAT PER SALES, HANYA BISA DILIHAT MANAGER SALES
+-- DAN ADMIN; TIDAK BISA DILIHAT SALES LAIN / MARKETING / MANAGER MARKETING)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.sales_databases (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -36,7 +36,7 @@ CREATE POLICY "sales_databases_admin_all" ON public.sales_databases
 
 DROP POLICY IF EXISTS "sales_databases_managers_read" ON public.sales_databases;
 CREATE POLICY "sales_databases_managers_read" ON public.sales_databases
-  FOR SELECT USING (public.get_my_role() IN ('MANAGER_SALES', 'MANAGER_MARKETING'));
+  FOR SELECT USING (public.get_my_role() = 'MANAGER_SALES');
 
 DROP POLICY IF EXISTS "sales_databases_sales_self" ON public.sales_databases;
 CREATE POLICY "sales_databases_sales_self" ON public.sales_databases

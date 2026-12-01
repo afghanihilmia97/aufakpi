@@ -460,7 +460,7 @@ export default function DatabasePage() {
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             {isSalesRole
-              ? "Simpan dan kelola database kontak prospek Anda. Data ini bersifat privat dan hanya dapat dilihat oleh Manager Sales serta Manager Marketing."
+              ? "Simpan dan kelola database kontak prospek Anda. Data ini bersifat privat dan hanya dapat dilihat oleh Manager Sales."
               : "Pantau seluruh database kontak yang diinput tim Sales secara terpusat."}
           </p>
         </div>
@@ -489,8 +489,7 @@ export default function DatabasePage() {
           <Lock className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" aria-hidden="true" />
           <p>
             Setiap data yang Anda simpan di halaman ini hanya tampil pada akun Anda serta dapat dilihat oleh{" "}
-            <span className="font-semibold text-[#0B1F3A]">Manager Sales</span> dan{" "}
-            <span className="font-semibold text-[#0B1F3A]">Manager Marketing</span>. Sales lain tidak memiliki akses ke database Anda.
+            <span className="font-semibold text-[#0B1F3A]">Manager Sales</span>. Sales lain dan tim Marketing tidak memiliki akses ke database Anda.
           </p>
         </div>
       )}

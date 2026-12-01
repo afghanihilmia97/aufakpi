@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
 
-const ALLOWED_VIEW_ROLES = ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "SALES"];
+const ALLOWED_VIEW_ROLES = ["ADMIN", "MANAGER_SALES", "SALES"];
 
 const salesDatabaseSchema = z.object({
   sales_id: z.string().uuid().optional(),
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
     );
   }
 
-  // Daftar Sales untuk filter hanya diberikan ke Manager Sales, Manager Marketing, dan Admin
+  // Daftar Sales untuk filter hanya diberikan ke Manager Sales dan Admin
   let salesOptions: { id: string; name: string; sales_code: string; regional_id: number }[] = [];
   if (profile.role !== "SALES") {
     const { data: sList } = await supabase
