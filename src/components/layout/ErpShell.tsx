@@ -29,7 +29,7 @@ const MENU_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
   { href: "/pipeline", label: "Pipeline Sales", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
   { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
-  { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+  { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
   { href: "/database", label: "Database", icon: BookUser, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
   { href: "/sales", label: "Sales", icon: Users, roles: ["ADMIN", "MANAGER_SALES"] },
   { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },

@@ -24,7 +24,7 @@ const socialMediaSchema = z.object({
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"].includes(profile.role)) {
+  if (!["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"].includes(profile.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
