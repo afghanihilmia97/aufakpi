@@ -2,9 +2,27 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { TECH_MODULES } from "@/lib/teknisi-schemas";
+import type { UserRole } from "@/types/database";
 
-const READ_ROLES = ["ADMIN", "MANAGER_TEKNISI", "TEKNISI"] as const;
-const MANAGER_ROLES = ["ADMIN", "MANAGER_TEKNISI"] as const;
+const READ_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
+const MANAGER_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI"];
+const LEAD_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI"];
+const TEKNISI_OPERATIONAL_MODULES = new Set([
+  "part-replacements",
+  "service-calls",
+  "service-reports",
+  "pm-reports",
+  "overtime-logs",
+  "operational-claims",
+]);
+
+function getAllowedWriteRoles(moduleSlug: string, managerOnlyWrite?: boolean): UserRole[] {
+  if (moduleSlug === "branches") return [...MANAGER_ROLES];
+  if (moduleSlug === "technicians") return [...LEAD_ROLES];
+  if (managerOnlyWrite) return [...MANAGER_ROLES];
+  if (TEKNISI_OPERATIONAL_MODULES.has(moduleSlug)) return [...READ_ROLES];
+  return [...LEAD_ROLES];
+}
 
 export async function GET(request: Request, { params }: { params: { module: string } }) {
   const profile = await getSessionProfile();
@@ -50,7 +68,7 @@ export async function POST(request: Request, { params }: { params: { module: str
   const mod = TECH_MODULES[params.module];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
-  const allowedWriteRoles = mod.managerOnlyWrite ? [...MANAGER_ROLES] : [...READ_ROLES];
+  const allowedWriteRoles = getAllowedWriteRoles(params.module, mod.managerOnlyWrite);
   if (!hasRole(profile, allowedWriteRoles)) {
     return NextResponse.json({ error: "Anda tidak memiliki izin menambah data pada modul ini." }, { status: 403 });
   }
@@ -103,7 +121,7 @@ export async function PATCH(request: Request, { params }: { params: { module: st
   const mod = TECH_MODULES[params.module];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
-  const allowedWriteRoles = mod.managerOnlyWrite ? [...MANAGER_ROLES] : [...READ_ROLES];
+  const allowedWriteRoles = getAllowedWriteRoles(params.module, mod.managerOnlyWrite);
   if (!hasRole(profile, allowedWriteRoles)) {
     return NextResponse.json({ error: "Anda tidak memiliki izin mengubah data pada modul ini." }, { status: 403 });
   }

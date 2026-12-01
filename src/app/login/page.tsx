@@ -27,9 +27,11 @@ export default function LoginPage() {
       return;
     }
     const target =
-      json.role === "MANAGER_TEKNISI" || json.role === "TEKNISI"
+      json.role === "MANAGER_TEKNISI" || json.role === "KEPALA_TEKNISI"
         ? "/teknisi/dashboard"
-        : "/dashboard";
+        : json.role === "TEKNISI"
+          ? "/teknisi/service-call"
+          : "/dashboard";
     router.push(target);
     router.refresh();
   }

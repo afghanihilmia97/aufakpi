@@ -5,7 +5,7 @@ import { getSessionProfile, hasRole } from "@/lib/auth-server";
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasRole(profile, ["ADMIN", "MANAGER_TEKNISI", "TEKNISI"])) {
+  if (!hasRole(profile, ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"])) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

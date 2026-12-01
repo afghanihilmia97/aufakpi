@@ -7,7 +7,7 @@ const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
   password: z.string().min(6, "Password minimal 6 karakter"),
   full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
-  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "TEKNISI"]),
+  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
   regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
@@ -51,8 +51,8 @@ export async function POST(request: Request) {
   if (profile!.role === "MANAGER_SALES" && parsed.data.role !== "SALES") {
     return NextResponse.json({ error: "Manager Sales hanya dapat membuat akun Sales." }, { status: 403 });
   }
-  if (profile!.role === "MANAGER_TEKNISI" && parsed.data.role !== "TEKNISI") {
-    return NextResponse.json({ error: "Manager Teknisi hanya dapat membuat akun Teknisi." }, { status: 403 });
+  if (profile!.role === "MANAGER_TEKNISI" && parsed.data.role !== "TEKNISI" && parsed.data.role !== "KEPALA_TEKNISI") {
+    return NextResponse.json({ error: "Manager Teknisi hanya dapat membuat akun Kepala Teknisi atau Teknisi." }, { status: 403 });
   }
 
   const nipUpper = parsed.data.nip.toUpperCase();
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
       });
     }
   }
-  if (parsed.data.role === "TEKNISI") {
+  if (parsed.data.role === "TEKNISI" || parsed.data.role === "KEPALA_TEKNISI") {
     await admin.from("tech_technicians").insert({
       user_id: authCreated.user.id,
       name: parsed.data.full_name,

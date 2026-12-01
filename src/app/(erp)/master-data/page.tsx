@@ -84,6 +84,7 @@ export default function MasterDataPage() {
           <option value="MANAGER_SALES">Manager Sales</option>
           <option value="MANAGER_MARKETING">Manager Marketing</option>
           <option value="MANAGER_TEKNISI">Manager Teknisi</option>
+          <option value="KEPALA_TEKNISI">Kepala Teknisi</option>
           <option value="TEKNISI">Teknisi</option>
         </select>
         <input type="text" required placeholder="Nama Lengkap" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />

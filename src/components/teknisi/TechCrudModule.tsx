@@ -226,7 +226,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   }, [moduleSlug, branchFilter]);
 
   const canManage = viewerRole === "ADMIN" || viewerRole === "MANAGER_TEKNISI";
-  const canWrite = managerOnlyWrite ? canManage : canManage || viewerRole === "TEKNISI";
+  const isTechLead = canManage || viewerRole === "KEPALA_TEKNISI";
+  const canWrite = managerOnlyWrite
+    ? moduleSlug === "technicians"
+      ? isTechLead
+      : canManage
+    : isTechLead || viewerRole === "TEKNISI";
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();

@@ -31,6 +31,7 @@ import {
   HardHat,
   Receipt,
   Building2,
+  UserCog,
   KeyRound,
   ChevronDown,
   ChevronRight,
@@ -96,43 +97,46 @@ const SALES_MKT_GROUPS: NavGroup[] = [
   },
 ];
 
-const TECH_ROLES = ["ADMIN", "MANAGER_TEKNISI", "TEKNISI"];
+const TECH_MANAGER_ROLES = ["ADMIN", "MANAGER_TEKNISI"];
+const TECH_LEAD_ROLES = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI"];
+const TECH_ALL_ROLES = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
 
 const TECH_GROUPS: NavGroup[] = [
   {
     id: "tech-analitik",
     title: "Analitik & Ringkasan",
     items: [
-      { href: "/teknisi/dashboard", label: "Dashboard Utama", icon: Wrench, roles: TECH_ROLES },
+      { href: "/teknisi/dashboard", label: "Dashboard Utama", icon: Wrench, roles: TECH_LEAD_ROLES },
     ],
   },
   {
     id: "tech-armada",
     title: "Armada & Inventory",
     items: [
-      { href: "/teknisi/mesin-sewa", label: "Mesin Sewa", icon: Printer, roles: TECH_ROLES },
-      { href: "/teknisi/tarik-mesin", label: "Tarik Mesin", icon: Truck, roles: TECH_ROLES },
-      { href: "/teknisi/pergantian-part", label: "Pergantian Part", icon: Cog, roles: TECH_ROLES },
+      { href: "/teknisi/mesin-sewa", label: "Mesin Sewa", icon: Printer, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/tarik-mesin", label: "Tarik Mesin", icon: Truck, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/pergantian-part", label: "Pergantian Part", icon: Cog, roles: TECH_ALL_ROLES },
     ],
   },
   {
     id: "tech-layanan",
     title: "Layanan & Teknisi",
     items: [
-      { href: "/teknisi/service-call", label: "Service Call", icon: PhoneCall, roles: TECH_ROLES },
-      { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ROLES },
-      { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ROLES },
+      { href: "/teknisi/service-call", label: "Service Call", icon: PhoneCall, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ALL_ROLES },
     ],
   },
   {
     id: "tech-sdm",
     title: "SDM, Cabang & Akses",
     items: [
-      { href: "/teknisi/lembur", label: "Monitoring Lembur", icon: Clock, roles: TECH_ROLES },
-      { href: "/teknisi/data-teknisi", label: "Data Teknisi", icon: HardHat, roles: TECH_ROLES },
-      { href: "/teknisi/claim-operasional", label: "Claim Operasional", icon: Receipt, roles: TECH_ROLES },
-      { href: "/teknisi/cabang", label: "Data Cabang", icon: Building2, roles: TECH_ROLES },
-      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TECH_ROLES },
+      { href: "/teknisi/lembur", label: "Monitoring Lembur", icon: Clock, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/data-teknisi", label: "Data Teknisi", icon: HardHat, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/claim-operasional", label: "Claim Operasional", icon: Receipt, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/cabang", label: "Data Cabang", icon: Building2, roles: TECH_MANAGER_ROLES },
+      { href: "/teknisi/users-akses", label: "Users & Akses", icon: UserCog, roles: TECH_MANAGER_ROLES },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TECH_ALL_ROLES },
     ],
   },
 ];
@@ -148,7 +152,10 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   const isAdmin = profile.role === "ADMIN";
-  const isTechOnlyRole = profile.role === "MANAGER_TEKNISI" || profile.role === "TEKNISI";
+  const isTechOnlyRole =
+    profile.role === "MANAGER_TEKNISI" ||
+    profile.role === "KEPALA_TEKNISI" ||
+    profile.role === "TEKNISI";
 
   const [adminTab, setAdminTab] = useState<"sales" | "teknisi">(() =>
     pathname.startsWith("/teknisi") ? "teknisi" : "sales"
@@ -219,7 +226,12 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     return combined;
   }, [visibleSalesGroups, visibleTechGroups]);
 
-  const defaultHome = isTechOnlyRole ? "/teknisi/dashboard" : "/dashboard";
+  const defaultHome =
+    profile.role === "TEKNISI"
+      ? "/teknisi/service-call"
+      : isTechOnlyRole
+        ? "/teknisi/dashboard"
+        : "/dashboard";
   const isRouteAllowed =
     pathname === "/" || allAllowedItems.some((m) => isItemActive(pathname, m.href));
 
