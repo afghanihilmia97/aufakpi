@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -32,6 +32,8 @@ import {
   Receipt,
   Building2,
   KeyRound,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -45,41 +47,68 @@ interface NavItem {
 }
 
 interface NavGroup {
+  id: string;
   title: string;
   items: NavItem[];
 }
 
-const MENU_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
-  { href: "/pipeline", label: "Pipeline Sales", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
-  { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
-  { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
-  { href: "/visit-canvasing", label: "Visit / Canvasing", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
-  { href: "/database", label: "Database", icon: BookUser, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
-  { href: "/sales", label: "Sales", icon: Users, roles: ["ADMIN", "MANAGER_SALES"] },
-  { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },
-  { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
-  { href: "/ranking-sales", label: "Ranking Sales", icon: Trophy, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
-  { href: "/perhitungan-sales", label: "Perhitungan Sales", icon: Settings, roles: ["ADMIN", "MANAGER_SALES"] },
-  { href: "/ranking-marketing", label: "Ranking Marketing", icon: Award, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
-  { href: "/perhitungan-marketing", label: "Perhitungan Ranking", icon: Settings, roles: ["ADMIN", "MANAGER_MARKETING"] },
-  { href: "/laporan", label: "Laporan", icon: FileSpreadsheet, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING"] },
-  { href: "/master-data", label: "Master Data", icon: Database, roles: ["ADMIN"] },
-  { href: "/pengaturan", label: "Pengaturan", icon: Settings, roles: ["ADMIN"] },
-  { href: "/ganti-password", label: "Ganti Password", icon: Settings, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+const SALES_MKT_GROUPS: NavGroup[] = [
+  {
+    id: "sales-utama",
+    title: "Utama",
+    items: [
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+    ],
+  },
+  {
+    id: "sales-core",
+    title: "Sales",
+    items: [
+      { href: "/pipeline", label: "Pipeline Sales", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+      { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
+      { href: "/visit-canvasing", label: "Visit / Canvasing", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/database", label: "Database", icon: BookUser, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/sales", label: "Sales", icon: Users, roles: ["ADMIN", "MANAGER_SALES"] },
+      { href: "/ranking-sales", label: "Ranking Sales", icon: Trophy, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+      { href: "/perhitungan-sales", label: "Perhitungan Sales", icon: Settings, roles: ["ADMIN", "MANAGER_SALES"] },
+    ],
+  },
+  {
+    id: "marketing-core",
+    title: "Marketing",
+    items: [
+      { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },
+      { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
+      { href: "/ranking-marketing", label: "Ranking Marketing", icon: Award, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
+      { href: "/perhitungan-marketing", label: "Perhitungan Ranking", icon: Settings, roles: ["ADMIN", "MANAGER_MARKETING"] },
+    ],
+  },
+  {
+    id: "laporan-sistem",
+    title: "Laporan & Sistem",
+    items: [
+      { href: "/laporan", label: "Laporan", icon: FileSpreadsheet, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING"] },
+      { href: "/master-data", label: "Master Data", icon: Database, roles: ["ADMIN"] },
+      { href: "/pengaturan", label: "Pengaturan", icon: Settings, roles: ["ADMIN"] },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+    ],
+  },
 ];
 
 const TECH_ROLES = ["ADMIN", "MANAGER_TEKNISI", "TEKNISI"];
 
-const TECH_MENU_GROUPS: NavGroup[] = [
+const TECH_GROUPS: NavGroup[] = [
   {
-    title: "ANALITIK & RINGKASAN",
+    id: "tech-analitik",
+    title: "Analitik & Ringkasan",
     items: [
       { href: "/teknisi/dashboard", label: "Dashboard Utama", icon: Wrench, roles: TECH_ROLES },
     ],
   },
   {
-    title: "ARMADA & INVENTORY",
+    id: "tech-armada",
+    title: "Armada & Inventory",
     items: [
       { href: "/teknisi/mesin-sewa", label: "Mesin Sewa", icon: Printer, roles: TECH_ROLES },
       { href: "/teknisi/tarik-mesin", label: "Tarik Mesin", icon: Truck, roles: TECH_ROLES },
@@ -87,7 +116,8 @@ const TECH_MENU_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: "LAYANAN & TEKNISI",
+    id: "tech-layanan",
+    title: "Layanan & Teknisi",
     items: [
       { href: "/teknisi/service-call", label: "Service Call", icon: PhoneCall, roles: TECH_ROLES },
       { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ROLES },
@@ -95,16 +125,21 @@ const TECH_MENU_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: "SDM, CABANG & AKSES",
+    id: "tech-sdm",
+    title: "SDM, Cabang & Akses",
     items: [
       { href: "/teknisi/lembur", label: "Monitoring Lembur", icon: Clock, roles: TECH_ROLES },
       { href: "/teknisi/data-teknisi", label: "Data Teknisi", icon: HardHat, roles: TECH_ROLES },
       { href: "/teknisi/claim-operasional", label: "Claim Operasional", icon: Receipt, roles: TECH_ROLES },
       { href: "/teknisi/cabang", label: "Data Cabang", icon: Building2, roles: TECH_ROLES },
-      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ["MANAGER_TEKNISI", "TEKNISI"] },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TECH_ROLES },
     ],
   },
 ];
+
+function isItemActive(path: string, href: string): boolean {
+  return path === href || path.startsWith(href + "/");
+}
 
 export function ErpShell({ profile, children }: { profile: UserProfile; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -112,26 +147,81 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   const [open, setOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
+  const isAdmin = profile.role === "ADMIN";
+  const isTechOnlyRole = profile.role === "MANAGER_TEKNISI" || profile.role === "TEKNISI";
+
+  const [adminTab, setAdminTab] = useState<"sales" | "teknisi">(() =>
+    pathname.startsWith("/teknisi") ? "teknisi" : "sales"
+  );
+
+  // Sinkronkan tab Admin otomatis mengikuti URL aktif
   useEffect(() => {
     setPendingHref(null);
-  }, [pathname]);
+    if (isAdmin) {
+      setAdminTab(pathname.startsWith("/teknisi") ? "teknisi" : "sales");
+    }
+  }, [pathname, isAdmin]);
 
-  const isTechOnlyRole = profile.role === "MANAGER_TEKNISI" || profile.role === "TEKNISI";
-  const visibleSalesMenu = MENU_ITEMS.filter((m) => m.roles.includes(profile.role));
-  const visibleTechGroups = TECH_MENU_GROUPS.map((g) => ({
-    title: g.title,
-    items: g.items.filter((m) => m.roles.includes(profile.role)),
-  })).filter((g) => g.items.length > 0);
+  const visibleSalesGroups = useMemo(
+    () =>
+      SALES_MKT_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
 
-  const allVisibleItems: NavItem[] = [
-    ...visibleSalesMenu,
-    ...visibleTechGroups.flatMap((g) => g.items),
-  ];
+  const visibleTechGroups = useMemo(
+    () =>
+      TECH_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
+  const activeGroups = useMemo(() => {
+    if (isTechOnlyRole) return visibleTechGroups;
+    if (isAdmin) return adminTab === "teknisi" ? visibleTechGroups : visibleSalesGroups;
+    return visibleSalesGroups;
+  }, [isTechOnlyRole, isAdmin, adminTab, visibleTechGroups, visibleSalesGroups]);
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS];
+    for (const g of allGroups) {
+      if (g.items.some((it) => isItemActive(pathname, it.href))) {
+        initial[g.id] = true;
+      }
+    }
+    return initial;
+  });
+
+  // Pastikan grup yang memuat route aktif selalu terbuka saat berpindah halaman atau tab
+  useEffect(() => {
+    const matchedIds = activeGroups
+      .filter((g) => g.items.some((it) => isItemActive(pathname, it.href)))
+      .map((g) => g.id);
+
+    setOpenGroups((prev) => {
+      const next = { ...prev };
+      if (matchedIds.length > 0) {
+        for (const id of matchedIds) next[id] = true;
+      } else if (activeGroups[0]) {
+        next[activeGroups[0].id] = true;
+      }
+      return next;
+    });
+  }, [pathname, activeGroups]);
+
+  const allAllowedItems = useMemo(() => {
+    const combined = [...visibleSalesGroups, ...visibleTechGroups].flatMap((g) => g.items);
+    return combined;
+  }, [visibleSalesGroups, visibleTechGroups]);
 
   const defaultHome = isTechOnlyRole ? "/teknisi/dashboard" : "/dashboard";
   const isRouteAllowed =
-    pathname === "/" ||
-    allVisibleItems.some((m) => pathname === m.href || pathname.startsWith(m.href + "/"));
+    pathname === "/" || allAllowedItems.some((m) => isItemActive(pathname, m.href));
 
   useEffect(() => {
     if (!isRouteAllowed) {
@@ -147,28 +237,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     router.refresh();
   }
 
-  function renderNavLink(item: NavItem) {
-    const Icon = item.icon;
-    const currentPath = pendingHref || pathname;
-    const active = currentPath === item.href || currentPath.startsWith(item.href + "/");
-    return (
-      <Link
-        key={`${item.href}-${item.label}`}
-        href={item.href}
-        prefetch={true}
-        onClick={() => {
-          setOpen(false);
-          if (item.href !== pathname) setPendingHref(item.href);
-        }}
-        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-          active ? "bg-sky-500 text-white shadow-sm" : "text-slate-200 hover:bg-white/10"
-        }`}
-      >
-        <Icon className="w-4 h-4 shrink-0" />
-        <span>{item.label}</span>
-      </Link>
-    );
+  function toggleGroup(id: string) {
+    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   }
+
+  const currentPath = pendingHref || pathname;
 
   return (
     <div className="min-h-screen flex bg-[#F4F8FC]">
@@ -178,59 +251,132 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
+        {/* Header Logo */}
+        <div className="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
           <div>
-            <p className="font-bold text-base tracking-tight">Aufa Jaya</p>
-            <p className="text-[11px] text-sky-300">
+            <p className="font-bold text-base tracking-tight leading-tight">Aufa Jaya</p>
+            <p className="text-[11px] text-sky-300 leading-tight">
               {isTechOnlyRole ? "Technical Operations" : "Enterprise ERP System"}
             </p>
           </div>
-          <button onClick={() => setOpen(false)} aria-label="Tutup menu" className="lg:hidden text-slate-300 cursor-pointer">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Tutup menu"
+            className="lg:hidden text-slate-300 hover:text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {visibleSalesMenu.length > 0 && (
-            <div className="space-y-1">
-              {profile.role === "ADMIN" && (
-                <p className="px-3 pt-1 pb-1 text-[10px] font-bold tracking-wider text-sky-300/80 uppercase">
-                  SALES &amp; MARKETING
-                </p>
-              )}
-              {visibleSalesMenu.map((item) => renderNavLink(item))}
+        {/* Tab Switcher 2 Divisi (Khusus ADMIN) */}
+        {isAdmin && (
+          <div className="px-3 pt-2.5 pb-2 border-b border-white/10 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Pilih divisi menu"
+              className="grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={adminTab === "sales"}
+                onClick={() => setAdminTab("sales")}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  adminTab === "sales"
+                    ? "bg-sky-500 text-white shadow-sm"
+                    : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                Sales &amp; Mkt
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={adminTab === "teknisi"}
+                onClick={() => setAdminTab("teknisi")}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  adminTab === "teknisi"
+                    ? "bg-sky-500 text-white shadow-sm"
+                    : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                Teknisi
+              </button>
             </div>
-          )}
+          </div>
+        )}
 
-          {visibleTechGroups.length > 0 && (
-            <div className={visibleSalesMenu.length > 0 ? "pt-3 mt-3 border-t border-white/10 space-y-3" : "space-y-3"}>
-              {profile.role === "ADMIN" && (
-                <p className="px-3 text-[10px] font-bold tracking-wider text-emerald-300 uppercase">
-                  TECHNICAL OPERATIONS
-                </p>
-              )}
-              {visibleTechGroups.map((group) => (
-                <div key={group.title} className="space-y-1">
-                  <p className="px-3 pt-1 text-[10px] font-bold tracking-wider text-sky-300/80 uppercase">
-                    {group.title}
-                  </p>
-                  {group.items.map((item) => renderNavLink(item))}
-                </div>
-              ))}
-            </div>
-          )}
+        {/* Collapsible Navigation Groups */}
+        <nav className="flex-1 px-2.5 py-2 overflow-y-auto divide-y divide-white/10">
+          {activeGroups.map((group) => {
+            const isOpen = Boolean(openGroups[group.id]);
+            const hasActiveChild = group.items.some((it) => isItemActive(currentPath, it.href));
+
+            return (
+              <div key={group.id} className="py-1.5 first:pt-0.5">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(group.id)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold tracking-wider uppercase transition-colors cursor-pointer ${
+                    hasActiveChild
+                      ? "text-sky-300 hover:bg-white/5"
+                      : "text-slate-300/80 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  <span>{group.title}</span>
+                  {isOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="mt-1 space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isItemActive(currentPath, item.href);
+                      return (
+                        <Link
+                          key={`${group.id}-${item.href}`}
+                          href={item.href}
+                          prefetch={true}
+                          onClick={() => {
+                            setOpen(false);
+                            if (item.href !== pathname) setPendingHref(item.href);
+                          }}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors ${
+                            active
+                              ? "bg-sky-500 text-white shadow-sm"
+                              : "text-slate-200 hover:bg-white/10"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="p-3 border-t border-white/10">
-          <div className="px-3 py-2 mb-2 rounded-xl bg-white/5">
+        {/* User Profile & Logout */}
+        <div className="p-2.5 border-t border-white/10 shrink-0">
+          <div className="px-3 py-2 mb-1.5 rounded-xl bg-white/5">
             <p className="text-xs font-semibold truncate">{profile.full_name}</p>
             <p className="text-[11px] text-sky-300">{profile.role}</p>
           </div>
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4" aria-hidden="true" />
             <span>Logout</span>
           </button>
         </div>
@@ -242,8 +388,13 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           <div className="fixed top-0 left-0 right-0 z-50 h-0.5 bg-sky-500 animate-pulse" />
         )}
         <header className="h-16 bg-white border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
-          <button onClick={() => setOpen(true)} aria-label="Buka menu" className="lg:hidden p-2 rounded-lg hover:bg-slate-100 cursor-pointer">
-            <Menu className="w-5 h-5 text-slate-700" />
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Buka menu"
+            className="lg:hidden p-2 rounded-lg hover:bg-slate-100 cursor-pointer"
+          >
+            <Menu className="w-5 h-5 text-slate-700" aria-hidden="true" />
           </button>
           <div className="text-sm text-slate-500 hidden sm:block">
             Aufa Jaya Management System — Real-time ERP Dashboard
