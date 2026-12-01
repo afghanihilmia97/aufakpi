@@ -265,11 +265,14 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
       >
         {/* Header Logo */}
         <div className="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
-          <div>
-            <p className="font-bold text-base tracking-tight leading-tight">Aufa Jaya</p>
-            <p className="text-[11px] text-sky-300 leading-tight">
-              {isTechOnlyRole ? "Technical Operations" : "Enterprise ERP System"}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/logo-aufa.png" alt="Aufa Jaya" className="w-8 h-8 rounded-lg object-contain shrink-0" />
+            <div className="min-w-0">
+              <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
+              <p className="text-[11px] text-sky-300 leading-tight truncate">
+                {isTechOnlyRole ? "Technical Operations" : "Enterprise ERP System"}
+              </p>
+            </div>
           </div>
           <button
             type="button"

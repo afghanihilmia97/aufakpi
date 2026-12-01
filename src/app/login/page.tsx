@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, BadgeCheck } from "lucide-react";
+import { Lock, BadgeCheck } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -40,9 +40,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#0B1F3A] via-[#122C52] to-[#1C3F70] p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-white flex items-center justify-center">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
+          <img src="/logo-aufa.png" alt="Aufa Jaya" className="w-11 h-11 rounded-xl object-contain" />
           <div>
             <h1 className="text-xl font-bold text-[#0B1F3A]">Aufa Jaya Management System</h1>
             <p className="text-xs text-slate-500">Login menggunakan NIP &amp; Password</p>
