@@ -6,8 +6,9 @@ const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/whatsapp/webhook"];
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip static assets, public paths, and API routes (all API routes enforce strict getSessionProfile() directly)
+  // Skip static assets, public paths, root landing page, and API routes (all API routes enforce strict getSessionProfile() directly)
   if (
+    pathname === "/" ||
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/") ||
