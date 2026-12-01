@@ -5,8 +5,8 @@ import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 
 const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
-  password: z.string().min(8, "Password minimal 8 karakter"),
-  full_name: z.string().trim().min(2).max(120),
+  password: z.string().min(6, "Password minimal 6 karakter"),
+  full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
   role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "TEKNISI"]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
@@ -37,7 +37,12 @@ export async function POST(request: Request) {
   }
 
   const parsed = createAccountSchema.safeParse(await request.json());
-  if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Validasi gagal", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
 
   // Manager hanya boleh membuat akun bawahannya: Manager Marketing -> MARKETING, Manager Sales -> SALES, Manager Teknisi -> TEKNISI
   if (profile!.role === "MANAGER_MARKETING" && parsed.data.role !== "MARKETING") {
@@ -166,7 +171,7 @@ export async function PATCH(request: Request) {
     userUpdates.username = nipUpper.toLowerCase();
     userUpdates.email = authUpdates.email;
   }
-  if (password && String(password).length >= 8) {
+  if (password && String(password).length >= 6) {
     authUpdates.password = String(password);
   }
   if (typeof is_active === "boolean") {
