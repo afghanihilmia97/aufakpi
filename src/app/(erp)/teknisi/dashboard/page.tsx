@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   FileCheck2,
   Receipt,
+  Cog,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -52,6 +53,9 @@ interface DashboardResponse {
     pendingClaims: number;
     totalPmReports: number;
     totalServiceReports: number;
+    totalServiceAndPm: number;
+    totalPartReplacementsQty: number;
+    totalPartReplacementsCount: number;
   };
   branchDistribution: { branch: string; code: string; total: number; bw: number; color: number }[];
   categoryDistribution: { name: string; value: number }[];
@@ -178,8 +182,8 @@ export default function TeknisiDashboardPage() {
         </div>
       )}
 
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 6 KPI Cards (3x2 Simetris) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-600">Total Mesin Sewa</span>
@@ -217,6 +221,32 @@ export default function TeknisiDashboardPage() {
           </div>
           <div className="text-xs text-slate-600 mt-1">
             Total tiket masuk: {kpi?.totalServiceCalls ?? 0}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-indigo-200 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-indigo-800">Laporan Service &amp; PM</span>
+            <ClipboardCheck className="w-5 h-5 text-indigo-600" aria-hidden="true" />
+          </div>
+          <div className="text-3xl font-extrabold text-indigo-800 mt-2">
+            {loading ? "..." : kpi?.totalServiceAndPm ?? 0}
+          </div>
+          <div className="text-xs text-slate-600 mt-1">
+            Total kunjungan teknisi (Service: {kpi?.totalServiceReports ?? 0} | PM: {kpi?.totalPmReports ?? 0})
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-teal-200 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-teal-800">Pergantian Spare Part</span>
+            <Cog className="w-5 h-5 text-teal-600" aria-hidden="true" />
+          </div>
+          <div className="text-3xl font-extrabold text-teal-800 mt-2">
+            {loading ? "..." : kpi?.totalPartReplacementsQty ?? 0}
+          </div>
+          <div className="text-xs text-slate-600 mt-1">
+            Total item tercatat
           </div>
         </div>
 

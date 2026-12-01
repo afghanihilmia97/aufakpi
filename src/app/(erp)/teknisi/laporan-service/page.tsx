@@ -11,6 +11,7 @@ export default function LaporanServicePage() {
       subtitle="Rekap berita acara pengerjaan perbaikan mesin oleh teknisi lapangan."
       csvFilename="laporan-service"
       branchFilterMode="branch_name"
+      enableSpareParts={true}
       fields={[
         { key: "report_date", label: "Tanggal Service", type: "date", required: true },
         { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama klien / PT" },

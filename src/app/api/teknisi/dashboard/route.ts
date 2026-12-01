@@ -23,6 +23,7 @@ export async function GET(request: Request) {
     claimsRes,
     pmRes,
     serviceReportsRes,
+    partReplacementsRes,
   ] = await Promise.all([
     supabase.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
     supabase.from("tech_rental_machines").select("id, category, branch_name").limit(5000),
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     supabase.from("tech_operational_claims").select("id, branch_name, amount, status").limit(2000),
     supabase.from("tech_pm_reports").select("id, branch_name").limit(2000),
     supabase.from("tech_service_reports").select("id, branch_name").limit(2000),
+    supabase.from("tech_part_replacements").select("id, branch_name, qty").limit(5000),
   ]);
 
   const branches = branchesRes.data || [];
@@ -42,6 +44,7 @@ export async function GET(request: Request) {
   const allClaims = claimsRes.data || [];
   const allPm = pmRes.data || [];
   const allServiceReports = serviceReportsRes.data || [];
+  const allPartReplacements = partReplacementsRes.data || [];
 
   const isFiltered = branchParam !== "ALL";
   const matchBranch = (b?: string | null) => !isFiltered || (b || "").toLowerCase() === branchParam.toLowerCase();
@@ -58,6 +61,10 @@ export async function GET(request: Request) {
   const filteredClaims = allClaims.filter((c) => matchBranch(c.branch_name));
   const filteredPm = allPm.filter((p) => matchBranch(p.branch_name));
   const filteredReports = allServiceReports.filter((r) => matchBranch(r.branch_name));
+  const filteredParts = allPartReplacements.filter((p) => matchBranch(p.branch_name));
+
+  const totalServiceAndPm = filteredReports.length + filteredPm.length;
+  const totalPartReplacementsQty = filteredParts.reduce((acc, p) => acc + Number(p.qty || 0), 0);
 
   let bwMachines = 0;
   let colorMachines = 0;
@@ -134,6 +141,9 @@ export async function GET(request: Request) {
       pendingClaims,
       totalPmReports: filteredPm.length,
       totalServiceReports: filteredReports.length,
+      totalServiceAndPm,
+      totalPartReplacementsQty,
+      totalPartReplacementsCount: filteredParts.length,
     },
     branchDistribution,
     categoryDistribution: [

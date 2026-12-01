@@ -11,6 +11,7 @@ export default function LaporanPmPage() {
       subtitle="Catatan perawatan berkala mesin sewa lengkap dengan counter awal, counter akhir, dan jam kunjungan."
       csvFilename="laporan-pm"
       branchFilterMode="branch_name"
+      enableSpareParts={true}
       fields={[
         { key: "client_pt", label: "Klien / PT", type: "text", required: true, placeholder: "Nama perusahaan / instansi" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Tipe mesin" },

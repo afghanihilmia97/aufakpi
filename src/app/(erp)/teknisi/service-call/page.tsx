@@ -11,6 +11,7 @@ export default function ServiceCallPage() {
       subtitle="Antrian tiket komplain & penugasan teknisi lapangan lintas cabang."
       csvFilename="service-call"
       branchFilterMode="branch_name"
+      enableSpareParts={true}
       fields={[
         { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama PT / customer" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Contoh: Canon iR ADV C5550" },

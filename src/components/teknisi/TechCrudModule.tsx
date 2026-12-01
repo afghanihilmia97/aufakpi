@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Plus, Search, X, Image as ImageIcon } from "lucide-react";
+import { Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
+import { TechImportModal } from "@/components/teknisi/TechImportModal";
 
 export interface BranchOption {
   id: string;
@@ -56,6 +57,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   columns: CrudColumn<T>[];
   branchFilterMode?: "branch_name" | "branch_id" | "none";
   managerOnlyWrite?: boolean;
+  enableSpareParts?: boolean;
   computeSummary?: (rows: T[]) => SummaryCard[];
   renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
   renderRowActions?: (row: T, helpers: { quickPatch: (id: string, patch: Record<string, unknown>, msg?: string) => Promise<void>; canManage: boolean }) => React.ReactNode;
@@ -111,6 +113,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   columns,
   branchFilterMode = "branch_name",
   managerOnlyWrite = false,
+  enableSpareParts = false,
   computeSummary,
   renderFormExtra,
   renderRowActions,
@@ -131,6 +134,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [spareParts, setSpareParts] = useState<{ part_name: string; qty: number; notes: string }[]>([]);
 
   const buildEmptyForm = (branchList: BranchOption[]) => {
     const obj: Record<string, unknown> = {};
@@ -299,9 +304,49 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       });
       const json = await res.json();
       if (res.ok) {
-        setStatusMsg(editingId ? "Data berhasil diperbarui." : "Data baru berhasil ditambahkan.");
+        const validParts = enableSpareParts
+          ? spareParts.filter((sp) => sp.part_name.trim().length > 0)
+          : [];
+        let savedPartsCount = 0;
+        if (validParts.length > 0) {
+          const clientVal = String(form.client_name || form.client_pt || "Klien").trim() || "Klien";
+          const machineVal = String(form.machine_type || "Mesin Fotocopy").trim() || "Mesin Fotocopy";
+          const snVal = form.sn ? String(form.sn).trim() : null;
+          const branchVal = String(form.branch_name || branches[0]?.name || "Jakarta").trim() || "Jakarta";
+
+          const partResults = await Promise.all(
+            validParts.map((sp) =>
+              fetch("/api/teknisi/part-replacements", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  client_name: clientVal,
+                  machine_type: machineVal,
+                  sn: snVal,
+                  part_name: sp.part_name.trim(),
+                  qty: Math.max(1, Number(sp.qty || 1)),
+                  damage_desc: sp.notes.trim() || null,
+                  status: "Selesai",
+                  branch_name: branchVal,
+                }),
+              })
+            )
+          );
+          savedPartsCount = partResults.filter((r) => r.ok).length;
+          if (savedPartsCount < validParts.length) {
+            setErrorMsg(`Sebagian item spare part gagal disimpan (${savedPartsCount}/${validParts.length} berhasil).`);
+          }
+        }
+
+        const baseMsg = editingId ? "Data berhasil diperbarui." : "Data baru berhasil ditambahkan.";
+        setStatusMsg(
+          savedPartsCount > 0
+            ? `${baseMsg} ${savedPartsCount} item pergantian spare part tercatat.`
+            : baseMsg
+        );
         setEditingId(null);
         setForm(buildEmptyForm(branches));
+        setSpareParts([]);
         setShowForm(false);
         loadAll();
       } else {
@@ -398,6 +443,15 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
           </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Import Excel/CSV
+            </button>
+          )}
           {canWrite && (
             <button
               type="button"
@@ -586,6 +640,98 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
           {renderFormExtra && renderFormExtra(form)}
 
+          {enableSpareParts && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-[#0B1F3A]">Pergantian Spare Part (Opsional)</h3>
+                  <p className="text-[11px] text-slate-600">
+                    Catat spare part yang diganti pada kunjungan ini agar otomatis masuk ke rekap &amp; Dashboard Manager.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSpareParts((prev) => [...prev, { part_name: "", qty: 1, notes: "" }])}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold hover:bg-teal-800 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" /> Tambah Item Part
+                </button>
+              </div>
+
+              {spareParts.length > 0 && (
+                <div className="space-y-2">
+                  {spareParts.map((sp, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-white p-2.5 rounded-xl border border-teal-200/80">
+                      <div className="sm:col-span-5">
+                        <label htmlFor={`sp-name-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Nama Spare Part
+                        </label>
+                        <input
+                          id={`sp-name-${idx}`}
+                          type="text"
+                          required
+                          placeholder="Contoh: Drum Unit, Fixing Film"
+                          value={sp.part_name}
+                          onChange={(e) =>
+                            setSpareParts((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, part_name: e.target.value } : row))
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label htmlFor={`sp-qty-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Qty
+                        </label>
+                        <input
+                          id={`sp-qty-${idx}`}
+                          type="number"
+                          min={1}
+                          required
+                          value={sp.qty}
+                          onChange={(e) =>
+                            setSpareParts((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, qty: Number(e.target.value) || 1 } : row))
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label htmlFor={`sp-notes-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Catatan (Opsional)
+                        </label>
+                        <input
+                          id={`sp-notes-${idx}`}
+                          type="text"
+                          placeholder="Keterangan kerusakan / part"
+                          value={sp.notes}
+                          onChange={(e) =>
+                            setSpareParts((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, notes: e.target.value } : row))
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          aria-label="Hapus item spare part"
+                          onClick={() => setSpareParts((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex gap-2">
             <button
               type="submit"
@@ -729,6 +875,20 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           </table>
         </div>
       </div>
+
+      {/* Modal Import Excel / CSV */}
+      <TechImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        moduleSlug={moduleSlug}
+        title={title}
+        fields={fields}
+        branches={branches}
+        onImported={(msg) => {
+          setStatusMsg(msg);
+          loadAll();
+        }}
+      />
 
       {/* Modal Preview File */}
       {previewUrl && (
