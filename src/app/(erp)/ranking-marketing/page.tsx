@@ -1,0 +1,42 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import type { MarketingPerformanceRow } from "@/types/database";
+
+export default function RankingMarketingPage() {
+  const [rows, setRows] = useState<MarketingPerformanceRow[]>([]);
+
+  useEffect(() => {
+    fetch("/api/dashboard").then((r) => r.json()).then((d) => setRows(d.marketing_performance || []));
+  }, []);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[#0B1F3A]">Ranking Marketing</h1>
+        <p className="text-sm text-slate-500">Dihitung otomatis berdasarkan Jumlah Call Prospek &divide; Jumlah Sales yang Dipegang.</p>
+      </div>
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-[#0B1F3A] text-white">
+            <tr>
+              <th className="p-2.5">Rank</th><th className="p-2.5">Nama Marketing</th><th className="p-2.5 text-center">Jumlah Sales</th><th className="p-2.5 text-right">Call Prospek</th><th className="p-2.5 text-right">Unit</th><th className="p-2.5 text-right">Call / Sales</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((m) => (
+              <tr key={m.marketing_id} className="border-b">
+                <td className="p-2.5 font-bold">#{m.rank}</td>
+                <td className="p-2.5 font-bold text-[#0B1F3A]">{m.marketing_name}</td>
+                <td className="p-2.5 text-center">{m.sales_count}</td>
+                <td className="p-2.5 text-right">{m.total_call_prospek}</td>
+                <td className="p-2.5 text-right">{m.total_unit}</td>
+                <td className="p-2.5 text-right font-extrabold text-sky-700">{m.sales_count > 0 ? (m.total_call_prospek / m.sales_count).toFixed(2) : "0.00"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

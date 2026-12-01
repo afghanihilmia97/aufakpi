@@ -1,0 +1,176 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
+
+const createAccountSchema = z.object({
+  nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
+  password: z.string().min(8, "Password minimal 8 karakter"),
+  full_name: z.string().trim().min(2).max(120),
+  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING"]),
+  sales_id: z.string().uuid().optional().nullable(),
+  marketing_id: z.string().uuid().optional().nullable(),
+  regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
+});
+
+function getAdminSupabase() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
+
+export async function GET() {
+  const profile = await getSessionProfile();
+  if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const admin = getAdminSupabase();
+  const { data, error } = await admin.from("users").select("id, nip, full_name, role, is_active, created_at").order("created_at", { ascending: false });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ data });
+}
+
+export async function POST(request: Request) {
+  const profile = await getSessionProfile();
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING"])) {
+    return NextResponse.json({ error: "Hanya Admin atau Manager yang dapat membuat akun." }, { status: 403 });
+  }
+
+  const parsed = createAccountSchema.safeParse(await request.json());
+  if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
+
+  // Manager hanya boleh membuat akun bawahannya: Manager Marketing -> MARKETING, Manager Sales -> SALES
+  if (profile!.role === "MANAGER_MARKETING" && parsed.data.role !== "MARKETING") {
+    return NextResponse.json({ error: "Manager Marketing hanya dapat membuat akun Marketing." }, { status: 403 });
+  }
+  if (profile!.role === "MANAGER_SALES" && parsed.data.role !== "SALES") {
+    return NextResponse.json({ error: "Manager Sales hanya dapat membuat akun Sales." }, { status: 403 });
+  }
+
+  const nipUpper = parsed.data.nip.toUpperCase();
+  // Email internal sintetis agar login cukup NIP + Password, sedangkan password tetap di-hash aman oleh Supabase Auth
+  const internalEmail = `${nipUpper.toLowerCase()}@nip.local`;
+  const admin = getAdminSupabase();
+
+  const { data: authCreated, error: authErr } = await admin.auth.admin.createUser({
+    email: internalEmail,
+    password: parsed.data.password,
+    email_confirm: true,
+    user_metadata: { nip: nipUpper, role: parsed.data.role },
+  });
+
+  if (authErr || !authCreated.user) {
+    return NextResponse.json({ error: authErr?.message || "Gagal membuat akun auth." }, { status: 400 });
+  }
+
+  const { error: userErr } = await admin.from("users").insert({
+    id: authCreated.user.id,
+    nip: nipUpper,
+    username: nipUpper.toLowerCase(),
+    full_name: parsed.data.full_name,
+    email: internalEmail,
+    role: parsed.data.role,
+    is_active: true,
+  });
+
+  if (userErr) {
+    await admin.auth.admin.deleteUser(authCreated.user.id);
+    return NextResponse.json({ error: userErr.message }, { status: 500 });
+  }
+
+  if (parsed.data.role === "SALES") {
+    if (parsed.data.sales_id) {
+      await admin.from("sales").update({ user_id: authCreated.user.id }).eq("id", parsed.data.sales_id);
+    } else {
+      await admin.from("sales").insert({
+        sales_code: nipUpper,
+        user_id: authCreated.user.id,
+        name: parsed.data.full_name,
+        username: nipUpper.toLowerCase(),
+        regional_id: parsed.data.regional_id,
+        default_monthly_target: 150,
+        is_active: true,
+      });
+    }
+  }
+  if (parsed.data.role === "MARKETING") {
+    if (parsed.data.marketing_id) {
+      await admin.from("marketing").update({ user_id: authCreated.user.id }).eq("id", parsed.data.marketing_id);
+    } else {
+      await admin.from("marketing").insert({
+        code: nipUpper,
+        user_id: authCreated.user.id,
+        name: parsed.data.full_name,
+        regional_id: parsed.data.regional_id,
+        is_active: true,
+      });
+    }
+  }
+
+  await logAudit({
+    actor: profile!,
+    action: "CREATE",
+    entity_type: "users",
+    entity_id: authCreated.user.id,
+    new_data: { nip: nipUpper, full_name: parsed.data.full_name, role: parsed.data.role },
+  });
+
+  return NextResponse.json({ data: { id: authCreated.user.id, nip: nipUpper, role: parsed.data.role } }, { status: 201 });
+}
+
+export async function DELETE(request: Request) {
+  const profile = await getSessionProfile();
+  if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const { searchParams } = new URL(request.url);
+  const id = searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
+  if (id === profile!.id) return NextResponse.json({ error: "Tidak dapat menghapus akun Admin sendiri." }, { status: 400 });
+
+  const admin = getAdminSupabase();
+  const { error } = await admin.auth.admin.deleteUser(id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await logAudit({ actor: profile!, action: "DELETE", entity_type: "users", entity_id: id });
+  return NextResponse.json({ deleted: true });
+}
+
+export async function PATCH(request: Request) {
+  const profile = await getSessionProfile();
+  if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const { id, nip, password, is_active } = await request.json();
+  if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
+  if (id === profile!.id && is_active === false) {
+    return NextResponse.json({ error: "Tidak dapat menonaktifkan akun Admin sendiri." }, { status: 400 });
+  }
+
+  const admin = getAdminSupabase();
+  const authUpdates: { email?: string; password?: string } = {};
+  const userUpdates: Record<string, unknown> = {};
+
+  if (nip) {
+    const nipUpper = String(nip).trim().toUpperCase();
+    authUpdates.email = `${nipUpper.toLowerCase()}@nip.local`;
+    userUpdates.nip = nipUpper;
+    userUpdates.username = nipUpper.toLowerCase();
+    userUpdates.email = authUpdates.email;
+  }
+  if (password && String(password).length >= 8) {
+    authUpdates.password = String(password);
+  }
+  if (typeof is_active === "boolean") {
+    userUpdates.is_active = is_active;
+  }
+
+  if (Object.keys(authUpdates).length > 0) {
+    const { error: aErr } = await admin.auth.admin.updateUserById(id, authUpdates);
+    if (aErr) return NextResponse.json({ error: aErr.message }, { status: 400 });
+  }
+  if (Object.keys(userUpdates).length > 0) {
+    const { error: uErr } = await admin.from("users").update(userUpdates).eq("id", id);
+    if (uErr) return NextResponse.json({ error: uErr.message }, { status: 500 });
+  }
+
+  await logAudit({ actor: profile!, action: "UPDATE", entity_type: "users", entity_id: id, new_data: userUpdates });
+  return NextResponse.json({ updated: true });
+}

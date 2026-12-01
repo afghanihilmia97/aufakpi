@@ -1,0 +1,733 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
+import type { SalesPipeline, TransactionCategory } from "@/types/database";
+
+interface LeadSourceItem { id: string; name: string; }
+interface SalesOption {
+  id: string;
+  name: string;
+  sales_code: string;
+  regional_id: number;
+}
+interface ViewerInfo {
+  role: string;
+  sales_id: string | null;
+  full_name: string;
+}
+
+export default function PipelinePage() {
+  const [rows, setRows] = useState<SalesPipeline[]>([]);
+  const [sources, setSources] = useState<LeadSourceItem[]>([]);
+  const [salesList, setSalesList] = useState<SalesOption[]>([]);
+  const [salesCounts, setSalesCounts] = useState<Record<string, number>>({});
+  const [viewer, setViewer] = useState<ViewerInfo | null>(null);
+  const [selectedRegional, setSelectedRegional] = useState<"ALL" | "1" | "2">("ALL");
+  const [selectedSalesId, setSelectedSalesId] = useState<string>("");
+  const [loadingRows, setLoadingRows] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showSrcMgr, setShowSrcMgr] = useState(false);
+  const [newSrc, setNewSrc] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  // Filter spesifik untuk 1 Sales yang sedang aktif
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [filterSumber, setFilterSumber] = useState("ALL");
+  const [filterMinat, setFilterMinat] = useState("ALL");
+  const [filterProsp, setFilterProsp] = useState("ALL");
+  const [filterKual, setFilterKual] = useState("ALL");
+  const [filterNurt, setFilterNurt] = useState("ALL");
+  const [filterStart, setFilterStart] = useState("");
+  const [filterEnd, setFilterEnd] = useState("");
+  const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "name_asc">("date_desc");
+  const [pageSize, setPageSize] = useState(50);
+  const [page, setPage] = useState(1);
+  const [importMsg, setImportMsg] = useState("");
+  const [deletingAll, setDeletingAll] = useState(false);
+
+  const emptyForm = {
+    tanggal_masuk: new Date().toISOString().slice(0, 10),
+    waktu: new Date().toTimeString().slice(0, 5),
+    nama: "",
+    instansi: "Pribadi",
+    no_wha: "",
+    sumber_lead: "Fotocopy Semarang",
+    minat: "Beli" as "Beli" | "Sewa",
+    prospektif: "Prospek" as "Prospek" | "Non Prospek",
+    kualifikasi: "COLD" as "COLD" | "WARM" | "HOT",
+    nurturing: "Kirim Penawaran" as SalesPipeline["nurturing"],
+    pain_poin: "",
+    closing_category: "JUAL_BARU" as TransactionCategory,
+    closing_unit: 1,
+    proof_url: "",
+  };
+  const [form, setForm] = useState(emptyForm);
+
+  async function fetchPipelineForSales(targetSalesId?: string, includeCounts = false, bypassCache = false) {
+    const cacheKey = `pipeline:${targetSalesId || "self"}`;
+    if (!bypassCache) {
+      const cached = getCached<{ data: SalesPipeline[]; viewer?: ViewerInfo; salesCounts?: Record<string, number> }>(cacheKey);
+      if (cached) {
+        setRows(cached.data || []);
+        if (cached.viewer) setViewer(cached.viewer);
+        if (cached.salesCounts) setSalesCounts(cached.salesCounts);
+        setLoadingRows(false);
+      } else {
+        setLoadingRows(true);
+      }
+    } else {
+      invalidateCache("pipeline:");
+      invalidateCache("dashboard:");
+      setLoadingRows(true);
+    }
+    const qs = new URLSearchParams();
+    if (targetSalesId) qs.set("salesId", targetSalesId);
+    if (includeCounts) qs.set("includeCounts", "1");
+    const url = qs.toString() ? `/api/pipeline?${qs.toString()}` : "/api/pipeline";
+    const pRes = await fetch(url);
+    const pJson = await pRes.json();
+    setCached(cacheKey, pJson);
+    setRows(pJson.data || []);
+    if (pJson.viewer) setViewer(pJson.viewer);
+    if (pJson.salesCounts) setSalesCounts(pJson.salesCounts);
+    setLoadingRows(false);
+    return pJson;
+  }
+
+  async function loadInitial() {
+    const cachedInit = getCached<{ rows: SalesPipeline[]; sources: LeadSourceItem[]; sales: SalesOption[]; viewer: ViewerInfo | null; counts: Record<string, number>; selectedId: string }>("pipeline:init");
+    if (cachedInit) {
+      setRows(cachedInit.rows);
+      setSources(cachedInit.sources);
+      setSalesList(cachedInit.sales);
+      setViewer(cachedInit.viewer);
+      setSalesCounts(cachedInit.counts);
+      setSelectedSalesId(cachedInit.selectedId);
+      setLoadingRows(false);
+    } else {
+      setLoadingRows(true);
+    }
+    const [pRes, sRes, salesRes] = await Promise.all([
+      fetch("/api/pipeline?includeCounts=1"),
+      fetch("/api/lead-sources"),
+      fetch("/api/sales"),
+    ]);
+    const pJson = await pRes.json();
+    const sJson = await sRes.json();
+    const salesJson = await salesRes.json();
+
+    const loadedSales: SalesOption[] = salesJson.data || [];
+    const loadedViewer: ViewerInfo | null = pJson.viewer || null;
+    const loadedCounts: Record<string, number> = pJson.salesCounts || {};
+
+    setSources(sJson.data || []);
+    setSalesList(loadedSales);
+    setViewer(loadedViewer);
+    setSalesCounts(loadedCounts);
+
+    if (loadedViewer?.role === "SALES") {
+      const sid = loadedViewer.sales_id || "";
+      setSelectedSalesId(sid);
+      setRows(pJson.data || []);
+      setCached("pipeline:init", { rows: pJson.data || [], sources: sJson.data || [], sales: loadedSales, viewer: loadedViewer, counts: loadedCounts, selectedId: sid });
+      setLoadingRows(false);
+    } else if (loadedSales.length > 0) {
+      const firstWithData = loadedSales.find((s) => (loadedCounts[s.id] || 0) > 0) || loadedSales[0];
+      setSelectedSalesId(firstWithData.id);
+      const firstRes = await fetchPipelineForSales(firstWithData.id);
+      setCached("pipeline:init", { rows: firstRes.data || [], sources: sJson.data || [], sales: loadedSales, viewer: loadedViewer, counts: loadedCounts, selectedId: firstWithData.id });
+    } else {
+      setRows(pJson.data || []);
+      setLoadingRows(false);
+    }
+  }
+
+  useEffect(() => {
+    loadInitial();
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  function resetSubFilters() {
+    setSearch("");
+    setFilterSumber("ALL");
+    setFilterMinat("ALL");
+    setFilterProsp("ALL");
+    setFilterKual("ALL");
+    setFilterNurt("ALL");
+    setFilterStart("");
+    setFilterEnd("");
+    setSortBy("date_desc");
+    setPage(1);
+  }
+
+  async function handleSelectSales(salesId: string) {
+    setSelectedSalesId(salesId);
+    resetSubFilters();
+    setImportMsg("");
+    await fetchPipelineForSales(salesId);
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/upload", { method: "POST", body: fd });
+    const json = await res.json();
+    setUploading(false);
+    if (res.ok && json.url) setForm({ ...form, proof_url: json.url });
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const payload = editingId
+      ? { id: editingId, ...form }
+      : { ...form, ...(viewer?.role === "ADMIN" && selectedSalesId ? { sales_id: selectedSalesId } : {}) };
+    const res = await fetch("/api/pipeline", {
+      method: editingId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      setEditingId(null);
+      setForm(emptyForm);
+      await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+    }
+  }
+
+  async function handleExcelImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (viewer?.role === "ADMIN" && !selectedSalesId) {
+      setImportMsg("Pilih 1 Sales terlebih dahulu sebelum mengimpor file Excel/CSV.");
+      return;
+    }
+    setImportMsg("Membaca file spreadsheet...");
+    try {
+      const XLSX = await import("xlsx");
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const raw: Record<string, unknown>[] = [];
+      wb.SheetNames.forEach((sn) => raw.push(...XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sn], { defval: "", raw: false })));
+      const today = new Date().toISOString().slice(0, 10);
+      const parseExcelDate = (val: unknown): string => {
+        const s = String(val ?? "").trim();
+        if (!s) return today;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const slash = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+        if (slash) {
+          const a = Number(slash[1]);
+          const b = Number(slash[2]);
+          let y = Number(slash[3]);
+          if (y < 100) y += 2000;
+          const month = a > 12 ? b : a;
+          const day = a > 12 ? a : b;
+          if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          }
+        }
+        return today;
+      };
+      const parseExcelTime = (val: unknown): string => {
+        const s = String(val ?? "").trim().replace(/[.;]/g, ":");
+        const m = s.match(/(\d{1,2}):(\d{1,2})/);
+        if (m) return `${m[1].padStart(2, "0")}:${m[2].padStart(2, "0")}`;
+        return "09:00";
+      };
+      const cleanPhone = (val: unknown): string => {
+        const rawStr = String(val ?? "").trim().replace(/['`]/g, "");
+        if (!rawStr || rawStr === "-") return "-";
+        const digits = rawStr.replace(/\D/g, "");
+        if (digits.startsWith("8") && digits.length >= 9) return `0${digits}`;
+        return rawStr.slice(0, 40);
+      };
+      const SKIP_NAMES = new Set(["kosong", "tidak ada call", "januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"]);
+      const rowsToImport = raw
+        .map((r) => {
+          const get = (names: string[]) => {
+            for (const n of names) {
+              const k = Object.keys(r).find((x) => x.toLowerCase().replace(/[^a-z0-9]/g, "") === n.toLowerCase().replace(/[^a-z0-9]/g, ""));
+              if (k && String(r[k]).trim() !== "") return r[k];
+            }
+            return "";
+          };
+          const nama = String(get(["Nama", "Nama Prospek"])).trim();
+          if (!nama || SKIP_NAMES.has(nama.toLowerCase()) || /tidak ada call/i.test(nama)) return null;
+          const rawMinat = String(get(["Minat"]) || "Beli").toLowerCase();
+          let rawProsp = String(get(["Prospektif"]) || "").toLowerCase();
+          if (!rawProsp) {
+            const emptyKey = Object.keys(r).find((k) => k.startsWith("__EMPTY") && /prosp|non/i.test(String(r[k])));
+            if (emptyKey) rawProsp = String(r[emptyKey]).toLowerCase();
+          }
+          const rawKual = String(get(["Kualifikasi"]) || "COLD").toUpperCase();
+          const rawNurt = String(get(["Nurturing"]) || "Edukasi").toLowerCase();
+          const rawClosing = String(get(["Closing"]) || "").toLowerCase();
+          const nurturing = rawClosing === "deal"
+            ? "Closing"
+            : rawNurt.includes("final")
+            ? "Penawaran Final"
+            : rawNurt.includes("kirim") && rawNurt.includes("penawaran")
+            ? "Kirim Penawaran"
+            : rawNurt.includes("closing")
+            ? "Closing"
+            : rawNurt.includes("follow") || rawNurt.includes("promo")
+            ? "Follow Up"
+            : "Edukasi";
+          return {
+            tanggal_masuk: parseExcelDate(get(["Tanggal Masuk", "Tgl Masuk", "Tanggal"])),
+            waktu: parseExcelTime(get(["Waktu", "Jam"])),
+            nama: nama.slice(0, 160),
+            instansi: String(get(["Instansi", "Perusahaan"]) || "Pribadi").trim().slice(0, 160),
+            no_wha: cleanPhone(get(["No. Whatsapp", "No Whatsapp", "No. Wha", "No WA", "WhatsApp", "No HP"])),
+            sumber_lead: String(get(["Sumber Lead", "Sumber"]) || "-").trim().slice(0, 120),
+            minat: rawMinat.includes("sewa") ? "Sewa" : "Beli",
+            prospektif: rawProsp.includes("non") ? "Non Prospek" : "Prospek",
+            kualifikasi: rawKual.includes("HOT") ? "HOT" : rawKual.includes("WARM") ? "WARM" : "COLD",
+            nurturing,
+            pain_poin: String(get(["Pain Poin", "Pain Point", "Keterangan"]) || "").trim().slice(0, 2000),
+          };
+        })
+        .filter(Boolean);
+
+      if (rowsToImport.length === 0) { setImportMsg("Tidak ada baris valid dengan kolom Nama."); return; }
+      const res = await fetch("/api/pipeline/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(viewer?.role === "ADMIN" && selectedSalesId ? { sales_id: selectedSalesId } : {}),
+          rows: rowsToImport,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setImportMsg(`Berhasil mengimpor ${json.imported} data pipeline ke database!`);
+        await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+      } else {
+        setImportMsg(json.error || "Gagal mengimpor file.");
+      }
+    } catch {
+      setImportMsg("Gagal membaca file Excel/CSV.");
+    }
+  }
+
+  async function handleDelete(id: string) {
+    const res = await fetch(`/api/pipeline?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.ok) await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+  }
+
+  async function handleClearAllData() {
+    if (rows.length === 0) return;
+    const labelSales = activeSalesObj?.name || viewer?.full_name || "sales ini";
+    const ok = window.confirm(`Yakin ingin menghapus SEMUA ${rows.length} data pipeline milik ${labelSales}? Tindakan ini tidak bisa dibatalkan.`);
+    if (!ok) return;
+    setDeletingAll(true);
+    setImportMsg("Menghapus data pipeline...");
+    const qs = new URLSearchParams({ clearAll: "true" });
+    if (!isSalesRole && selectedSalesId) qs.set("salesId", selectedSalesId);
+    const res = await fetch(`/api/pipeline?${qs.toString()}`, { method: "DELETE" });
+    const json = await res.json();
+    setDeletingAll(false);
+    if (res.ok) {
+      setImportMsg(`Semua data pipeline milik ${labelSales} berhasil dihapus.`);
+      await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+    } else {
+      setImportMsg(json.error || "Gagal menghapus data pipeline.");
+    }
+  }
+
+  async function addSource() {
+    if (!newSrc.trim()) return;
+    const res = await fetch("/api/lead-sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: newSrc.trim() }),
+    });
+    if (res.ok) {
+      setForm({ ...form, sumber_lead: newSrc.trim() });
+      setNewSrc("");
+      const sRes = await fetch("/api/lead-sources");
+      const sJson = await sRes.json();
+      setSources(sJson.data || []);
+    }
+  }
+
+  async function deleteSource(id: string) {
+    const res = await fetch(`/api/lead-sources?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.ok) {
+      const sRes = await fetch("/api/lead-sources");
+      const sJson = await sRes.json();
+      setSources(sJson.data || []);
+    }
+  }
+
+  const isSalesRole = viewer?.role === "SALES";
+  const activeSalesObj = salesList.find((s) => s.id === selectedSalesId) || null;
+  const visibleSalesTabs = salesList.filter((s) => selectedRegional === "ALL" || String(s.regional_id) === selectedRegional);
+
+  // Memoize hitungan opsi filter & hasil filter/sort agar mengetik di form/pencarian bebas lag
+  const { sumberCounts, minatCounts, prospCounts, kualCounts, nurtCounts, salesSpecificSources } = useMemo(() => {
+    const sumberCounts: Record<string, number> = {};
+    const minatCounts: Record<string, number> = {};
+    const prospCounts: Record<string, number> = {};
+    const kualCounts: Record<string, number> = {};
+    const nurtCounts: Record<string, number> = {};
+    for (const r of rows) {
+      const s = r.sumber_lead || "-";
+      sumberCounts[s] = (sumberCounts[s] || 0) + 1;
+      if (r.minat) minatCounts[r.minat] = (minatCounts[r.minat] || 0) + 1;
+      if (r.prospektif) prospCounts[r.prospektif] = (prospCounts[r.prospektif] || 0) + 1;
+      if (r.kualifikasi) kualCounts[r.kualifikasi] = (kualCounts[r.kualifikasi] || 0) + 1;
+      if (r.nurturing) nurtCounts[r.nurturing] = (nurtCounts[r.nurturing] || 0) + 1;
+    }
+    const salesSpecificSources = Object.keys(sumberCounts).sort((a, b) => (sumberCounts[b] || 0) - (sumberCounts[a] || 0));
+    return { sumberCounts, minatCounts, prospCounts, kualCounts, nurtCounts, salesSpecificSources };
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    return rows
+      .filter((r) => {
+        if (filterSumber !== "ALL" && r.sumber_lead !== filterSumber) return false;
+        if (filterMinat !== "ALL" && r.minat !== filterMinat) return false;
+        if (filterProsp !== "ALL" && r.prospektif !== filterProsp) return false;
+        if (filterKual !== "ALL" && r.kualifikasi !== filterKual) return false;
+        if (filterNurt !== "ALL" && r.nurturing !== filterNurt) return false;
+        if (filterStart && r.tanggal_masuk < filterStart) return false;
+        if (filterEnd && r.tanggal_masuk > filterEnd) return false;
+        if (q) {
+          return (
+            (r.nama || "").toLowerCase().includes(q) ||
+            (r.instansi || "").toLowerCase().includes(q) ||
+            (r.no_wha || "").toLowerCase().includes(q) ||
+            (r.sumber_lead || "").toLowerCase().includes(q) ||
+            (r.pain_poin || "").toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "date_asc") return `${a.tanggal_masuk} ${a.waktu}`.localeCompare(`${b.tanggal_masuk} ${b.waktu}`);
+        if (sortBy === "name_asc") return (a.nama || "").localeCompare(b.nama || "");
+        return `${b.tanggal_masuk} ${b.waktu}`.localeCompare(`${a.tanggal_masuk} ${a.waktu}`);
+      });
+  }, [rows, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = useMemo(
+    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filtered, safePage, pageSize]
+  );
+
+  const canEdit = viewer?.role === "ADMIN" || viewer?.role === "SALES";
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-[#0B1F3A]">Pipeline &amp; Prospek Sales</h1>
+        <p className="text-sm text-slate-500">Mode 1 Sales = 1 Filter khusus. Input prospek otomatis terhitung ke Dashboard &amp; Ranking.</p>
+      </div>
+
+      {/* PANEL FILTER 1 SALES = 1 FILTER */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0B1F3A]">Filter 1 Sales:</span>
+            {activeSalesObj ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1F3A] text-white text-xs font-semibold">
+                {activeSalesObj.name} ({activeSalesObj.sales_code}) &middot; {rows.length} data
+              </span>
+            ) : (
+              <span className="text-xs text-slate-500">{viewer?.full_name || "Memuat sales..."}</span>
+            )}
+          </div>
+
+          {!isSalesRole && (
+            <div className="flex items-center gap-1.5 text-xs">
+              {(["ALL", "1", "2"] as const).map((reg) => (
+                <button
+                  key={reg}
+                  type="button"
+                  onClick={() => setSelectedRegional(reg)}
+                  className={`px-2.5 py-1 rounded-lg border font-semibold ${
+                    selectedRegional === reg
+                      ? "bg-[#0B1F3A] text-white border-[#0B1F3A]"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {reg === "ALL" ? "Semua Reg" : `Regional ${reg}`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {!isSalesRole && salesList.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {visibleSalesTabs.map((s) => {
+              const active = s.id === selectedSalesId;
+              const cnt = salesCounts[s.id] || 0;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => handleSelectSales(s.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                    active
+                      ? "bg-sky-600 text-white border-sky-600 shadow-sm"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300"
+                  }`}
+                >
+                  {s.name}
+                  <span className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] ${active ? "bg-white/20 text-white" : "bg-white text-slate-500 border border-slate-200"}`}>
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {canEdit && (
+        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#0B1F3A]">
+              {editingId ? "Edit Prospek" : "Input Prospek Baru"}
+              {activeSalesObj ? ` — ${activeSalesObj.name}` : ""}
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <input type="date" required value={form.tanggal_masuk} onChange={(e) => setForm({ ...form, tanggal_masuk: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
+            <input type="time" required value={form.waktu} onChange={(e) => setForm({ ...form, waktu: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
+            <input type="text" required placeholder="Nama Prospek" value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
+            <input type="text" required placeholder="Instansi" value={form.instansi} onChange={(e) => setForm({ ...form, instansi: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
+            <input type="text" required placeholder="No. Wha" value={form.no_wha} onChange={(e) => setForm({ ...form, no_wha: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
+            <div className="flex gap-1.5">
+              <select value={form.sumber_lead} onChange={(e) => setForm({ ...form, sumber_lead: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs bg-white">
+                {sources.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+              </select>
+              <button type="button" onClick={() => setShowSrcMgr(!showSrcMgr)} className="px-2.5 py-2 rounded-xl bg-sky-100 text-[#0B1F3A] text-xs font-bold shrink-0">Kelola</button>
+            </div>
+            <select value={form.minat} onChange={(e) => setForm({ ...form, minat: e.target.value as "Beli" | "Sewa" })} className="px-3 py-2 rounded-xl border text-xs bg-white">
+              <option value="Beli">Beli</option><option value="Sewa">Sewa</option>
+            </select>
+            <select value={form.prospektif} onChange={(e) => setForm({ ...form, prospektif: e.target.value as "Prospek" | "Non Prospek" })} className="px-3 py-2 rounded-xl border text-xs bg-white">
+              <option value="Prospek">Prospek</option><option value="Non Prospek">Non Prospek</option>
+            </select>
+            <select value={form.kualifikasi} onChange={(e) => setForm({ ...form, kualifikasi: e.target.value as "COLD" | "WARM" | "HOT" })} className="px-3 py-2 rounded-xl border text-xs bg-white font-bold">
+              <option value="COLD">COLD</option><option value="WARM">WARM</option><option value="HOT">HOT</option>
+            </select>
+            <select value={form.nurturing} onChange={(e) => setForm({ ...form, nurturing: e.target.value as SalesPipeline["nurturing"] })} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold">
+              <option value="Edukasi">Edukasi</option><option value="Kirim Penawaran">Kirim Penawaran</option><option value="Penawaran Final">Penawaran Final</option><option value="Follow Up">Follow Up</option><option value="Closing">Closing</option>
+            </select>
+            <input type="text" required placeholder="Pain Poin" value={form.pain_poin} onChange={(e) => setForm({ ...form, pain_poin: e.target.value })} className="px-3 py-2 rounded-xl border text-xs sm:col-span-2" />
+          </div>
+
+          {form.nurturing === "Closing" && (
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-emerald-900 mb-1">Kategori Transaksi Closing</label>
+                <select value={form.closing_category} onChange={(e) => setForm({ ...form, closing_category: e.target.value as TransactionCategory })} className="w-full px-3 py-2 rounded-xl border bg-white text-xs">
+                  <option value="JUAL_BARU">Jual Baru</option><option value="JUAL_REKONDISI">Jual Rekondisi</option><option value="EX_KANTOR">Ex Kantor</option><option value="SEWA_BW">Sewa BW</option><option value="SEWA_COLOUR">Sewa Colour</option><option value="JUAL_HIGHSPEED">Jual Highspeed</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-emerald-900 mb-1">Jumlah Unit Closing</label>
+                <input type="number" min={1} value={form.closing_unit} onChange={(e) => setForm({ ...form, closing_unit: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border bg-white text-xs font-bold" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-emerald-900 mb-1">Upload Bukti Transaksi (Foto/PDF)</label>
+                <input type="file" accept="image/*,.pdf" onChange={handleFileUpload} className="w-full text-xs" />
+                {uploading && <span className="text-[11px] text-emerald-700">Mengunggah...</span>}
+                {form.proof_url && <a href={form.proof_url} target="_blank" rel="noreferrer" className="text-[11px] underline text-emerald-800">Bukti terunggah</a>}
+              </div>
+            </div>
+          )}
+
+          {showSrcMgr && (
+            <div className="p-4 rounded-xl bg-[#F4F8FC] border space-y-2">
+              <div className="flex gap-2">
+                <input type="text" value={newSrc} onChange={(e) => setNewSrc(e.target.value)} placeholder="Tambah Sumber Lead baru..." className="flex-1 px-3 py-1.5 rounded-lg border text-xs bg-white" />
+                <button type="button" onClick={addSource} className="px-3 py-1.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold">+ Tambah</button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {sources.map((s) => (
+                  <span key={s.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border text-xs">
+                    {s.name}
+                    <button type="button" onClick={() => deleteSource(s.id)} className="text-rose-600 font-bold">&times;</button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <button type="submit" className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold">{editingId ? "Simpan Edit Pipeline" : "Simpan Pipeline"}</button>
+            {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="px-4 py-2 rounded-xl border text-xs">Batal</button>}
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit && (
+              <>
+                <label className="px-3.5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold cursor-pointer hover:bg-[#122C52]">
+                  Import Excel / CSV{!isSalesRole && activeSalesObj ? ` (${activeSalesObj.name})` : ""}
+                  <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelImport} className="hidden" />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleClearAllData}
+                  disabled={deletingAll || rows.length === 0}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {deletingAll ? "Menghapus..." : "Hapus Data"}
+                </button>
+              </>
+            )}
+            <span className="text-xs text-slate-500">
+              {loadingRows
+                ? "Memuat data pipeline..."
+                : (
+                  <>
+                    Menampilkan <b className="text-[#0B1F3A]">{filtered.length}</b> dari <b>{rows.length}</b> data
+                    {activeSalesObj ? <> milik <b className="text-sky-700">{activeSalesObj.name}</b></> : null}
+                  </>
+                )}
+            </span>
+            {importMsg && <span className="text-xs font-semibold text-sky-700">{importMsg}</span>}
+          </div>
+          <button type="button" onClick={resetSubFilters} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+            Reset Filter {activeSalesObj ? activeSalesObj.name : ""}
+          </button>
+        </div>
+
+        {/* FILTER SPESIFIK UNTUK 1 SALES AKTIF */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
+          <div className="md:col-span-4 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cari Nama / Instansi / WA / Pain Poin</label>
+            <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={`Cari di pipeline ${activeSalesObj?.name || "sales ini"}...`} className="w-full px-3 py-2 rounded-xl border text-xs bg-white" />
+          </div>
+          <div className="md:col-span-2 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sumber Lead</label>
+            <select value={filterSumber} onChange={(e) => { setFilterSumber(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="ALL">Semua Sumber ({rows.length})</option>
+              {salesSpecificSources.map((s) => (
+                <option key={s} value={s}>{s} ({sumberCounts[s] || 0})</option>
+              ))}
+            </select>
+          </div>
+          <div className="md:col-span-2 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Minat</label>
+            <select value={filterMinat} onChange={(e) => { setFilterMinat(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="ALL">Semua ({rows.length})</option>
+              <option value="Beli">Beli ({minatCounts["Beli"] || 0})</option>
+              <option value="Sewa">Sewa ({minatCounts["Sewa"] || 0})</option>
+            </select>
+          </div>
+          <div className="md:col-span-2 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Prospektif</label>
+            <select value={filterProsp} onChange={(e) => { setFilterProsp(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="ALL">Semua ({rows.length})</option>
+              <option value="Prospek">Prospek ({prospCounts["Prospek"] || 0})</option>
+              <option value="Non Prospek">Non Prospek ({prospCounts["Non Prospek"] || 0})</option>
+            </select>
+          </div>
+          <div className="md:col-span-2 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kualifikasi</label>
+            <select value={filterKual} onChange={(e) => { setFilterKual(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="ALL">Semua ({rows.length})</option>
+              <option value="HOT">HOT ({kualCounts["HOT"] || 0})</option>
+              <option value="WARM">WARM ({kualCounts["WARM"] || 0})</option>
+              <option value="COLD">COLD ({kualCounts["COLD"] || 0})</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-3 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Nurturing</label>
+            <select value={filterNurt} onChange={(e) => { setFilterNurt(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="ALL">Semua ({rows.length})</option>
+              <option value="Edukasi">Edukasi ({nurtCounts["Edukasi"] || 0})</option>
+              <option value="Kirim Penawaran">Kirim Penawaran ({nurtCounts["Kirim Penawaran"] || 0})</option>
+              <option value="Penawaran Final">Penawaran Final ({nurtCounts["Penawaran Final"] || 0})</option>
+              <option value="Follow Up">Follow Up ({nurtCounts["Follow Up"] || 0})</option>
+              <option value="Closing">Closing ({nurtCounts["Closing"] || 0})</option>
+            </select>
+          </div>
+          <div className="md:col-span-3 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Dari Tanggal</label>
+            <input type="date" value={filterStart} onChange={(e) => { setFilterStart(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+          </div>
+          <div className="md:col-span-3 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sampai Tanggal</label>
+            <input type="date" value={filterEnd} onChange={(e) => { setFilterEnd(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+          </div>
+          <div className="md:col-span-3 min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Urutkan</label>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as "date_desc" | "date_asc" | "name_asc")} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+              <option value="date_desc">Tanggal Terbaru</option>
+              <option value="date_asc">Tanggal Terlama</option>
+              <option value="name_asc">Nama (A - Z)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left whitespace-nowrap">
+          <thead className="bg-[#0B1F3A] text-white">
+            <tr>
+              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Waktu</th><th className="p-2.5">Nama</th><th className="p-2.5">Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber Lead</th><th className="p-2.5">Minat</th><th className="p-2.5">Prospektif</th><th className="p-2.5">Kualifikasi</th><th className="p-2.5">Nurturing</th><th className="p-2.5">Pain Poin</th>{canEdit && <th className="p-2.5 text-center">Aksi</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {pagedRows.length === 0 ? (
+              <tr>
+                <td colSpan={canEdit ? 13 : 12} className="p-6 text-center text-slate-400">
+                  {loadingRows ? "Memuat data..." : `Belum ada data pipeline untuk ${activeSalesObj?.name || "sales ini"} sesuai filter.`}
+                </td>
+              </tr>
+            ) : pagedRows.map((r, i) => (
+              <tr key={r.id} className={`border-b ${r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final" ? "bg-emerald-100" : ""}`}>
+                <td className="p-2">{(safePage - 1) * pageSize + i + 1}</td><td className="p-2">{r.tanggal_masuk}</td><td className="p-2">{r.waktu}</td><td className="p-2 font-bold">{r.nama}</td><td className="p-2">{r.instansi}</td><td className="p-2">{r.no_wha}</td><td className="p-2">{r.sumber_lead}</td><td className="p-2">{r.minat}</td><td className="p-2">{r.prospektif}</td><td className="p-2 font-bold">{r.kualifikasi}</td><td className="p-2">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</td><td className="p-2 min-w-[240px] max-w-[320px] whitespace-normal break-words leading-relaxed">{r.pain_poin}</td>
+                {canEdit && (
+                  <td className="p-2 text-center space-x-1">
+                    <button type="button" onClick={() => { setEditingId(r.id); setForm({ ...emptyForm, ...r, closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory, closing_unit: r.closing_unit || 1, proof_url: r.proof_url || "" }); }} className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold">Edit</button>
+                    <button type="button" onClick={() => handleDelete(r.id)} className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold">Hapus</button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs text-slate-600">
+          <div className="flex items-center gap-2">
+            <span>Baris per halaman:</span>
+            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="px-2 py-1 rounded-lg border bg-white text-xs">
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span>Halaman <b>{safePage}</b> / {totalPages}</span>
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} className="px-2.5 py-1 rounded-lg border disabled:opacity-40">Sebelumnya</button>
+            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} className="px-2.5 py-1 rounded-lg border disabled:opacity-40">Berikutnya</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
