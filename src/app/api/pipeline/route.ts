@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
 import { getMarketingAllowedSalesIds } from "@/lib/marketing-access";
+import { pushPipelineToSheet } from "@/lib/gsheet-sync";
 
 const pipelineSchema = z.object({
   sales_id: z.string().uuid().optional(),
@@ -121,9 +122,12 @@ export async function POST(request: Request) {
   if (!targetSalesId) return NextResponse.json({ error: "Pilih 1 Sales terlebih dahulu sebelum menyimpan pipeline." }, { status: 400 });
 
   const supabase = createServerSupabase();
+  const rowId = crypto.randomUUID();
   const { data, error } = await supabase
     .from("sales_pipeline")
     .insert({
+      id: rowId,
+      sync_key: rowId,
       ...parsed.data,
       proof_url: parsed.data.proof_url || null,
       closing_category: parsed.data.nurturing === "Closing" ? parsed.data.closing_category : null,
@@ -135,6 +139,14 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await pushPipelineToSheet({
+    salesId: targetSalesId,
+    action: "UPSERT",
+    syncKey: data.sync_key || data.id,
+    row: data,
+  });
+
   await logAudit({ actor: profile, action: "CREATE", entity_type: "sales_pipeline", entity_id: data.id, new_data: data });
   return NextResponse.json({ data }, { status: 201 });
 }
@@ -166,6 +178,14 @@ export async function PATCH(request: Request) {
   const { data, error } = await query.select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  const syncKey = data.sync_key || data.id;
+  await pushPipelineToSheet({
+    salesId: data.sales_id,
+    action: "UPSERT",
+    syncKey,
+    row: data,
+  });
+
   await logAudit({ actor: profile, action: "UPDATE", entity_type: "sales_pipeline", entity_id: id, new_data: safeFields });
   return NextResponse.json({ data });
 }
@@ -193,10 +213,22 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi" }, { status: 400 });
 
+  let fetchQuery = supabase.from("sales_pipeline").select("id, sales_id, sync_key").eq("id", id);
+  if (profile.role === "SALES" && profile.sales_id) fetchQuery = fetchQuery.eq("sales_id", profile.sales_id);
+  const { data: existingRow } = await fetchQuery.maybeSingle();
+
   let query = supabase.from("sales_pipeline").delete().eq("id", id);
   if (profile.role === "SALES" && profile.sales_id) query = query.eq("sales_id", profile.sales_id);
   const { error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (existingRow?.sales_id) {
+    await pushPipelineToSheet({
+      salesId: existingRow.sales_id,
+      action: "DELETE",
+      syncKey: existingRow.sync_key || existingRow.id,
+    });
+  }
 
   await logAudit({ actor: profile, action: "DELETE", entity_type: "sales_pipeline", entity_id: id });
   return NextResponse.json({ deleted: true });

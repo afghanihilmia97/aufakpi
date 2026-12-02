@@ -11,6 +11,14 @@ const salesSchema = z.object({
   marketing_id: z.string().uuid().optional().nullable(),
   default_monthly_target: z.coerce.number().min(1).default(150),
   is_active: z.boolean().optional().default(true),
+  sheet_webhook_url: z
+    .string()
+    .trim()
+    .url("Link Webhook Google Sheet harus berupa URL valid (https://...)")
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : null)),
 });
 
 export async function GET() {
