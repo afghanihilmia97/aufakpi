@@ -26,6 +26,7 @@ export interface UserProfile {
   is_active: boolean;
   sales_id?: string | null;
   marketing_id?: string | null;
+  is_acoid_manager?: boolean;
 }
 
 export interface Regional {

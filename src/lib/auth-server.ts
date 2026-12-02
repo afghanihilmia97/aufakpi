@@ -17,16 +17,22 @@ export const getSessionProfile = cache(async (): Promise<UserProfile | null> => 
 
   let sales_id: string | null = null;
   let marketing_id: string | null = null;
+  let is_acoid_manager = false;
 
   if (profile.role === "SALES") {
     const { data: s } = await supabase.from("sales").select("id").eq("user_id", user.id).maybeSingle();
     sales_id = s?.id ?? null;
   } else if (profile.role === "MARKETING") {
-    const { data: m } = await supabase.from("marketing").select("id").eq("user_id", user.id).maybeSingle();
+    const { data: m } = await supabase
+      .from("marketing")
+      .select("id, is_acoid_manager")
+      .eq("user_id", user.id)
+      .maybeSingle();
     marketing_id = m?.id ?? null;
+    is_acoid_manager = Boolean(m?.is_acoid_manager);
   }
 
-  return { ...profile, sales_id, marketing_id } as UserProfile;
+  return { ...profile, sales_id, marketing_id, is_acoid_manager } as UserProfile;
 });
 
 export async function logAudit(params: {

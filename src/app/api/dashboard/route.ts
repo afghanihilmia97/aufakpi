@@ -37,11 +37,14 @@ export async function GET(request: Request) {
     active_sales: current.salesPerformance.length,
   };
 
+  let prevSalesPerformance: typeof current.salesPerformance = [];
+
   if (year > 0 && month >= 1 && month <= 12) {
     const prevMonth = month === 1 ? 12 : month - 1;
     const prevYear = month === 1 ? year - 1 : year;
     const previous = await loadAnalyticsDataset({ year: prevYear, month: prevMonth, regionalId, salesId, marketingId });
     prevSummary = sum(previous.salesPerformance);
+    prevSalesPerformance = previous.salesPerformance;
   }
 
   return NextResponse.json({
@@ -54,6 +57,7 @@ export async function GET(request: Request) {
         : 0,
     },
     previous_summary: prevSummary,
+    previous_sales_performance: prevSalesPerformance,
     sales_performance: current.salesPerformance,
     marketing_performance: current.marketingPerformance,
   });

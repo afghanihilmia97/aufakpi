@@ -385,6 +385,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           <div className="px-3 py-2 mb-1.5 rounded-xl bg-white/5">
             <p className="text-xs font-semibold truncate">{profile.full_name}</p>
             <p className="text-[11px] text-sky-300">{profile.role}</p>
+            {profile.role === "MARKETING" && profile.is_acoid_manager && (
+              <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold">
+                &#9733; Pengelola Web Acoid
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -414,9 +419,16 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           <div className="text-sm text-slate-500 hidden sm:block">
             Aufa Jaya Management System — Real-time ERP Dashboard
           </div>
-          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-sky-100 text-[#0B1F3A]">
-            Role: {profile.role}
-          </span>
+          <div className="flex items-center gap-2">
+            {profile.role === "MARKETING" && profile.is_acoid_manager && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-400 text-amber-800">
+                &#9733; Pengelola Web Acoid
+              </span>
+            )}
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-sky-100 text-[#0B1F3A]">
+              Role: {profile.role}
+            </span>
+          </div>
         </header>
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{isRouteAllowed ? children : null}</main>
       </div>
