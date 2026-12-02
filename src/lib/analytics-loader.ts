@@ -1,5 +1,6 @@
 import { createServerSupabase } from "@/lib/supabase/server";
 import { calculateMarketingPerformance, calculateSalesPerformance } from "@/lib/calculations";
+import { isAllowedForMarketing } from "@/lib/marketing-access";
 import type {
   DailyActivity,
   Marketing,
@@ -110,12 +111,39 @@ export async function loadAnalyticsDataset(params: {
 
   if (params.regionalId) salesList = salesList.filter((s) => s.regional_id === params.regionalId);
   if (params.salesId) salesList = salesList.filter((s) => s.id === params.salesId);
+
+  const marketingList = (mktRes.data || []) as Marketing[];
+  let activePipelines = pipelines;
+  let activeTransactions = transactions;
+  let activeActivities = activities;
+
   if (params.marketingId) {
     const allowedForMkt = marketingSalesMap.get(params.marketingId) || new Set<string>();
     salesList = salesList.filter((s) => allowedForMkt.has(s.id) || s.marketing_id === params.marketingId);
+
+    const activeMkt = marketingList.find((m) => m.id === params.marketingId);
+    const mktIsAcoid = Boolean(activeMkt?.is_acoid_manager);
+    const mktLeadSources = Array.isArray(activeMkt?.lead_sources) ? activeMkt.lead_sources : [];
+    const isRegularMkt = !mktIsAcoid && mktLeadSources.length === 0;
+
+    const allowedPipeIds = new Set<string>();
+    const excludedPipeIds = new Set<string>();
+    activePipelines = pipelines.filter((p) => {
+      const ok = isAllowedForMarketing(p.sumber_lead, mktIsAcoid, mktLeadSources);
+      if (ok) allowedPipeIds.add(p.id);
+      else excludedPipeIds.add(p.id);
+      return ok;
+    });
+
+    if (isRegularMkt) {
+      activeTransactions = transactions.filter((tx) => !(tx.pipeline_id && excludedPipeIds.has(tx.pipeline_id)));
+    } else {
+      activeActivities = [];
+      activeTransactions = transactions.filter((tx) => Boolean(tx.pipeline_id && allowedPipeIds.has(tx.pipeline_id)));
+    }
   }
 
-  const syntheticActivities: DailyActivity[] = pipelines.map((p) => ({
+  const syntheticActivities: DailyActivity[] = activePipelines.map((p) => ({
     id: `pip-act-${p.id}`,
     sales_id: p.sales_id,
     activity_date: p.tanggal_masuk,
@@ -134,7 +162,7 @@ export async function loadAnalyticsDataset(params: {
   });
   const syncedPipelineIds = new Set(linkedRows.map((r) => r.pipeline_id).filter(Boolean) as string[]);
 
-  const syntheticTransactions: SalesTransaction[] = pipelines
+  const syntheticTransactions: SalesTransaction[] = activePipelines
     .filter((p) => p.nurturing === "Closing" && p.closing_category && Number(p.closing_unit || 0) > 0 && !syncedPipelineIds.has(p.id))
     .map((p) => ({
       id: `pip-tx-${p.id}`,
@@ -147,8 +175,8 @@ export async function loadAnalyticsDataset(params: {
       created_at: p.tanggal_masuk,
     }));
 
-  const combinedActivities = [...activities, ...syntheticActivities];
-  const combinedTransactions = [...transactions, ...syntheticTransactions];
+  const combinedActivities = [...activeActivities, ...syntheticActivities];
+  const combinedTransactions = [...activeTransactions, ...syntheticTransactions];
 
   const salesPerformance = calculateSalesPerformance({
     salesList,
@@ -159,7 +187,7 @@ export async function loadAnalyticsDataset(params: {
   });
 
   const marketingPerformance = calculateMarketingPerformance(
-    (mktRes.data || []) as Marketing[],
+    marketingList,
     salesPerformance,
     {
       marketingSalesMap,

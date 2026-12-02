@@ -1,3 +1,4 @@
+import { isAllowedForMarketing } from "@/lib/marketing-access";
 import type {
   DailyActivity,
   Marketing,
@@ -114,12 +115,6 @@ export function calculateSalesPerformance(params: {
   return enriched;
 }
 
-const EXCLUDED_MARKETING_LEAD_REGEX = /fb|facebook|meta|tiktok|instagram|\big\b/i;
-
-export function isExcludedMarketingLead(sumberLead?: string | null): boolean {
-  return EXCLUDED_MARKETING_LEAD_REGEX.test(String(sumberLead || "").trim());
-}
-
 export interface MarketingPipelineInput {
   id: string;
   sales_id: string;
@@ -150,10 +145,6 @@ export function calculateMarketingPerformance(
   const transactions = options?.transactions || [];
   const syncedPipelineIds = options?.syncedPipelineIds || new Set<string>();
 
-  const excludedPipeIds = new Set(
-    pipelines.filter((p) => isExcludedMarketingLead(p.sumber_lead)).map((p) => p.id)
-  );
-
   const rows: MarketingPerformanceRow[] = marketingList.map((m) => {
     const mappedIds = marketingSalesMap?.get(m.id);
     const assignedIds = new Set<string>(mappedIds ? Array.from(mappedIds) : []);
@@ -165,9 +156,11 @@ export function calculateMarketingPerformance(
     const teamIdSet = new Set(team.map((t) => t.sales_id));
     const totalTarget = team.reduce((s, r) => s + r.target_point, 0);
 
+    const isAcoid = Boolean(m.is_acoid_manager);
     const configuredSources = Array.isArray(m.lead_sources)
-      ? m.lead_sources.map((s) => String(s || "").trim().toLowerCase()).filter(Boolean)
+      ? m.lead_sources.map((s) => String(s || "").trim()).filter(Boolean)
       : [];
+    const isRegularMarketing = !isAcoid && configuredSources.length === 0;
 
     let totalCallProspek = 0;
     let callNonProspek = 0;
@@ -180,18 +173,13 @@ export function calculateMarketingPerformance(
       JUAL_HIGHSPEED: 0,
     };
 
-    if (configuredSources.length === 0) {
-      // Marketing reguler: hitung semua lead Sales yang dipegang KECUALI sumber FB/Meta/TikTok/Instagram
-      for (const act of activities) {
-        if (!teamIdSet.has(act.sales_id)) continue;
-        totalCallProspek += Number(act.call_prospek || 0);
-        callNonProspek += Number(act.call_non_prospek || 0);
-      }
+    const allowedPipeIds = new Set<string>();
+    const excludedPipeIds = new Set<string>();
 
-      const allowedPipes = pipelines.filter(
-        (p) => teamIdSet.has(p.sales_id) && !isExcludedMarketingLead(p.sumber_lead)
-      );
-      for (const p of allowedPipes) {
+    for (const p of pipelines) {
+      if (!teamIdSet.has(p.sales_id)) continue;
+      if (isAllowedForMarketing(p.sumber_lead, isAcoid, configuredSources)) {
+        allowedPipeIds.add(p.id);
         if (p.prospektif === "Prospek") totalCallProspek += 1;
         else if (p.prospektif === "Non Prospek") callNonProspek += 1;
 
@@ -204,42 +192,25 @@ export function calculateMarketingPerformance(
           catCounts[p.closing_category] =
             (catCounts[p.closing_category] || 0) + Number(p.closing_unit || 0);
         }
+      } else {
+        excludedPipeIds.add(p.id);
       }
+    }
 
+    if (isRegularMarketing) {
+      for (const act of activities) {
+        if (!teamIdSet.has(act.sales_id)) continue;
+        totalCallProspek += Number(act.call_prospek || 0);
+        callNonProspek += Number(act.call_non_prospek || 0);
+      }
       for (const tx of transactions) {
         if (!teamIdSet.has(tx.sales_id)) continue;
         if (tx.pipeline_id && excludedPipeIds.has(tx.pipeline_id)) continue;
         catCounts[tx.category] = (catCounts[tx.category] || 0) + Number(tx.unit_count || 0);
       }
     } else {
-      // Marketing dengan filter lead_sources spesifik: cocokkan sumber_lead & tetap kecualikan FB/Meta/TikTok/Instagram
-      const allowedSrc = new Set(configuredSources);
-      const matchedPipes = pipelines.filter(
-        (p) =>
-          teamIdSet.has(p.sales_id) &&
-          !isExcludedMarketingLead(p.sumber_lead) &&
-          allowedSrc.has(String(p.sumber_lead || "").trim().toLowerCase())
-      );
-
-      const matchedPipeIds = new Set<string>();
-      for (const p of matchedPipes) {
-        matchedPipeIds.add(p.id);
-        if (p.prospektif === "Prospek") totalCallProspek += 1;
-        else if (p.prospektif === "Non Prospek") callNonProspek += 1;
-
-        if (
-          p.nurturing === "Closing" &&
-          p.closing_category &&
-          Number(p.closing_unit || 0) > 0 &&
-          !syncedPipelineIds.has(p.id)
-        ) {
-          catCounts[p.closing_category] =
-            (catCounts[p.closing_category] || 0) + Number(p.closing_unit || 0);
-        }
-      }
-
       for (const tx of transactions) {
-        if (tx.pipeline_id && matchedPipeIds.has(tx.pipeline_id) && teamIdSet.has(tx.sales_id)) {
+        if (tx.pipeline_id && allowedPipeIds.has(tx.pipeline_id) && teamIdSet.has(tx.sales_id)) {
           catCounts[tx.category] = (catCounts[tx.category] || 0) + Number(tx.unit_count || 0);
         }
       }

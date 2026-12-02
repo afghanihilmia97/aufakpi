@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
-import { getMarketingAllowedSalesIds } from "@/lib/marketing-access";
+import { getMarketingAllowedSalesIds, isAllowedForMarketing } from "@/lib/marketing-access";
 import { pushPipelineToSheet } from "@/lib/gsheet-sync";
 
 const pipelineSchema = z.object({
@@ -39,8 +39,24 @@ export async function GET(request: Request) {
   };
 
   let allowedSalesIds: string[] | null = null;
-  if (profile.role === "MARKETING") {
-    allowedSalesIds = await getMarketingAllowedSalesIds(supabase, profile.marketing_id);
+  let mktIsAcoidManager = false;
+  let mktLeadSources: string[] = [];
+  const isMarketingViewer = profile.role === "MARKETING";
+
+  if (isMarketingViewer) {
+    const [salesIds, mktRes] = await Promise.all([
+      getMarketingAllowedSalesIds(supabase, profile.marketing_id),
+      profile.marketing_id
+        ? supabase
+            .from("marketing")
+            .select("is_acoid_manager, lead_sources")
+            .eq("id", profile.marketing_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    allowedSalesIds = salesIds;
+    mktIsAcoidManager = Boolean(mktRes.data?.is_acoid_manager);
+    mktLeadSources = Array.isArray(mktRes.data?.lead_sources) ? mktRes.data.lead_sources : [];
     if (allowedSalesIds.length === 0) {
       return NextResponse.json({ data: [], viewer, salesCounts: includeCounts ? {} : undefined });
     }
@@ -53,15 +69,19 @@ export async function GET(request: Request) {
     while (cFrom < 20000) {
       let countQuery = supabase
         .from("sales_pipeline")
-        .select("sales_id")
+        .select(isMarketingViewer ? "sales_id, sumber_lead" : "sales_id")
         .range(cFrom, cFrom + 999);
       if (allowedSalesIds) {
         countQuery = countQuery.in("sales_id", allowedSalesIds);
       }
       const { data: countRows, error: countErr } = await countQuery;
       if (countErr || !countRows || countRows.length === 0) break;
-      for (const r of countRows) {
-        if (r.sales_id) salesCounts[r.sales_id] = (salesCounts[r.sales_id] || 0) + 1;
+      for (const r of countRows as unknown as { sales_id?: string | null; sumber_lead?: string | null }[]) {
+        if (!r.sales_id) continue;
+        if (isMarketingViewer && !isAllowedForMarketing(r.sumber_lead, mktIsAcoidManager, mktLeadSources)) {
+          continue;
+        }
+        salesCounts[r.sales_id] = (salesCounts[r.sales_id] || 0) + 1;
       }
       if (countRows.length < 1000) break;
       cFrom += 1000;
@@ -107,7 +127,13 @@ export async function GET(request: Request) {
     from += PAGE;
   }
 
-  return NextResponse.json({ data: allRows, viewer, salesCounts });
+  const finalRows = isMarketingViewer
+    ? allRows.filter((row) =>
+        isAllowedForMarketing(row.sumber_lead as string | null | undefined, mktIsAcoidManager, mktLeadSources)
+      )
+    : allRows;
+
+  return NextResponse.json({ data: finalRows, viewer, salesCounts });
 }
 
 export async function POST(request: Request) {
