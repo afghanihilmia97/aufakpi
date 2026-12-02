@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const EXCLUDED_MARKETING_LEAD_REGEX = /fb|facebook|meta|tiktok|instagram|\big\b|medsos/i;
-const ACOID_ALLOWED_LEAD_REGEX = /acoid|gmb|google|tidak\s+diketahui|belum\s+diketahui|visit/i;
+const ACOID_ALLOWED_LEAD_REGEX = /acoid|adva|gmb|google|tidak\s+diketahui|belum\s+diketahui|visit/i;
 
 /**
  * Tentukan apakah sebuah baris pipeline dengan `sumberLead` tertentu

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 
-const ACOID_PRESET_SOURCES = ["Web Acoid", "GMB", "Tidak Diketahui", "Visit", "Google"];
+const ACOID_PRESET_SOURCES = ["Web Acoid", "ADVA", "GMB", "Tidak Diketahui", "Visit", "Google"];
 
 interface AssignedSales {
   id: string;
@@ -232,7 +232,7 @@ export default function MarketingPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs sm:text-sm font-bold text-[#0B1F3A]">
-                Tandai sebagai Pengelola Web Acoid (Auto-Hitung 5 Kategori Lead)
+                Tandai sebagai Pengelola Web Acoid (Auto-Hitung 6 Kategori Lead)
               </span>
               {isAcoidManager && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-amber-400 text-amber-800 text-[10px] font-bold">
@@ -241,7 +241,7 @@ export default function MarketingPage() {
               )}
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Jika dicentang, otomatis menghitung 5 kategori lead (Web Acoid, GMB, Tidak Diketahui, Visit, Google). Jika tidak dicentang, otomatis menghitung semua sumber Google &amp; Website (non-medsos) dari sales yang dipegang.
+              Jika dicentang, otomatis menghitung 6 kategori lead (Web Acoid, ADVA, GMB, Tidak Diketahui, Visit, Google). Jika tidak dicentang, otomatis menghitung semua sumber Google &amp; Website (non-medsos) dari sales yang dipegang.
             </p>
           </div>
         </label>
