@@ -215,8 +215,6 @@ export default function PipelinePage() {
       const XLSX = await import("xlsx");
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: "array" });
-      const raw: Record<string, unknown>[] = [];
-      wb.SheetNames.forEach((sn) => raw.push(...XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sn], { defval: "", raw: false })));
       const today = new Date().toISOString().slice(0, 10);
       const parseExcelDate = (val: unknown): string => {
         const s = String(val ?? "").trim();
@@ -250,63 +248,122 @@ export default function PipelinePage() {
         return rawStr.slice(0, 40);
       };
       const SKIP_NAMES = new Set(["kosong", "tidak ada call", "januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"]);
-      const rowsToImport = raw
-        .map((r) => {
-          const get = (names: string[]) => {
-            for (const n of names) {
-              const k = Object.keys(r).find((x) => x.toLowerCase().replace(/[^a-z0-9]/g, "") === n.toLowerCase().replace(/[^a-z0-9]/g, ""));
-              if (k && String(r[k]).trim() !== "") return r[k];
-            }
-            return "";
-          };
-          const nama = String(get(["Nama", "Nama Prospek"])).trim();
-          if (!nama || SKIP_NAMES.has(nama.toLowerCase()) || /tidak ada call|\bkosong\b/i.test(nama)) return null;
-          const rawMinat = String(get(["Minat"]) || "Beli").toLowerCase();
-          let rawProsp = String(get(["Prospektif", "Prospek", "Status Prospek"]) || "").trim();
-          if (!rawProsp) {
-            const keys = Object.keys(r);
-            const emptyKey = keys.find(
-              (k) =>
-                (k.trim() === "" || k.startsWith("__EMPTY")) &&
-                /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? ""))
-            );
-            const matchedKey =
-              emptyKey !== undefined
-                ? emptyKey
-                : keys.find((k) => /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? "")));
-            if (matchedKey !== undefined) rawProsp = String(r[matchedKey] ?? "").trim();
+      const rowsToImport: Record<string, unknown>[] = [];
+
+      for (const sn of wb.SheetNames) {
+        const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sn], {
+          header: 1,
+          defval: "",
+          raw: false,
+        });
+        if (matrix.length < 2) continue;
+
+        const headers = (matrix[0] || []).map((h) =>
+          String(h ?? "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")
+        );
+        const findCol = (names: string[]): number => {
+          for (const n of names) {
+            const target = n.toLowerCase().replace(/[^a-z0-9]/g, "");
+            const idx = headers.findIndex((h) => h === target);
+            if (idx >= 0) return idx;
           }
-          const rawKual = String(get(["Kualifikasi"]) || "COLD").toUpperCase();
-          const rawNurt = String(get(["Nurturing"]) || "Edukasi").toLowerCase();
-          const rawClosing = String(get(["Closing"]) || "").toLowerCase();
-          const nurturing = rawClosing === "deal"
-            ? "Closing"
-            : rawNurt.includes("final")
-            ? "Penawaran Final"
-            : rawNurt.includes("kirim") && rawNurt.includes("penawaran")
-            ? "Kirim Penawaran"
-            : rawNurt.includes("closing")
-            ? "Closing"
-            : rawNurt.includes("follow") || rawNurt.includes("promo")
-            ? "Follow Up"
-            : "Edukasi";
-          return {
-            tanggal_masuk: parseExcelDate(get(["Tanggal Masuk", "Tgl Masuk", "Tanggal"])),
-            waktu: parseExcelTime(get(["Waktu", "Jam"])),
+          return -1;
+        };
+
+        const tglIdx = findCol(["tanggalmasuk", "tglmasuk", "tanggal"]);
+        const waktuIdx = findCol(["waktu", "jam"]);
+        const namaIdx = findCol(["nama", "namaprospek"]);
+        const instansiIdx = findCol(["instansi", "perusahaan"]);
+        const waIdx = findCol(["nowhatsapp", "nowha", "nowa", "whatsapp", "nohp"]);
+        const sumberIdx = findCol(["sumberlead", "sumber"]);
+        const minatIdx = findCol(["minat"]);
+        const kualIdx = findCol(["kualifikasi"]);
+        const nurtIdx = findCol(["nurturing"]);
+        const closingIdx = findCol(["closing"]);
+        const painIdx = findCol(["painpoin", "painpoint", "keterangan"]);
+
+        let prospIdx = findCol(["prospektif", "prospek", "statusprospek"]);
+        if (prospIdx === -1) {
+          const sample = matrix.slice(1, 51);
+          const colCounts = new Map<number, number>();
+          for (const row of sample) {
+            if (!Array.isArray(row)) continue;
+            for (let c = 0; c < row.length; c++) {
+              const v = String(row[c] ?? "").trim();
+              if (v && /non\s*pros|prospek/i.test(v)) {
+                colCounts.set(c, (colCounts.get(c) || 0) + 1);
+              }
+            }
+          }
+          let bestIdx = -1;
+          let bestCount = 0;
+          colCounts.forEach((cnt, c) => {
+            if (cnt > bestCount) {
+              bestCount = cnt;
+              bestIdx = c;
+            }
+          });
+          prospIdx = bestIdx >= 0 ? bestIdx : minatIdx >= 0 ? minatIdx + 1 : -1;
+        }
+
+        for (let rIdx = 1; rIdx < matrix.length; rIdx++) {
+          const row = matrix[rIdx];
+          if (!Array.isArray(row)) continue;
+          const cell = (idx: number) => (idx >= 0 ? String(row[idx] ?? "").trim() : "");
+
+          let nama = cell(namaIdx);
+          if (nama && (SKIP_NAMES.has(nama.toLowerCase()) || /tidak ada call/i.test(nama))) {
+            continue;
+          }
+
+          const instansi = cell(instansiIdx) || "Pribadi";
+          const rawWa = cell(waIdx);
+          const rawProsp = cell(prospIdx);
+
+          if (!nama) {
+            const hasWa = Boolean(rawWa && rawWa !== "-");
+            const hasProsp = Boolean(rawProsp);
+            if (!hasWa && !hasProsp) continue;
+            nama = instansi && instansi !== "Pribadi" ? instansi : "Tanpa Nama";
+          }
+
+          const rawMinat = (cell(minatIdx) || "Beli").toLowerCase();
+          const rawKual = (cell(kualIdx) || "COLD").toUpperCase();
+          const rawNurt = (cell(nurtIdx) || "Edukasi").toLowerCase();
+          const rawClosing = cell(closingIdx).toLowerCase();
+          const nurturing =
+            rawClosing === "deal"
+              ? "Closing"
+              : rawNurt.includes("final")
+                ? "Penawaran Final"
+                : rawNurt.includes("kirim") && rawNurt.includes("penawaran")
+                  ? "Kirim Penawaran"
+                  : rawNurt.includes("closing")
+                    ? "Closing"
+                    : rawNurt.includes("follow") || rawNurt.includes("promo")
+                      ? "Follow Up"
+                      : "Edukasi";
+
+          rowsToImport.push({
+            tanggal_masuk: parseExcelDate(cell(tglIdx)),
+            waktu: parseExcelTime(cell(waktuIdx)),
             nama: nama.slice(0, 160),
-            instansi: String(get(["Instansi", "Perusahaan"]) || "Pribadi").trim().slice(0, 160),
-            no_wha: cleanPhone(get(["No. Whatsapp", "No Whatsapp", "No. Wha", "No WA", "WhatsApp", "No HP"])),
-            sumber_lead: String(get(["Sumber Lead", "Sumber"]) || "-").trim().slice(0, 120),
+            instansi: instansi.slice(0, 160),
+            no_wha: cleanPhone(rawWa),
+            sumber_lead: (cell(sumberIdx) || "-").slice(0, 120),
             minat: rawMinat.includes("sewa") ? "Sewa" : "Beli",
             prospektif: /non|tidak/i.test(rawProsp) ? "Non Prospek" : "Prospek",
             kualifikasi: rawKual.includes("HOT") ? "HOT" : rawKual.includes("WARM") ? "WARM" : "COLD",
             nurturing,
-            pain_poin: String(get(["Pain Poin", "Pain Point", "Keterangan"]) || "").trim().slice(0, 2000),
-          };
-        })
-        .filter(Boolean);
+            pain_poin: cell(painIdx).slice(0, 2000),
+          });
+        }
+      }
 
-      if (rowsToImport.length === 0) { setImportMsg("Tidak ada baris valid dengan kolom Nama."); return; }
+      if (rowsToImport.length === 0) { setImportMsg("Tidak ada baris valid untuk diimpor."); return; }
       const res = await fetch("/api/pipeline/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
