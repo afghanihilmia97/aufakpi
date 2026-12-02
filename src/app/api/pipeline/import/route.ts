@@ -30,7 +30,7 @@ const rowSchema = z.object({
   no_wha: safeStr(40, "-"),
   sumber_lead: safeStr(120, "-"),
   minat: z.preprocess((v) => (String(v ?? "").toLowerCase().includes("sewa") ? "Sewa" : "Beli"), z.enum(["Beli", "Sewa"])),
-  prospektif: z.preprocess((v) => (String(v ?? "").toLowerCase().includes("non") ? "Non Prospek" : "Prospek"), z.enum(["Prospek", "Non Prospek"])),
+  prospektif: z.preprocess((v) => (/non|tidak/i.test(String(v ?? "")) ? "Non Prospek" : "Prospek"), z.enum(["Prospek", "Non Prospek"])),
   kualifikasi: z.preprocess((v) => {
     const u = String(v ?? "").toUpperCase();
     return u.includes("HOT") ? "HOT" : u.includes("WARM") ? "WARM" : "COLD";

@@ -260,12 +260,19 @@ export default function PipelinePage() {
             return "";
           };
           const nama = String(get(["Nama", "Nama Prospek"])).trim();
-          if (!nama || SKIP_NAMES.has(nama.toLowerCase()) || /tidak ada call/i.test(nama)) return null;
+          if (!nama || SKIP_NAMES.has(nama.toLowerCase()) || /tidak ada call|\bkosong\b/i.test(nama)) return null;
           const rawMinat = String(get(["Minat"]) || "Beli").toLowerCase();
-          let rawProsp = String(get(["Prospektif"]) || "").toLowerCase();
+          let rawProsp = String(get(["Prospektif", "Prospek", "Status Prospek"]) || "").trim();
           if (!rawProsp) {
-            const emptyKey = Object.keys(r).find((k) => k.startsWith("__EMPTY") && /prosp|non/i.test(String(r[k])));
-            if (emptyKey) rawProsp = String(r[emptyKey]).toLowerCase();
+            const keys = Object.keys(r);
+            const orderedKeys = [
+              ...keys.filter((k) => k.startsWith("__EMPTY")),
+              ...keys.filter((k) => !k.startsWith("__EMPTY")),
+            ];
+            const matchedKey = orderedKeys.find((k) =>
+              /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? ""))
+            );
+            if (matchedKey) rawProsp = String(r[matchedKey] ?? "").trim();
           }
           const rawKual = String(get(["Kualifikasi"]) || "COLD").toUpperCase();
           const rawNurt = String(get(["Nurturing"]) || "Edukasi").toLowerCase();
@@ -289,7 +296,7 @@ export default function PipelinePage() {
             no_wha: cleanPhone(get(["No. Whatsapp", "No Whatsapp", "No. Wha", "No WA", "WhatsApp", "No HP"])),
             sumber_lead: String(get(["Sumber Lead", "Sumber"]) || "-").trim().slice(0, 120),
             minat: rawMinat.includes("sewa") ? "Sewa" : "Beli",
-            prospektif: rawProsp.includes("non") ? "Non Prospek" : "Prospek",
+            prospektif: /non|tidak/i.test(rawProsp) ? "Non Prospek" : "Prospek",
             kualifikasi: rawKual.includes("HOT") ? "HOT" : rawKual.includes("WARM") ? "WARM" : "COLD",
             nurturing,
             pain_poin: String(get(["Pain Poin", "Pain Point", "Keterangan"]) || "").trim().slice(0, 2000),
