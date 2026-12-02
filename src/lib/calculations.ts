@@ -114,6 +114,12 @@ export function calculateSalesPerformance(params: {
   return enriched;
 }
 
+const EXCLUDED_MARKETING_LEAD_REGEX = /fb|facebook|meta|tiktok|instagram|\big\b/i;
+
+export function isExcludedMarketingLead(sumberLead?: string | null): boolean {
+  return EXCLUDED_MARKETING_LEAD_REGEX.test(String(sumberLead || "").trim());
+}
+
 export interface MarketingPipelineInput {
   id: string;
   sales_id: string;
@@ -129,6 +135,7 @@ export function calculateMarketingPerformance(
   salesPerf: SalesPerformanceRow[],
   options?: {
     marketingSalesMap?: Map<string, Set<string>>;
+    activities?: DailyActivity[];
     pipelines?: MarketingPipelineInput[];
     transactions?: SalesTransaction[];
     syncedPipelineIds?: Set<string>;
@@ -138,9 +145,14 @@ export function calculateMarketingPerformance(
   const grandPoint = salesPerf.reduce((s, r) => s + r.point, 0);
   const pts = buildPointMap(options?.pointSettings || []);
   const marketingSalesMap = options?.marketingSalesMap;
+  const activities = options?.activities || [];
   const pipelines = options?.pipelines || [];
   const transactions = options?.transactions || [];
   const syncedPipelineIds = options?.syncedPipelineIds || new Set<string>();
+
+  const excludedPipeIds = new Set(
+    pipelines.filter((p) => isExcludedMarketingLead(p.sumber_lead)).map((p) => p.id)
+  );
 
   const rows: MarketingPerformanceRow[] = marketingList.map((m) => {
     const mappedIds = marketingSalesMap?.get(m.id);
@@ -150,6 +162,7 @@ export function calculateMarketingPerformance(
     }
 
     const team = salesPerf.filter((s) => assignedIds.has(s.sales_id));
+    const teamIdSet = new Set(team.map((t) => t.sales_id));
     const totalTarget = team.reduce((s, r) => s + r.target_point, 0);
 
     const configuredSources = Array.isArray(m.lead_sources)
@@ -157,54 +170,31 @@ export function calculateMarketingPerformance(
       : [];
 
     let totalCallProspek = 0;
-    let totalUnit = 0;
-    let totalPoint = 0;
-    let totalPenjualan = 0;
+    let callNonProspek = 0;
+    const catCounts: Record<string, number> = {
+      JUAL_BARU: 0,
+      JUAL_REKONDISI: 0,
+      EX_KANTOR: 0,
+      SEWA_BW: 0,
+      SEWA_COLOUR: 0,
+      JUAL_HIGHSPEED: 0,
+    };
 
     if (configuredSources.length === 0) {
-      // Tidak ada filter Sumber Lead -> hitung seluruh performa sales yang dipegang
-      totalCallProspek = team.reduce((s, r) => s + r.call_prospek, 0);
-      totalUnit = team.reduce((s, r) => s + r.unit, 0);
-      totalPoint = Number(team.reduce((s, r) => s + r.point, 0).toFixed(2));
-      totalPenjualan = team.reduce(
-        (s, r) => s + r.jual_baru + r.jual_rekondisi + r.ex_kantor + r.jual_highspeed,
-        0
-      );
-    } else {
-      // Filter baris sales_pipeline berdasarkan kecocokan sumber_lead (case-insensitive, trim)
-      const allowedSrc = new Set(configuredSources);
-      const teamIdSet = new Set(team.map((t) => t.sales_id));
-      const matchedPipes = pipelines.filter(
-        (p) =>
-          teamIdSet.has(p.sales_id) &&
-          allowedSrc.has(String(p.sumber_lead || "").trim().toLowerCase())
-      );
+      // Marketing reguler: hitung semua lead Sales yang dipegang KECUALI sumber FB/Meta/TikTok/Instagram
+      for (const act of activities) {
+        if (!teamIdSet.has(act.sales_id)) continue;
+        totalCallProspek += Number(act.call_prospek || 0);
+        callNonProspek += Number(act.call_non_prospek || 0);
+      }
 
-      let callNonProspek = 0;
-      const matchedPipeIds = new Set<string>();
-      for (const p of matchedPipes) {
-        matchedPipeIds.add(p.id);
+      const allowedPipes = pipelines.filter(
+        (p) => teamIdSet.has(p.sales_id) && !isExcludedMarketingLead(p.sumber_lead)
+      );
+      for (const p of allowedPipes) {
         if (p.prospektif === "Prospek") totalCallProspek += 1;
         else if (p.prospektif === "Non Prospek") callNonProspek += 1;
-      }
 
-      // Kumpulkan unit closing dari transaksi yang tertaut ke pipeline cocok + closing pipeline belum tersinkron
-      const catCounts: Record<string, number> = {
-        JUAL_BARU: 0,
-        JUAL_REKONDISI: 0,
-        EX_KANTOR: 0,
-        SEWA_BW: 0,
-        SEWA_COLOUR: 0,
-        JUAL_HIGHSPEED: 0,
-      };
-
-      for (const tx of transactions) {
-        if (tx.pipeline_id && matchedPipeIds.has(tx.pipeline_id) && teamIdSet.has(tx.sales_id)) {
-          catCounts[tx.category] = (catCounts[tx.category] || 0) + Number(tx.unit_count || 0);
-        }
-      }
-
-      for (const p of matchedPipes) {
         if (
           p.nurturing === "Closing" &&
           p.closing_category &&
@@ -216,32 +206,70 @@ export function calculateMarketingPerformance(
         }
       }
 
-      totalUnit =
-        catCounts.JUAL_BARU +
-        catCounts.JUAL_REKONDISI +
-        catCounts.EX_KANTOR +
-        catCounts.SEWA_BW +
-        catCounts.SEWA_COLOUR +
-        catCounts.JUAL_HIGHSPEED;
-      totalPenjualan =
-        catCounts.JUAL_BARU +
-        catCounts.JUAL_REKONDISI +
-        catCounts.EX_KANTOR +
-        catCounts.JUAL_HIGHSPEED;
-
-      totalPoint = Number(
-        (
-          totalCallProspek * (pts.CALL_PROSPEK ?? 0) +
-          callNonProspek * (pts.CALL_NON_PROSPEK ?? 0) +
-          catCounts.JUAL_BARU * (pts.JUAL_BARU ?? 0) +
-          catCounts.JUAL_REKONDISI * (pts.JUAL_REKONDISI ?? 0) +
-          catCounts.EX_KANTOR * (pts.EX_KANTOR ?? 0) +
-          catCounts.SEWA_BW * (pts.SEWA_BW ?? 0) +
-          catCounts.SEWA_COLOUR * (pts.SEWA_COLOUR ?? 0) +
-          catCounts.JUAL_HIGHSPEED * (pts.JUAL_HIGHSPEED ?? 0)
-        ).toFixed(2)
+      for (const tx of transactions) {
+        if (!teamIdSet.has(tx.sales_id)) continue;
+        if (tx.pipeline_id && excludedPipeIds.has(tx.pipeline_id)) continue;
+        catCounts[tx.category] = (catCounts[tx.category] || 0) + Number(tx.unit_count || 0);
+      }
+    } else {
+      // Marketing dengan filter lead_sources spesifik: cocokkan sumber_lead & tetap kecualikan FB/Meta/TikTok/Instagram
+      const allowedSrc = new Set(configuredSources);
+      const matchedPipes = pipelines.filter(
+        (p) =>
+          teamIdSet.has(p.sales_id) &&
+          !isExcludedMarketingLead(p.sumber_lead) &&
+          allowedSrc.has(String(p.sumber_lead || "").trim().toLowerCase())
       );
+
+      const matchedPipeIds = new Set<string>();
+      for (const p of matchedPipes) {
+        matchedPipeIds.add(p.id);
+        if (p.prospektif === "Prospek") totalCallProspek += 1;
+        else if (p.prospektif === "Non Prospek") callNonProspek += 1;
+
+        if (
+          p.nurturing === "Closing" &&
+          p.closing_category &&
+          Number(p.closing_unit || 0) > 0 &&
+          !syncedPipelineIds.has(p.id)
+        ) {
+          catCounts[p.closing_category] =
+            (catCounts[p.closing_category] || 0) + Number(p.closing_unit || 0);
+        }
+      }
+
+      for (const tx of transactions) {
+        if (tx.pipeline_id && matchedPipeIds.has(tx.pipeline_id) && teamIdSet.has(tx.sales_id)) {
+          catCounts[tx.category] = (catCounts[tx.category] || 0) + Number(tx.unit_count || 0);
+        }
+      }
     }
+
+    const totalUnit =
+      catCounts.JUAL_BARU +
+      catCounts.JUAL_REKONDISI +
+      catCounts.EX_KANTOR +
+      catCounts.SEWA_BW +
+      catCounts.SEWA_COLOUR +
+      catCounts.JUAL_HIGHSPEED;
+    const totalPenjualan =
+      catCounts.JUAL_BARU +
+      catCounts.JUAL_REKONDISI +
+      catCounts.EX_KANTOR +
+      catCounts.JUAL_HIGHSPEED;
+
+    const totalPoint = Number(
+      (
+        totalCallProspek * (pts.CALL_PROSPEK ?? 0) +
+        callNonProspek * (pts.CALL_NON_PROSPEK ?? 0) +
+        catCounts.JUAL_BARU * (pts.JUAL_BARU ?? 0) +
+        catCounts.JUAL_REKONDISI * (pts.JUAL_REKONDISI ?? 0) +
+        catCounts.EX_KANTOR * (pts.EX_KANTOR ?? 0) +
+        catCounts.SEWA_BW * (pts.SEWA_BW ?? 0) +
+        catCounts.SEWA_COLOUR * (pts.SEWA_COLOUR ?? 0) +
+        catCounts.JUAL_HIGHSPEED * (pts.JUAL_HIGHSPEED ?? 0)
+      ).toFixed(2)
+    );
 
     return {
       rank: 0,

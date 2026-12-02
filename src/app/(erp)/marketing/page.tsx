@@ -279,6 +279,9 @@ export default function MarketingPage() {
         <p className="text-sm text-slate-500">
           Manager Marketing &amp; Admin dapat mengatur profil Marketing, menandai Pengelola Web Acoid, memilih Sales (1 Sales bisa dipegang 2+ Marketing), serta membagi Sumber Lead KPI.
         </p>
+        <p className="text-xs text-amber-700 mt-1">
+          Call Marketing hanya menghitung sumber Google &amp; Website (lead dari FB/Meta, TikTok, &amp; Instagram hanya masuk ke hitungan Sales).
+        </p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">

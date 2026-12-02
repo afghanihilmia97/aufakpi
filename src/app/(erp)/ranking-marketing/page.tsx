@@ -15,6 +15,9 @@ export default function RankingMarketingPage() {
       <div>
         <h1 className="text-2xl font-bold text-[#0B1F3A]">Ranking Marketing</h1>
         <p className="text-sm text-slate-500">Dihitung otomatis berdasarkan Jumlah Call Prospek &divide; Jumlah Sales yang Dipegang.</p>
+        <p className="text-xs text-amber-700 mt-1">
+          Call Marketing hanya menghitung sumber Google &amp; Website (lead dari FB/Meta, TikTok, &amp; Instagram hanya masuk ke hitungan Sales).
+        </p>
       </div>
       <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
         <table className="w-full text-xs text-left">

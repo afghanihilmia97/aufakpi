@@ -163,6 +163,7 @@ export async function loadAnalyticsDataset(params: {
     salesPerformance,
     {
       marketingSalesMap,
+      activities,
       pipelines,
       transactions,
       syncedPipelineIds,
