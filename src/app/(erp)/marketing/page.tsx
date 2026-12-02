@@ -26,15 +26,9 @@ interface MarketingItem {
   lead_sources?: string[];
 }
 
-interface LeadSourceOption {
-  id: string;
-  name: string;
-}
-
 export default function MarketingPage() {
   const [items, setItems] = useState<MarketingItem[]>([]);
   const [allSales, setAllSales] = useState<AssignedSales[]>([]);
-  const [leadSourceOptions, setLeadSourceOptions] = useState<LeadSourceOption[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,9 +38,6 @@ export default function MarketingPage() {
   const [editingHasAccount, setEditingHasAccount] = useState(false);
   const [isAcoidManager, setIsAcoidManager] = useState(false);
   const [selectedSalesIds, setSelectedSalesIds] = useState<string[]>([]);
-  const [selectedLeadSources, setSelectedLeadSources] = useState<string[]>([]);
-  const [newSourceName, setNewSourceName] = useState("");
-  const [addingSource, setAddingSource] = useState(false);
   const [salesRegFilter, setSalesRegFilter] = useState<"ALL" | "1" | "2">("ALL");
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -58,30 +49,16 @@ export default function MarketingPage() {
         setItems(cached.data || []);
         setAllSales(cached.all_sales || []);
       }
-      const cachedSources = getCached<LeadSourceOption[]>("lead-sources:list");
-      if (cachedSources) {
-        setLeadSourceOptions(cachedSources);
-      }
     } else {
       invalidateCache("marketing:");
       invalidateCache("dashboard:");
     }
 
-    const [mktRes, lsRes] = await Promise.all([
-      fetch("/api/marketing"),
-      fetch("/api/lead-sources"),
-    ]);
-    const mktJson = await mktRes.json();
-    setCached("marketing:list", mktJson);
-    setItems(mktJson.data || []);
-    setAllSales(mktJson.all_sales || []);
-
-    if (lsRes.ok) {
-      const lsJson = await lsRes.json();
-      const opts = (lsJson.data || []) as LeadSourceOption[];
-      setCached("lead-sources:list", opts);
-      setLeadSourceOptions(opts);
-    }
+    const res = await fetch("/api/marketing");
+    const json = await res.json();
+    setCached("marketing:list", json);
+    setItems(json.data || []);
+    setAllSales(json.all_sales || []);
   }
 
   useEffect(() => {
@@ -94,69 +71,6 @@ export default function MarketingPage() {
     );
   }
 
-  function toggleLeadSource(sourceName: string) {
-    setSelectedLeadSources((prev) =>
-      prev.some((s) => s.toLowerCase() === sourceName.toLowerCase())
-        ? prev.filter((s) => s.toLowerCase() !== sourceName.toLowerCase())
-        : [...prev, sourceName]
-    );
-  }
-
-  function handleToggleAcoidManager(nextVal: boolean) {
-    setIsAcoidManager(nextVal);
-    if (nextVal) {
-      setSelectedLeadSources((prev) => {
-        const map = new Map<string, string>();
-        for (const s of prev) {
-          const t = s.trim();
-          if (t) map.set(t.toLowerCase(), t);
-        }
-        for (const preset of ACOID_PRESET_SOURCES) {
-          if (!map.has(preset.toLowerCase())) {
-            map.set(preset.toLowerCase(), preset);
-          }
-        }
-        return Array.from(map.values());
-      });
-    }
-  }
-
-  async function handleQuickAddSource() {
-    const trimmed = newSourceName.trim();
-    if (trimmed.length < 2) {
-      setStatusMsg("Nama Sumber Lead minimal 2 karakter.");
-      return;
-    }
-    setAddingSource(true);
-    setStatusMsg("");
-    try {
-      const res = await fetch("/api/lead-sources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed }),
-      });
-      const json = await res.json();
-      if (res.ok && json.data?.name) {
-        const createdName = String(json.data.name).trim();
-        setLeadSourceOptions((prev) => {
-          if (prev.some((p) => p.name.toLowerCase() === createdName.toLowerCase())) return prev;
-          return [...prev, json.data];
-        });
-        setSelectedLeadSources((prev) =>
-          prev.some((s) => s.toLowerCase() === createdName.toLowerCase())
-            ? prev
-            : [...prev, createdName]
-        );
-        setNewSourceName("");
-        invalidateCache("lead-sources:");
-      } else {
-        setStatusMsg(json.error || "Gagal menambahkan Sumber Lead baru.");
-      }
-    } finally {
-      setAddingSource(false);
-    }
-  }
-
   function resetForm() {
     setEditingId(null);
     setName("");
@@ -167,8 +81,6 @@ export default function MarketingPage() {
     setEditingHasAccount(false);
     setIsAcoidManager(false);
     setSelectedSalesIds([]);
-    setSelectedLeadSources([]);
-    setNewSourceName("");
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -180,6 +92,7 @@ export default function MarketingPage() {
       return;
     }
     setSaving(true);
+    const leadSources = isAcoidManager ? [...ACOID_PRESET_SOURCES] : [];
     const method = editingId ? "PATCH" : "POST";
     const body = editingId
       ? {
@@ -189,7 +102,7 @@ export default function MarketingPage() {
           regional_id: regionalId,
           sales_ids: selectedSalesIds,
           is_acoid_manager: isAcoidManager,
-          lead_sources: selectedLeadSources,
+          lead_sources: leadSources,
         }
       : {
           name,
@@ -197,7 +110,7 @@ export default function MarketingPage() {
           regional_id: regionalId,
           sales_ids: selectedSalesIds,
           is_acoid_manager: isAcoidManager,
-          lead_sources: selectedLeadSources,
+          lead_sources: leadSources,
         };
     const res = await fetch("/api/marketing", {
       method,
@@ -207,8 +120,8 @@ export default function MarketingPage() {
     const json = await res.json();
     if (res.ok) {
       let msg = editingId
-        ? "Perubahan marketing, daftar sales, dan sumber lead berhasil disimpan."
-        : "Marketing baru, penugasan sales, dan sumber lead berhasil ditambahkan.";
+        ? "Perubahan marketing & daftar sales berhasil disimpan."
+        : "Marketing baru & penugasan sales berhasil ditambahkan.";
       if (wantsAccount) {
         const marketingId = editingId || json.data?.id;
         const accRes = await fetch("/api/admin/accounts", {
@@ -249,27 +162,6 @@ export default function MarketingPage() {
     [items]
   );
 
-  // Gabungkan preset 5 kategori Acoid + master /api/lead-sources + nilai tersimpan
-  const mergedLeadSources = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const preset of ACOID_PRESET_SOURCES) {
-      map.set(preset.toLowerCase(), preset);
-    }
-    for (const opt of leadSourceOptions) {
-      const trimmed = opt.name.trim();
-      if (trimmed && !map.has(trimmed.toLowerCase())) {
-        map.set(trimmed.toLowerCase(), trimmed);
-      }
-    }
-    for (const src of selectedLeadSources) {
-      const trimmed = src.trim();
-      if (trimmed && !map.has(trimmed.toLowerCase())) {
-        map.set(trimmed.toLowerCase(), trimmed);
-      }
-    }
-    return Array.from(map.values());
-  }, [leadSourceOptions, selectedLeadSources]);
-
   const visibleSales = allSales.filter((s) => salesRegFilter === "ALL" || String(s.regional_id) === salesRegFilter);
 
   return (
@@ -277,7 +169,7 @@ export default function MarketingPage() {
       <div>
         <h1 className="text-2xl font-bold text-[#0B1F3A]">Daftar Marketing &amp; Penugasan Sales</h1>
         <p className="text-sm text-slate-500">
-          Manager Marketing &amp; Admin dapat mengatur profil Marketing, menandai Pengelola Web Acoid, memilih Sales (1 Sales bisa dipegang 2+ Marketing), serta membagi Sumber Lead KPI.
+          Manager Marketing &amp; Admin dapat mengatur profil Marketing, menandai Pengelola Web Acoid, serta memilih Sales yang dipegang (1 Sales bisa dipegang 2+ Marketing).
         </p>
         <p className="text-xs text-amber-700 mt-1">
           Call Marketing hanya menghitung sumber Google &amp; Website (lead dari FB/Meta, TikTok, &amp; Instagram hanya masuk ke hitungan Sales).
@@ -334,7 +226,7 @@ export default function MarketingPage() {
           <input
             type="checkbox"
             checked={isAcoidManager}
-            onChange={(e) => handleToggleAcoidManager(e.target.checked)}
+            onChange={(e) => setIsAcoidManager(e.target.checked)}
             className="mt-1 w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
           />
           <div className="min-w-0">
@@ -349,7 +241,7 @@ export default function MarketingPage() {
               )}
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Saat diaktifkan, otomatis mencentang preset 5 kategori lead (Web Acoid, GMB, Tidak Diketahui, Visit, Google) dan menyorot kartu Marketing dengan badge emas.
+              Jika dicentang, otomatis menghitung 5 kategori lead (Web Acoid, GMB, Tidak Diketahui, Visit, Google). Jika tidak dicentang, otomatis menghitung semua sumber Google &amp; Website (non-medsos) dari sales yang dipegang.
             </p>
           </div>
         </label>
@@ -463,81 +355,6 @@ export default function MarketingPage() {
           </div>
         </div>
 
-        {/* SUMBER LEAD YANG DIHITUNG KE KPI MARKETING INI */}
-        <div className="p-4 rounded-xl bg-[#F4F8FC] border border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold text-[#0B1F3A]">
-                Sumber Lead yang Dihitung ke KPI Marketing Ini (
-                {selectedLeadSources.length === 0 ? "Semua Sumber" : `${selectedLeadSources.length} dipilih`})
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Kosongkan jika ingin menghitung semua Sumber Lead; centang sumber tertentu (mis. Web Acoid, GMB, Tidak Diketahui, Visit, Google) agar masuk ke hitungan call Marketing ini.
-              </p>
-            </div>
-            {selectedLeadSources.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedLeadSources([])}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-              >
-                Kosongkan (Semua Sumber)
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
-            {mergedLeadSources.map((src) => {
-              const checked = selectedLeadSources.some((s) => s.toLowerCase() === src.toLowerCase());
-              return (
-                <label
-                  key={src}
-                  className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
-                    checked
-                      ? "bg-amber-50 border-amber-500 text-[#0B1F3A] font-semibold"
-                      : "bg-white border-slate-200 text-slate-700 hover:border-amber-300"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleLeadSource(src)}
-                    className="accent-amber-600 cursor-pointer"
-                  />
-                  <span className="truncate" title={src}>{src}</span>
-                </label>
-              );
-            })}
-          </div>
-
-          {/* Tambah Sumber Lead Cepat */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
-            <label htmlFor="quick-lead-source" className="sr-only">Tambah Sumber Lead Baru</label>
-            <input
-              id="quick-lead-source"
-              type="text"
-              value={newSourceName}
-              onChange={(e) => setNewSourceName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleQuickAddSource();
-                }
-              }}
-              placeholder="Tambah sumber lead baru (mis. Meta FB, TikTok Ads)..."
-              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
-            />
-            <button
-              type="button"
-              disabled={addingSource || newSourceName.trim().length < 2}
-              onClick={handleQuickAddSource}
-              className="px-3 py-1.5 rounded-lg bg-[#0B1F3A] hover:bg-[#122C52] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {addingSource ? "Menambah..." : "+ Tambah Sumber"}
-            </button>
-          </div>
-        </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="submit"
@@ -614,7 +431,7 @@ export default function MarketingPage() {
                   </div>
                   {sources.length === 0 ? (
                     <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-medium">
-                      Semua Sumber Lead
+                      Google &amp; Website (Non-Medsos)
                     </span>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
@@ -641,7 +458,6 @@ export default function MarketingPage() {
                     setRegionalId(m.regional_id);
                     setIsAcoidManager(isAcoid);
                     setSelectedSalesIds(handled.map((s) => s.id));
-                    setSelectedLeadSources(sources);
                     setNip("");
                     setPassword("");
                     setEditingHasAccount(!!m.user_id);
