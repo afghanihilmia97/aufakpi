@@ -203,7 +203,7 @@ export async function POST(request: Request) {
     const matchedKey = Object.keys(row).find((k) =>
       /non\s*pros|tidak\s*pros|prospek/i.test(String(row[k] ?? ""))
     );
-    if (matchedKey) rawProsp = String(row[matchedKey] ?? "").trim();
+    if (matchedKey !== undefined) rawProsp = String(row[matchedKey] ?? "").trim();
   }
   const rawKual = pickField(row, ["kualifikasi", "Kualifikasi"]).toUpperCase();
   const rawNurt = pickField(row, ["nurturing", "Nurturing"]).toLowerCase();

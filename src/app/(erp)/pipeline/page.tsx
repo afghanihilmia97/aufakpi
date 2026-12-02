@@ -265,14 +265,16 @@ export default function PipelinePage() {
           let rawProsp = String(get(["Prospektif", "Prospek", "Status Prospek"]) || "").trim();
           if (!rawProsp) {
             const keys = Object.keys(r);
-            const orderedKeys = [
-              ...keys.filter((k) => k.startsWith("__EMPTY")),
-              ...keys.filter((k) => !k.startsWith("__EMPTY")),
-            ];
-            const matchedKey = orderedKeys.find((k) =>
-              /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? ""))
+            const emptyKey = keys.find(
+              (k) =>
+                (k.trim() === "" || k.startsWith("__EMPTY")) &&
+                /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? ""))
             );
-            if (matchedKey) rawProsp = String(r[matchedKey] ?? "").trim();
+            const matchedKey =
+              emptyKey !== undefined
+                ? emptyKey
+                : keys.find((k) => /non\s*pros|tidak\s*pros|prospek/i.test(String(r[k] ?? "")));
+            if (matchedKey !== undefined) rawProsp = String(r[matchedKey] ?? "").trim();
           }
           const rawKual = String(get(["Kualifikasi"]) || "COLD").toUpperCase();
           const rawNurt = String(get(["Nurturing"]) || "Edukasi").toLowerCase();
