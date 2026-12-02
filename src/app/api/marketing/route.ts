@@ -10,6 +10,7 @@ const marketingSchema = z.object({
   email: z.string().email().optional().or(z.literal("")),
   regional_id: z.coerce.number().int().min(1).max(2),
   sales_ids: z.array(z.string().uuid()).optional(),
+  is_acoid_manager: z.boolean().optional(),
   lead_sources: z.array(z.string().trim().min(1).max(120)).optional(),
 });
 
@@ -131,6 +132,7 @@ export async function GET() {
       .filter((s): s is NonNullable<typeof s> => Boolean(s));
     return {
       ...m,
+      is_acoid_manager: Boolean(m.is_acoid_manager),
       lead_sources: Array.isArray(m.lead_sources) ? m.lead_sources : [],
       sales: assignedSales,
     };
@@ -153,6 +155,8 @@ export async function POST(request: Request) {
   const code = parsed.data.code || `MKT-${Date.now().toString().slice(-4)}`;
   const leadSources = normalizeLeadSources(parsed.data.lead_sources);
 
+  const isAcoidManager = Boolean(parsed.data.is_acoid_manager);
+
   const { data, error } = await supabase
     .from("marketing")
     .insert({
@@ -160,6 +164,7 @@ export async function POST(request: Request) {
       name: parsed.data.name,
       email: parsed.data.email || null,
       regional_id: parsed.data.regional_id,
+      is_acoid_manager: isAcoidManager,
       lead_sources: leadSources,
     })
     .select()
@@ -198,6 +203,9 @@ export async function PATCH(request: Request) {
     email: parsed.data.email || null,
     regional_id: parsed.data.regional_id,
   };
+  if (typeof parsed.data.is_acoid_manager === "boolean") {
+    updatePayload.is_acoid_manager = parsed.data.is_acoid_manager;
+  }
   if (Array.isArray(parsed.data.lead_sources)) {
     updatePayload.lead_sources = normalizeLeadSources(parsed.data.lead_sources);
   }

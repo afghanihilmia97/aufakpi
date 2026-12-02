@@ -43,6 +43,7 @@ export interface Marketing {
   email?: string;
   regional_id: number | null;
   is_active: boolean;
+  is_acoid_manager?: boolean;
   lead_sources?: string[] | null;
 }
 
@@ -159,6 +160,8 @@ export interface MarketingPerformanceRow {
   marketing_id: string;
   marketing_name: string;
   regional_id: number | null;
+  is_acoid_manager?: boolean;
+  lead_sources?: string[];
   sales_count: number;
   total_call_prospek: number;
   total_unit: number;

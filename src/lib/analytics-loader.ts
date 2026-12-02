@@ -60,7 +60,7 @@ export async function loadAnalyticsDataset(params: {
   // Pilih hanya kolom ringan yang dibutuhkan kalkulasi (hemat 85%+ bandwidth DB karena tidak menarik teks pain_poin)
   const [salesRes, mktRes, msRes, activities, transactions, pipelines, targetRes, pointRes] = await Promise.all([
     supabase.from("sales").select("id, sales_code, name, username, regional_id, marketing_id, default_monthly_target, is_active, regional:regional_id(name), marketing:marketing_id(name)").eq("is_active", true),
-    supabase.from("marketing").select("id, code, name, regional_id, is_active, lead_sources").eq("is_active", true),
+    supabase.from("marketing").select("id, code, name, regional_id, is_active, is_acoid_manager, lead_sources").eq("is_active", true),
     supabase.from("marketing_sales").select("marketing_id, sales_id"),
     fetchPaginated<DailyActivity>((from, to) => {
       let q = supabase.from("daily_activities").select("id, sales_id, activity_date, call_prospek, call_non_prospek").range(from, to);

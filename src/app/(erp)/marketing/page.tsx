@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 
+const ACOID_PRESET_SOURCES = ["Web Acoid", "GMB", "Tidak Diketahui", "Visit", "Google"];
+
 interface AssignedSales {
   id: string;
   name: string;
@@ -19,6 +21,7 @@ interface MarketingItem {
   email?: string | null;
   regional_id: number;
   user_id?: string | null;
+  is_acoid_manager?: boolean;
   sales?: AssignedSales[];
   lead_sources?: string[];
 }
@@ -39,8 +42,11 @@ export default function MarketingPage() {
   const [nip, setNip] = useState("");
   const [password, setPassword] = useState("");
   const [editingHasAccount, setEditingHasAccount] = useState(false);
+  const [isAcoidManager, setIsAcoidManager] = useState(false);
   const [selectedSalesIds, setSelectedSalesIds] = useState<string[]>([]);
   const [selectedLeadSources, setSelectedLeadSources] = useState<string[]>([]);
+  const [newSourceName, setNewSourceName] = useState("");
+  const [addingSource, setAddingSource] = useState(false);
   const [salesRegFilter, setSalesRegFilter] = useState<"ALL" | "1" | "2">("ALL");
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -96,6 +102,61 @@ export default function MarketingPage() {
     );
   }
 
+  function handleToggleAcoidManager(nextVal: boolean) {
+    setIsAcoidManager(nextVal);
+    if (nextVal) {
+      setSelectedLeadSources((prev) => {
+        const map = new Map<string, string>();
+        for (const s of prev) {
+          const t = s.trim();
+          if (t) map.set(t.toLowerCase(), t);
+        }
+        for (const preset of ACOID_PRESET_SOURCES) {
+          if (!map.has(preset.toLowerCase())) {
+            map.set(preset.toLowerCase(), preset);
+          }
+        }
+        return Array.from(map.values());
+      });
+    }
+  }
+
+  async function handleQuickAddSource() {
+    const trimmed = newSourceName.trim();
+    if (trimmed.length < 2) {
+      setStatusMsg("Nama Sumber Lead minimal 2 karakter.");
+      return;
+    }
+    setAddingSource(true);
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/lead-sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data?.name) {
+        const createdName = String(json.data.name).trim();
+        setLeadSourceOptions((prev) => {
+          if (prev.some((p) => p.name.toLowerCase() === createdName.toLowerCase())) return prev;
+          return [...prev, json.data];
+        });
+        setSelectedLeadSources((prev) =>
+          prev.some((s) => s.toLowerCase() === createdName.toLowerCase())
+            ? prev
+            : [...prev, createdName]
+        );
+        setNewSourceName("");
+        invalidateCache("lead-sources:");
+      } else {
+        setStatusMsg(json.error || "Gagal menambahkan Sumber Lead baru.");
+      }
+    } finally {
+      setAddingSource(false);
+    }
+  }
+
   function resetForm() {
     setEditingId(null);
     setName("");
@@ -104,8 +165,10 @@ export default function MarketingPage() {
     setNip("");
     setPassword("");
     setEditingHasAccount(false);
+    setIsAcoidManager(false);
     setSelectedSalesIds([]);
     setSelectedLeadSources([]);
+    setNewSourceName("");
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -125,6 +188,7 @@ export default function MarketingPage() {
           email,
           regional_id: regionalId,
           sales_ids: selectedSalesIds,
+          is_acoid_manager: isAcoidManager,
           lead_sources: selectedLeadSources,
         }
       : {
@@ -132,6 +196,7 @@ export default function MarketingPage() {
           email,
           regional_id: regionalId,
           sales_ids: selectedSalesIds,
+          is_acoid_manager: isAcoidManager,
           lead_sources: selectedLeadSources,
         };
     const res = await fetch("/api/marketing", {
@@ -184,12 +249,17 @@ export default function MarketingPage() {
     [items]
   );
 
-  // Gabungkan master /api/lead-sources dengan nilai tersimpan agar tidak hilang saat edit
+  // Gabungkan preset 5 kategori Acoid + master /api/lead-sources + nilai tersimpan
   const mergedLeadSources = useMemo(() => {
     const map = new Map<string, string>();
+    for (const preset of ACOID_PRESET_SOURCES) {
+      map.set(preset.toLowerCase(), preset);
+    }
     for (const opt of leadSourceOptions) {
       const trimmed = opt.name.trim();
-      if (trimmed) map.set(trimmed.toLowerCase(), trimmed);
+      if (trimmed && !map.has(trimmed.toLowerCase())) {
+        map.set(trimmed.toLowerCase(), trimmed);
+      }
     }
     for (const src of selectedLeadSources) {
       const trimmed = src.trim();
@@ -197,7 +267,7 @@ export default function MarketingPage() {
         map.set(trimmed.toLowerCase(), trimmed);
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+    return Array.from(map.values());
   }, [leadSourceOptions, selectedLeadSources]);
 
   const visibleSales = allSales.filter((s) => salesRegFilter === "ALL" || String(s.regional_id) === salesRegFilter);
@@ -207,7 +277,7 @@ export default function MarketingPage() {
       <div>
         <h1 className="text-2xl font-bold text-[#0B1F3A]">Daftar Marketing &amp; Penugasan Sales</h1>
         <p className="text-sm text-slate-500">
-          Manager Marketing &amp; Admin dapat mengatur profil Marketing, memilih Sales (1 Sales bisa dipegang 2+ Marketing), serta membagi Sumber Lead KPI.
+          Manager Marketing &amp; Admin dapat mengatur profil Marketing, menandai Pengelola Web Acoid, memilih Sales (1 Sales bisa dipegang 2+ Marketing), serta membagi Sumber Lead KPI.
         </p>
       </div>
 
@@ -249,6 +319,37 @@ export default function MarketingPage() {
             </select>
           </div>
         </div>
+
+        {/* TOGGLE PENGELOLA WEB ACOID */}
+        <label
+          className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition ${
+            isAcoidManager
+              ? "bg-amber-50/70 border-amber-400"
+              : "bg-[#F4F8FC] border-slate-200 hover:border-amber-300"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={isAcoidManager}
+            onChange={(e) => handleToggleAcoidManager(e.target.checked)}
+            className="mt-1 w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs sm:text-sm font-bold text-[#0B1F3A]">
+                Tandai sebagai Pengelola Web Acoid (Auto-Hitung 5 Kategori Lead)
+              </span>
+              {isAcoidManager && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-amber-400 text-amber-800 text-[10px] font-bold">
+                  &#9733; Pengelola Web Acoid
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Saat diaktifkan, otomatis mencentang preset 5 kategori lead (Web Acoid, GMB, Tidak Diketahui, Visit, Google) dan menyorot kartu Marketing dengan badge emas.
+            </p>
+          </div>
+        </label>
 
         {/* AKUN LOGIN MARKETING */}
         {editingHasAccount ? (
@@ -368,7 +469,7 @@ export default function MarketingPage() {
                 {selectedLeadSources.length === 0 ? "Semua Sumber" : `${selectedLeadSources.length} dipilih`})
               </p>
               <p className="text-[11px] text-slate-500">
-                Kosongkan jika ingin menghitung semua Sumber Lead; centang sumber tertentu (mis. GMB, Tidak Diketahui, Google) agar masuk ke hitungan call Marketing ini.
+                Kosongkan jika ingin menghitung semua Sumber Lead; centang sumber tertentu (mis. Web Acoid, GMB, Tidak Diketahui, Visit, Google) agar masuk ke hitungan call Marketing ini.
               </p>
             </div>
             {selectedLeadSources.length > 0 && (
@@ -382,33 +483,56 @@ export default function MarketingPage() {
             )}
           </div>
 
-          {mergedLeadSources.length === 0 ? (
-            <p className="text-xs text-slate-400 italic">Belum ada data master Sumber Lead.</p>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
-              {mergedLeadSources.map((src) => {
-                const checked = selectedLeadSources.some((s) => s.toLowerCase() === src.toLowerCase());
-                return (
-                  <label
-                    key={src}
-                    className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
-                      checked
-                        ? "bg-amber-50 border-amber-500 text-[#0B1F3A] font-semibold"
-                        : "bg-white border-slate-200 text-slate-700 hover:border-amber-300"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleLeadSource(src)}
-                      className="accent-amber-600 cursor-pointer"
-                    />
-                    <span className="truncate" title={src}>{src}</span>
-                  </label>
-                );
-              })}
-            </div>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+            {mergedLeadSources.map((src) => {
+              const checked = selectedLeadSources.some((s) => s.toLowerCase() === src.toLowerCase());
+              return (
+                <label
+                  key={src}
+                  className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                    checked
+                      ? "bg-amber-50 border-amber-500 text-[#0B1F3A] font-semibold"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-amber-300"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleLeadSource(src)}
+                    className="accent-amber-600 cursor-pointer"
+                  />
+                  <span className="truncate" title={src}>{src}</span>
+                </label>
+              );
+            })}
+          </div>
+
+          {/* Tambah Sumber Lead Cepat */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+            <label htmlFor="quick-lead-source" className="sr-only">Tambah Sumber Lead Baru</label>
+            <input
+              id="quick-lead-source"
+              type="text"
+              value={newSourceName}
+              onChange={(e) => setNewSourceName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleQuickAddSource();
+                }
+              }}
+              placeholder="Tambah sumber lead baru (mis. Meta FB, TikTok Ads)..."
+              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+            />
+            <button
+              type="button"
+              disabled={addingSource || newSourceName.trim().length < 2}
+              onClick={handleQuickAddSource}
+              className="px-3 py-1.5 rounded-lg bg-[#0B1F3A] hover:bg-[#122C52] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {addingSource ? "Menambah..." : "+ Tambah Sumber"}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -436,14 +560,29 @@ export default function MarketingPage() {
         {items.map((m) => {
           const handled = m.sales || [];
           const sources = m.lead_sources || [];
+          const isAcoid = Boolean(m.is_acoid_manager);
           return (
-            <div key={m.id} className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-3">
+            <div
+              key={m.id}
+              className={`rounded-2xl border p-5 flex flex-col justify-between gap-3 transition ${
+                isAcoid
+                  ? "border-amber-400 border-t-4 bg-amber-50/40 shadow-sm"
+                  : "bg-white border-slate-200"
+              }`}
+            >
               <div className="space-y-3">
-                <div>
-                  <h3 className="font-bold text-base text-[#0B1F3A]">{m.name}</h3>
-                  <p className="text-xs text-slate-500">
-                    {m.code} &bull; Regional {m.regional_id} {m.email ? `• ${m.email}` : ""}
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-base text-[#0B1F3A]">{m.name}</h3>
+                    <p className="text-xs text-slate-500">
+                      {m.code} &bull; Regional {m.regional_id} {m.email ? `• ${m.email}` : ""}
+                    </p>
+                  </div>
+                  {isAcoid && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-400 text-amber-800 text-[11px] font-bold shrink-0">
+                      &#9733; Pengelola Web Acoid
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -479,7 +618,7 @@ export default function MarketingPage() {
                       {sources.map((src) => (
                         <span
                           key={src}
-                          className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-semibold"
+                          className="px-2 py-0.5 rounded-full bg-amber-100/80 border border-amber-300 text-amber-900 text-[11px] font-semibold"
                         >
                           {src}
                         </span>
@@ -489,7 +628,7 @@ export default function MarketingPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200/80">
                 <button
                   type="button"
                   onClick={() => {
@@ -497,6 +636,7 @@ export default function MarketingPage() {
                     setName(m.name);
                     setEmail(m.email || "");
                     setRegionalId(m.regional_id);
+                    setIsAcoidManager(isAcoid);
                     setSelectedSalesIds(handled.map((s) => s.id));
                     setSelectedLeadSources(sources);
                     setNip("");

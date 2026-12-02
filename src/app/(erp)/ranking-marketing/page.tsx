@@ -25,9 +25,18 @@ export default function RankingMarketingPage() {
           </thead>
           <tbody>
             {rows.map((m) => (
-              <tr key={m.marketing_id} className="border-b">
+              <tr key={m.marketing_id} className={`border-b ${m.is_acoid_manager ? "bg-amber-50/40" : ""}`}>
                 <td className="p-2.5 font-bold">#{m.rank}</td>
-                <td className="p-2.5 font-bold text-[#0B1F3A]">{m.marketing_name}</td>
+                <td className="p-2.5 font-bold text-[#0B1F3A]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>{m.marketing_name}</span>
+                    {m.is_acoid_manager && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-amber-400 text-amber-800 text-[10px] font-bold">
+                        &#9733; Pengelola Web Acoid
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td className="p-2.5 text-center">{m.sales_count}</td>
                 <td className="p-2.5 text-right">{m.total_call_prospek}</td>
                 <td className="p-2.5 text-right">{m.total_unit}</td>

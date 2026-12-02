@@ -248,6 +248,8 @@ export function calculateMarketingPerformance(
       marketing_id: m.id,
       marketing_name: m.name,
       regional_id: m.regional_id,
+      is_acoid_manager: Boolean(m.is_acoid_manager),
+      lead_sources: Array.isArray(m.lead_sources) ? m.lead_sources : [],
       sales_count: team.length,
       total_call_prospek: totalCallProspek,
       total_unit: totalUnit,
