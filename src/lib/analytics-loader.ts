@@ -28,7 +28,7 @@ async function fetchPaginated<T>(
 
 type SlimPipeline = Pick<
   SalesPipeline,
-  "id" | "sales_id" | "tanggal_masuk" | "prospektif" | "nurturing" | "closing_category" | "closing_unit" | "nama" | "instansi" | "proof_url"
+  "id" | "sales_id" | "tanggal_masuk" | "sumber_lead" | "prospektif" | "nurturing" | "closing_category" | "closing_unit" | "nama" | "instansi" | "proof_url"
 >;
 
 export async function loadAnalyticsDataset(params: {
@@ -58,9 +58,10 @@ export async function loadAnalyticsDataset(params: {
   const targetMonth = params.month >= 1 && params.month <= 12 ? params.month : new Date().getMonth() + 1;
 
   // Pilih hanya kolom ringan yang dibutuhkan kalkulasi (hemat 85%+ bandwidth DB karena tidak menarik teks pain_poin)
-  const [salesRes, mktRes, activities, transactions, pipelines, targetRes, pointRes] = await Promise.all([
+  const [salesRes, mktRes, msRes, activities, transactions, pipelines, targetRes, pointRes] = await Promise.all([
     supabase.from("sales").select("id, sales_code, name, username, regional_id, marketing_id, default_monthly_target, is_active, regional:regional_id(name), marketing:marketing_id(name)").eq("is_active", true),
-    supabase.from("marketing").select("id, code, name, regional_id, is_active").eq("is_active", true),
+    supabase.from("marketing").select("id, code, name, regional_id, is_active, lead_sources").eq("is_active", true),
+    supabase.from("marketing_sales").select("marketing_id, sales_id"),
     fetchPaginated<DailyActivity>((from, to) => {
       let q = supabase.from("daily_activities").select("id, sales_id, activity_date, call_prospek, call_non_prospek").range(from, to);
       if (params.salesId) q = q.eq("sales_id", params.salesId);
@@ -68,7 +69,7 @@ export async function loadAnalyticsDataset(params: {
       return q as PromiseLike<{ data: DailyActivity[] | null; error: unknown }>;
     }),
     fetchPaginated<SalesTransaction>((from, to) => {
-      let q = supabase.from("sales_transactions").select("id, sales_id, transaction_date, category, unit_count").range(from, to);
+      let q = supabase.from("sales_transactions").select("id, sales_id, pipeline_id, transaction_date, category, unit_count").range(from, to);
       if (params.salesId) q = q.eq("sales_id", params.salesId);
       if (start && end) q = q.gte("transaction_date", start).lte("transaction_date", end);
       return q as PromiseLike<{ data: SalesTransaction[] | null; error: unknown }>;
@@ -76,7 +77,7 @@ export async function loadAnalyticsDataset(params: {
     fetchPaginated<SlimPipeline>((from, to) => {
       let q = supabase
         .from("sales_pipeline")
-        .select("id, sales_id, tanggal_masuk, prospektif, nurturing, closing_category, closing_unit, nama, instansi, proof_url")
+        .select("id, sales_id, tanggal_masuk, sumber_lead, prospektif, nurturing, closing_category, closing_unit, nama, instansi, proof_url")
         .range(from, to);
       if (params.salesId) q = q.eq("sales_id", params.salesId);
       if (start && end) q = q.gte("tanggal_masuk", start).lte("tanggal_masuk", end);
@@ -86,6 +87,21 @@ export async function loadAnalyticsDataset(params: {
     supabase.from("point_settings").select("*"),
   ]);
 
+  const marketingSalesMap = new Map<string, Set<string>>();
+  for (const row of msRes.data || []) {
+    if (!row.marketing_id || !row.sales_id) continue;
+    if (!marketingSalesMap.has(row.marketing_id)) marketingSalesMap.set(row.marketing_id, new Set());
+    marketingSalesMap.get(row.marketing_id)!.add(row.sales_id);
+  }
+  for (const s of salesRes.data || []) {
+    const mid = (s as { marketing_id?: string | null }).marketing_id;
+    const sid = (s as { id?: string }).id;
+    if (mid && sid) {
+      if (!marketingSalesMap.has(mid)) marketingSalesMap.set(mid, new Set());
+      marketingSalesMap.get(mid)!.add(sid);
+    }
+  }
+
   let salesList: SalesPerson[] = (salesRes.data || []).map((s: Record<string, unknown>) => ({
     ...(s as unknown as SalesPerson),
     regional_name: (s.regional as { name?: string } | null)?.name ?? `Regional ${s.regional_id}`,
@@ -94,7 +110,10 @@ export async function loadAnalyticsDataset(params: {
 
   if (params.regionalId) salesList = salesList.filter((s) => s.regional_id === params.regionalId);
   if (params.salesId) salesList = salesList.filter((s) => s.id === params.salesId);
-  if (params.marketingId) salesList = salesList.filter((s) => s.marketing_id === params.marketingId);
+  if (params.marketingId) {
+    const allowedForMkt = marketingSalesMap.get(params.marketingId) || new Set<string>();
+    salesList = salesList.filter((s) => allowedForMkt.has(s.id) || s.marketing_id === params.marketingId);
+  }
 
   const syntheticActivities: DailyActivity[] = pipelines.map((p) => ({
     id: `pip-act-${p.id}`,
@@ -141,7 +160,14 @@ export async function loadAnalyticsDataset(params: {
 
   const marketingPerformance = calculateMarketingPerformance(
     (mktRes.data || []) as Marketing[],
-    salesPerformance
+    salesPerformance,
+    {
+      marketingSalesMap,
+      pipelines,
+      transactions,
+      syncedPipelineIds,
+      pointSettings: (pointRes.data || []) as PointSetting[],
+    }
   );
 
   return {

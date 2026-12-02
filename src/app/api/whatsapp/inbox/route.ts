@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile } from "@/lib/auth-server";
+import { getMarketingAllowedSalesIds } from "@/lib/marketing-access";
 
 function normPhone(p: string | null | undefined) {
   let d = String(p || "").replace(/\D/g, "");
@@ -23,9 +24,7 @@ export async function GET(request: Request) {
 
   let allowedSalesIds: string[] | null = null;
   if (profile.role === "MARKETING") {
-    if (!profile.marketing_id) return NextResponse.json({ contacts: [], devices: [], sales: [] });
-    const { data: mySales } = await supabase.from("sales").select("id").eq("marketing_id", profile.marketing_id);
-    allowedSalesIds = (mySales || []).map((s) => s.id);
+    allowedSalesIds = await getMarketingAllowedSalesIds(supabase, profile.marketing_id);
     if (allowedSalesIds.length === 0) return NextResponse.json({ contacts: [], devices: [], sales: [] });
   }
 

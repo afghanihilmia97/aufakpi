@@ -43,6 +43,7 @@ export interface Marketing {
   email?: string;
   regional_id: number | null;
   is_active: boolean;
+  lead_sources?: string[] | null;
 }
 
 export interface SalesPerson {
@@ -54,6 +55,7 @@ export interface SalesPerson {
   regional_id: number;
   regional_name?: string;
   marketing_id: string | null;
+  marketing_ids?: string[];
   marketing_name?: string;
   default_monthly_target: number;
   is_active: boolean;

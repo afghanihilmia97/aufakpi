@@ -81,12 +81,15 @@ export async function PATCH(request: Request) {
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Gunakan admin/service client karena RLS tabel sales membatasi UPDATE untuk MANAGER_MARKETING
+  // Sinkronkan penugasan sales di marketing_sales khusus untuk marketing_id ini saja (tanpa menimpa marketing lain)
   if (Array.isArray(parsed.data.assigned_sales_ids) && data.marketing_id) {
     const db = getAdminDb();
-    await db.from("sales").update({ marketing_id: null }).eq("marketing_id", data.marketing_id);
-    if (parsed.data.assigned_sales_ids.length > 0) {
-      await db.from("sales").update({ marketing_id: data.marketing_id }).in("id", parsed.data.assigned_sales_ids);
+    const uniqueIds = Array.from(new Set(parsed.data.assigned_sales_ids));
+    await db.from("marketing_sales").delete().eq("marketing_id", data.marketing_id);
+    if (uniqueIds.length > 0) {
+      await db.from("marketing_sales").insert(
+        uniqueIds.map((sales_id) => ({ marketing_id: data.marketing_id, sales_id }))
+      );
     }
   }
   await logAudit({ actor: profile!, action: "UPDATE", entity_type: "marketing_calculations", entity_id: id, new_data: data });

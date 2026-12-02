@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+import { getMarketingAllowedSalesIds } from "@/lib/marketing-access";
 
 const optionalHttpUrl = z
   .string()
@@ -45,11 +46,7 @@ export async function GET(request: Request) {
     }
     query = query.eq("sales_id", profile.sales_id);
   } else if (profile.role === "MARKETING") {
-    if (!profile.marketing_id) {
-      return NextResponse.json({ data: [], viewer: { role: profile.role, sales_id: null, full_name: profile.full_name } });
-    }
-    const { data: mySales } = await supabase.from("sales").select("id").eq("marketing_id", profile.marketing_id);
-    const allowedIds = (mySales || []).map((s) => s.id);
+    const allowedIds = await getMarketingAllowedSalesIds(supabase, profile.marketing_id);
     if (allowedIds.length === 0) {
       return NextResponse.json({ data: [], viewer: { role: profile.role, sales_id: null, full_name: profile.full_name } });
     }

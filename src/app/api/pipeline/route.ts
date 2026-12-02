@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+import { getMarketingAllowedSalesIds } from "@/lib/marketing-access";
 
 const pipelineSchema = z.object({
   sales_id: z.string().uuid().optional(),
@@ -36,15 +37,27 @@ export async function GET(request: Request) {
     full_name: profile.full_name,
   };
 
+  let allowedSalesIds: string[] | null = null;
+  if (profile.role === "MARKETING") {
+    allowedSalesIds = await getMarketingAllowedSalesIds(supabase, profile.marketing_id);
+    if (allowedSalesIds.length === 0) {
+      return NextResponse.json({ data: [], viewer, salesCounts: includeCounts ? {} : undefined });
+    }
+  }
+
   // Hitung ringkasan per sales hanya saat initial load / mutasi (?includeCounts=1), bukan tiap klik pindah tab
   const salesCounts: Record<string, number> | undefined = includeCounts && profile.role !== "SALES" ? {} : undefined;
   if (salesCounts) {
     let cFrom = 0;
     while (cFrom < 20000) {
-      const { data: countRows, error: countErr } = await supabase
+      let countQuery = supabase
         .from("sales_pipeline")
         .select("sales_id")
         .range(cFrom, cFrom + 999);
+      if (allowedSalesIds) {
+        countQuery = countQuery.in("sales_id", allowedSalesIds);
+      }
+      const { data: countRows, error: countErr } = await countQuery;
       if (countErr || !countRows || countRows.length === 0) break;
       for (const r of countRows) {
         if (r.sales_id) salesCounts[r.sales_id] = (salesCounts[r.sales_id] || 0) + 1;
@@ -59,6 +72,10 @@ export async function GET(request: Request) {
   if (profile.role === "SALES") {
     if (!profile.sales_id) return NextResponse.json({ data: [], viewer, salesCounts });
     targetSalesId = profile.sales_id;
+  } else if (allowedSalesIds) {
+    if (salesIdParam && salesIdParam !== "ALL" && allowedSalesIds.includes(salesIdParam)) {
+      targetSalesId = salesIdParam;
+    }
   } else if (salesIdParam && salesIdParam !== "ALL") {
     targetSalesId = salesIdParam;
   }
@@ -77,6 +94,8 @@ export async function GET(request: Request) {
 
     if (targetSalesId) {
       query = query.eq("sales_id", targetSalesId);
+    } else if (allowedSalesIds) {
+      query = query.in("sales_id", allowedSalesIds);
     }
 
     const { data, error } = await query;
