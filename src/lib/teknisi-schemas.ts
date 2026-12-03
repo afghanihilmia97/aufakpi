@@ -24,6 +24,17 @@ const optInt = (min = 0) =>
     z.number().int().min(min).optional()
   );
 
+const optNullableInt = (min = 0) =>
+  z.preprocess(
+    (v) => {
+      if (v === undefined) return undefined;
+      if (v === "" || v === null) return null;
+      const n = typeof v === "string" ? Number(v.replace(/[^\d.-]/g, "")) : Number(v);
+      return Number.isFinite(n) ? Math.round(n) : null;
+    },
+    z.number().int().min(min).nullable().optional()
+  );
+
 export interface TechModuleConfig {
   table: string;
   select: string;
@@ -80,6 +91,9 @@ const partReplacementsSchema = z.object({
   sn: optStr(120),
   part_name: z.string().trim().min(1, "Nama sparepart wajib diisi").max(200),
   qty: optInt(1).default(1),
+  counter_awal: optNullableInt(0),
+  counter_akhir: optNullableInt(0),
+  lifetime_part: optNullableInt(0),
   damage_desc: optStr(1000),
   status: z.string().trim().min(1).max(60).default("Proses"),
   branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),

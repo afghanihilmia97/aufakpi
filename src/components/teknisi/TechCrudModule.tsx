@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
+import { invalidateCache } from "@/lib/client-cache";
 
 export interface BranchOption {
   id: string;
@@ -20,7 +21,8 @@ export type FieldType =
   | "branch_name"
   | "branch_id"
   | "checkbox"
-  | "file";
+  | "file"
+  | "computed";
 
 export interface CrudField {
   key: string;
@@ -32,6 +34,7 @@ export interface CrudField {
   defaultValue?: string | number | boolean;
   colSpan?: 1 | 2;
   step?: string;
+  renderComputed?: (form: Record<string, unknown>) => React.ReactNode;
 }
 
 export interface CrudColumn<T = Record<string, unknown>> {
@@ -58,6 +61,15 @@ export interface AssignableAccount {
   branches?: { id: string; code: string; name: string }[];
 }
 
+export interface RentalMachineOption {
+  id: string;
+  sn: string;
+  machine_type: string;
+  client_pt: string;
+  address?: string | null;
+  branch_name: string;
+}
+
 export interface TechCrudProps<T extends Record<string, unknown> = Record<string, unknown>> {
   moduleSlug: string;
   title: string;
@@ -69,6 +81,8 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   managerOnlyWrite?: boolean;
   enableSpareParts?: boolean;
   enableUserAssignment?: boolean;
+  enableRentalMachinePicker?: boolean;
+  enableAutoDeleteRental?: boolean;
   computeSummary?: (rows: T[]) => SummaryCard[];
   renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
   renderRowActions?: (row: T, helpers: { quickPatch: (id: string, patch: Record<string, unknown>, msg?: string) => Promise<void>; canManage: boolean }) => React.ReactNode;
@@ -126,6 +140,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   managerOnlyWrite = false,
   enableSpareParts = false,
   enableUserAssignment = false,
+  enableRentalMachinePicker = false,
+  enableAutoDeleteRental = false,
   computeSummary,
   renderFormExtra,
   renderRowActions,
@@ -133,6 +149,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [rows, setRows] = useState<T[]>([]);
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [assignableUsers, setAssignableUsers] = useState<AssignableAccount[]>([]);
+  const [rentalMachines, setRentalMachines] = useState<RentalMachineOption[]>([]);
+  const [rentalSearch, setRentalSearch] = useState("");
+  const [selectedRentalId, setSelectedRentalId] = useState("");
+  const [autoDeleteRental, setAutoDeleteRental] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [viewerRole, setViewerRole] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -155,6 +175,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     const obj: Record<string, unknown> = {};
     const today = new Date().toISOString().slice(0, 10);
     for (const f of fields) {
+      if (f.type === "computed") continue;
       if (f.defaultValue !== undefined) {
         obj[f.key] = f.defaultValue;
       } else if (f.type === "date") {
@@ -162,7 +183,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       } else if (f.type === "checkbox") {
         obj[f.key] = true;
       } else if (f.type === "number") {
-        obj[f.key] = 0;
+        obj[f.key] = f.required ? 0 : "";
       } else if (f.type === "branch_name") {
         obj[f.key] = branchList[0]?.name || "";
       } else if (f.type === "branch_id") {
@@ -207,10 +228,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       }
       const queryStr = qs.toString() ? `?${qs.toString()}` : "";
 
-      const [dataRes, branchRes, assignRes] = await Promise.all([
+      const [dataRes, branchRes, assignRes, rentalRes] = await Promise.all([
         fetch(`/api/teknisi/${moduleSlug}${queryStr}`),
         fetch("/api/teknisi/branches"),
         enableUserAssignment ? fetch("/api/teknisi/users?assignable=1") : Promise.resolve(null),
+        enableRentalMachinePicker ? fetch("/api/teknisi/rental-machines") : Promise.resolve(null),
       ]);
 
       const dataJson = await dataRes.json();
@@ -218,6 +240,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       if (assignRes && assignRes.ok) {
         const assignJson = await assignRes.json();
         setAssignableUsers(assignJson.data || []);
+      }
+      if (rentalRes && rentalRes.ok) {
+        const rentalJson = await rentalRes.json();
+        setRentalMachines((rentalJson.data || []) as RentalMachineOption[]);
       }
 
       if (!dataRes.ok) {
@@ -327,9 +353,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     try {
       const payload: Record<string, unknown> = {};
       for (const f of fields) {
+        if (f.type === "computed") continue;
         const val = form[f.key];
         if (f.type === "number") {
-          payload[f.key] = val === "" || val == null ? 0 : Number(val);
+          payload[f.key] = val === "" || val == null ? (f.required ? 0 : null) : Number(val);
         } else if (f.type === "checkbox") {
           payload[f.key] = Boolean(val);
         } else {
@@ -339,6 +366,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       if (enableUserAssignment) {
         payload.assigned_user_id = form.assigned_user_id ? String(form.assigned_user_id) : null;
         payload.notify_assigned_user = Boolean(form.notify_assigned_user ?? true);
+      }
+      if (enableAutoDeleteRental && !editingId) {
+        payload.auto_delete_rental = autoDeleteRental;
+        if (selectedRentalId) payload.rental_machine_id = selectedRentalId;
       }
 
       const method = editingId ? "PATCH" : "POST";
@@ -385,13 +416,24 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           }
         }
 
-        const baseMsg = editingId ? "Data berhasil diperbarui." : "Data baru berhasil ditambahkan.";
+        let baseMsg = editingId ? "Data berhasil diperbarui." : "Data baru berhasil ditambahkan.";
+        if (enableAutoDeleteRental && !editingId) {
+          invalidateCache("dashboard:");
+          if (json.deleted_from_rental) {
+            baseMsg = `Data penarikan tersimpan & unit SN ${json.deleted_sn || payload.sn || ""} otomatis dihapus dari Data Mesin Sewa.`;
+          } else if (autoDeleteRental) {
+            baseMsg = "Data penarikan tersimpan (SN tidak ditemukan di Data Mesin Sewa).";
+          }
+        }
         setStatusMsg(
           savedPartsCount > 0
             ? `${baseMsg} ${savedPartsCount} item pergantian spare part tercatat.`
             : baseMsg
         );
         setEditingId(null);
+        setSelectedRentalId("");
+        setRentalSearch("");
+        setAutoDeleteRental(true);
         setForm(buildEmptyForm(branches));
         setSpareParts([]);
         setShowForm(false);
@@ -440,9 +482,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   function handleEdit(row: T) {
     const next: Record<string, unknown> = {};
     for (const f of fields) {
+      if (f.type === "computed") continue;
       const val = row[f.key];
       if (f.type === "checkbox") next[f.key] = Boolean(val);
-      else if (f.type === "number") next[f.key] = val ?? 0;
+      else if (f.type === "number") next[f.key] = val ?? (f.required ? 0 : "");
       else next[f.key] = val ?? "";
     }
     if (enableUserAssignment) {
@@ -581,6 +624,64 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
             </button>
           </div>
 
+          {enableRentalMachinePicker && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="tech-rental-search" className="text-[11px] font-bold text-[#0B1F3A]">
+                  Pilih Unit dari Data Mesin Sewa (Opsional, Auto-Fill)
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  {rentalMachines.length.toLocaleString("id-ID")} unit tersedia
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  id="tech-rental-search"
+                  type="text"
+                  value={rentalSearch}
+                  onChange={(e) => setRentalSearch(e.target.value)}
+                  placeholder="Cari SN, Klien / PT, Tipe Mesin, Cabang..."
+                  className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white"
+                />
+                <select
+                  aria-label="Pilih unit mesin sewa"
+                  value={selectedRentalId}
+                  onChange={(e) => {
+                    const mid = e.target.value;
+                    setSelectedRentalId(mid);
+                    const picked = rentalMachines.find((m) => m.id === mid);
+                    if (!picked) return;
+                    const fieldKeys = new Set(fields.map((f) => f.key));
+                    setForm((prev) => ({
+                      ...prev,
+                      ...(fieldKeys.has("sn") ? { sn: picked.sn } : {}),
+                      ...(fieldKeys.has("machine_type") ? { machine_type: picked.machine_type } : {}),
+                      ...(fieldKeys.has("branch_name") ? { branch_name: picked.branch_name } : {}),
+                      ...(fieldKeys.has("client_name") ? { client_name: picked.client_pt } : {}),
+                      ...(fieldKeys.has("client_pt") ? { client_pt: picked.client_pt } : {}),
+                      ...(fieldKeys.has("address") && picked.address ? { address: picked.address } : {}),
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white cursor-pointer"
+                >
+                  <option value="">-- Pilih Unit Mesin Sewa (atau isi manual) --</option>
+                  {rentalMachines
+                    .filter((m) => {
+                      const q = rentalSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${m.sn} ${m.client_pt} ${m.machine_type} ${m.branch_name}`.toLowerCase().includes(q);
+                    })
+                    .slice(0, 60)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.sn} | {m.client_pt} ({m.machine_type} - {m.branch_name})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {fields.map((f) => {
               const spanClass = f.colSpan === 2 ? "sm:col-span-2" : "";
@@ -593,7 +694,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                     </label>
                   )}
 
-                  {f.type === "textarea" ? (
+                  {f.type === "computed" ? (
+                    f.renderComputed ? f.renderComputed(form) : null
+                  ) : f.type === "textarea" ? (
                     <textarea
                       id={id}
                       rows={2}
@@ -690,6 +793,25 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           </div>
 
           {renderFormExtra && renderFormExtra(form)}
+
+          {enableAutoDeleteRental && !editingId && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5">
+              <label className="flex items-start gap-2.5 text-xs font-semibold text-[#0B1F3A] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoDeleteRental}
+                  onChange={(e) => setAutoDeleteRental(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer"
+                />
+                <span>
+                  Otomatis hapus unit ini dari Data Mesin Sewa saat disimpan
+                  <span className="block text-[11px] font-normal text-slate-600">
+                    Unit akan dihapus dari daftar Mesin Sewa aktif (histori Service Call, Laporan Service, PM &amp; Pergantian Part tetap aman).
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
 
           {enableUserAssignment && (
             <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
@@ -991,7 +1113,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         onClose={() => setImportOpen(false)}
         moduleSlug={moduleSlug}
         title={title}
-        fields={fields}
+        fields={fields.filter((f) => f.type !== "computed")}
         branches={branches}
         onImported={(msg) => {
           setStatusMsg(msg);

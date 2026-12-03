@@ -170,12 +170,15 @@ export async function POST(request: Request, { params }: { params: { module: str
     return NextResponse.json({ error: "Anda tidak memiliki izin menambah data pada modul ini." }, { status: 403 });
   }
 
-  let body: unknown;
+  let body: Record<string, unknown>;
   try {
-    body = await request.json();
+    body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
   }
+
+  const autoDeleteRental = body.auto_delete_rental !== false;
+  const rentalMachineId = typeof body.rental_machine_id === "string" ? body.rental_machine_id.trim() : "";
 
   const parsed = mod.createSchema.safeParse(body);
   if (!parsed.success) {
@@ -186,6 +189,16 @@ export async function POST(request: Request, { params }: { params: { module: str
   }
 
   const payload: Record<string, unknown> = { ...parsed.data };
+  if (params.module === "part-replacements") {
+    const cStart = payload.counter_awal;
+    const cEnd = payload.counter_akhir;
+    if (typeof cStart === "number" && typeof cEnd === "number" && cEnd >= cStart) {
+      payload.lifetime_part = cEnd - cStart;
+    } else {
+      payload.lifetime_part = null;
+    }
+  }
+
   const scope = await getTechBranchScope(profile);
   if (!scope.unrestricted) {
     if (mod.branchColumn && payload[mod.branchColumn] && !isBranchNameAllowed(scope, String(payload[mod.branchColumn]))) {
@@ -214,15 +227,66 @@ export async function POST(request: Request, { params }: { params: { module: str
     await sendServiceCallNotification({ actor: profile, record: createdRow, isUpdate: false });
   }
 
+  let deletedFromRental = false;
+  let deletedSn: string | null = null;
+  if (params.module === "machine-withdrawals" && autoDeleteRental) {
+    const adminDb = getServiceSupabase() || supabase;
+    const targetSn = String(payload.sn || "").trim();
+    if (rentalMachineId) {
+      const { data: removed } = await adminDb
+        .from("tech_rental_machines")
+        .delete()
+        .eq("id", rentalMachineId)
+        .select("id, sn")
+        .maybeSingle();
+      if (removed?.id) {
+        deletedFromRental = true;
+        deletedSn = removed.sn || targetSn || null;
+      }
+    }
+    if (!deletedFromRental && targetSn) {
+      const { data: candidates } = await adminDb
+        .from("tech_rental_machines")
+        .select("id, sn")
+        .ilike("sn", targetSn)
+        .limit(20);
+      const exactMatches = (candidates || []).filter(
+        (r) => String(r.sn || "").trim().toUpperCase() === targetSn.toUpperCase()
+      );
+      if (exactMatches.length > 0) {
+        const idsToRemove = exactMatches.map((r) => r.id);
+        const { error: rmErr } = await adminDb
+          .from("tech_rental_machines")
+          .delete()
+          .in("id", idsToRemove);
+        if (!rmErr) {
+          deletedFromRental = true;
+          deletedSn = exactMatches[0].sn || targetSn;
+        }
+      }
+    }
+  }
+
   await logAudit({
     actor: profile,
     action: "CREATE",
     entity_type: mod.table,
     entity_id: String(createdRow?.id || ""),
-    new_data: payload,
+    new_data: {
+      ...payload,
+      ...(params.module === "machine-withdrawals" ? { deleted_from_rental: deletedFromRental, deleted_sn: deletedSn } : {}),
+    },
   });
 
-  return NextResponse.json({ data }, { status: 201 });
+  return NextResponse.json(
+    {
+      data,
+      ...(params.module === "machine-withdrawals"
+        ? { deleted_from_rental: deletedFromRental, deleted_sn: deletedSn }
+        : {}),
+    },
+    { status: 201 }
+  );
 }
 
 export async function PATCH(request: Request, { params }: { params: { module: string } }) {
@@ -276,9 +340,29 @@ export async function PATCH(request: Request, { params }: { params: { module: st
     }
   }
 
+  const updateData: Record<string, unknown> = { ...parsed.data };
+  if (params.module === "part-replacements") {
+    const existingRow = existing as Record<string, unknown>;
+    const effStart =
+      updateData.counter_awal !== undefined ? updateData.counter_awal : existingRow.counter_awal;
+    const effEnd =
+      updateData.counter_akhir !== undefined ? updateData.counter_akhir : existingRow.counter_akhir;
+    if (
+      effStart !== null &&
+      effStart !== undefined &&
+      effEnd !== null &&
+      effEnd !== undefined &&
+      Number(effEnd) >= Number(effStart)
+    ) {
+      updateData.lifetime_part = Number(effEnd) - Number(effStart);
+    } else if (updateData.counter_awal !== undefined || updateData.counter_akhir !== undefined) {
+      updateData.lifetime_part = null;
+    }
+  }
+
   const { data, error } = await supabase
     .from(mod.table)
-    .update(parsed.data)
+    .update(updateData)
     .eq("id", id)
     .select(mod.select)
     .single();

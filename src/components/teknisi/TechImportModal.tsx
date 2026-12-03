@@ -90,6 +90,8 @@ const KEY_ALIASES: Record<string, string[]> = {
   technician_name: ["nama_teknisi", "teknisi", "teknisi_ditugaskan"],
   part_name: ["nama_sparepart", "sparepart", "nama_part", "part"],
   qty: ["jumlah", "kuantitas"],
+  counter_awal: ["counter_start", "awal_counter", "cnt_awal"],
+  counter_akhir: ["counter_end", "akhir_counter", "cnt_akhir"],
   damage_desc: ["deskripsi_kerusakan", "kerusakan", "catatan", "notes"],
   issue: ["keluhan", "keluhan_kerusakan", "keluhan_awal"],
   action_taken: ["tindakan", "tindakan_perbaikan"],

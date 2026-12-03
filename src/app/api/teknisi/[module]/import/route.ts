@@ -99,6 +99,15 @@ export async function POST(request: Request, { params }: { params: { module: str
     }
 
     const payload: Record<string, unknown> = { ...parsed.data };
+    if (params.module === "part-replacements") {
+      const cStart = payload.counter_awal;
+      const cEnd = payload.counter_akhir;
+      if (typeof cStart === "number" && typeof cEnd === "number" && cEnd >= cStart) {
+        payload.lifetime_part = cEnd - cStart;
+      } else {
+        payload.lifetime_part = null;
+      }
+    }
     if (mod.hasCreatedBy) {
       payload.created_by = profile.id;
     }

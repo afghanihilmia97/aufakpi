@@ -11,6 +11,8 @@ export default function TarikMesinPage() {
       subtitle="Pencatatan penarikan unit mesin sewa beserta tanggal dan alasan penarikan."
       csvFilename="tarik-mesin"
       branchFilterMode="branch_name"
+      enableRentalMachinePicker={true}
+      enableAutoDeleteRental={true}
       fields={[
         { key: "withdrawal_date", label: "Tanggal Tarik", type: "date", required: true },
         { key: "sn", label: "Serial Number (SN)", type: "text", required: true, placeholder: "SN mesin ditarik" },
