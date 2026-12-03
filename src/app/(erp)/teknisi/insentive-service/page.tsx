@@ -75,13 +75,17 @@ const emptyModalForm = {
   id: "",
   service_call_id: "",
   incentive_date: new Date().toISOString().slice(0, 10),
-  technician_name: "",
   branch_name: "",
+  technician_name: "",
   client_name: "",
   machine_type: "",
-  rate_amount: 25000,
+  sc_status: "Selesai",
+  issue: "",
+  calc_rule: "auto" as "auto" | "manual",
+  base_rate: 25000,
+  bonus_amount: 0,
   status: "Pending" as "Pending" | "Approved" | "Rejected",
-  notes: "",
+  keterangan: "",
 };
 
 export default function InsentiveServicePage() {
@@ -294,13 +298,26 @@ export default function InsentiveServicePage() {
     }
   }
 
+  const computedModalTotal = useMemo(() => {
+    const base = Math.max(0, Number(form.base_rate || 0));
+    const bonus = Math.max(0, Number(form.bonus_amount || 0));
+    if (form.calc_rule === "auto" && !isDoneStatus(form.sc_status)) {
+      return 0;
+    }
+    return base + bonus;
+  }, [form.base_rate, form.bonus_amount, form.calc_rule, form.sc_status]);
+
   function openCreateModal() {
     setModalMode("create");
     setForm({
       ...emptyModalForm,
       incentive_date: period === getDefaultPeriod() ? new Date().toISOString().slice(0, 10) : `${period}-01`,
       branch_name: branch !== "ALL" ? branch : branches[0]?.name || "",
-      rate_amount: Number(ratePerCall || 25000),
+      base_rate: Number(ratePerCall || 25000),
+      bonus_amount: 0,
+      sc_status: "Selesai",
+      calc_rule: "auto",
+      status: "Pending",
     });
     setModalOpen(true);
   }
@@ -311,13 +328,17 @@ export default function InsentiveServicePage() {
       id: row.id,
       service_call_id: row.service_call_id || "",
       incentive_date: row.incentive_date,
-      technician_name: row.technician_name,
       branch_name: row.branch_name,
+      technician_name: row.technician_name,
       client_name: row.client_name,
       machine_type: row.machine_type || "",
-      rate_amount: Number(row.rate_amount || 0),
+      sc_status: "Selesai",
+      issue: "",
+      calc_rule: "manual",
+      base_rate: Number(row.rate_amount || 0),
+      bonus_amount: 0,
       status: row.status,
-      notes: row.notes || "",
+      keterangan: row.notes || "",
     });
     setModalOpen(true);
   }
@@ -337,7 +358,8 @@ export default function InsentiveServicePage() {
       branch_name: String(sc.branch_name || "").trim() || prev.branch_name,
       client_name: String(sc.client_name || "").trim() || prev.client_name,
       machine_type: String(sc.machine_type || "").trim(),
-      notes: String(sc.issue || "").trim(),
+      sc_status: isDoneStatus(sc.status) ? "Selesai" : sc.status || "Proses",
+      issue: String(sc.issue || "").trim(),
     }));
   }
 
@@ -347,6 +369,16 @@ export default function InsentiveServicePage() {
     setFeedback(null);
     try {
       const isEdit = modalMode === "edit";
+      const noteParts: string[] = [];
+      if (form.issue.trim()) noteParts.push(`Keluhan: ${form.issue.trim()}`);
+      if (Number(form.bonus_amount || 0) > 0) {
+        noteParts.push(
+          `Dasar ${formatRupiah(form.base_rate)} + Bonus ${formatRupiah(form.bonus_amount)}`
+        );
+      }
+      if (form.keterangan.trim()) noteParts.push(form.keterangan.trim());
+      const combinedNotes = noteParts.join(" | ").slice(0, 1000) || null;
+
       const payload = isEdit
         ? {
             id: form.id,
@@ -355,9 +387,9 @@ export default function InsentiveServicePage() {
             branch_name: form.branch_name,
             client_name: form.client_name,
             machine_type: form.machine_type || null,
-            rate_amount: Number(form.rate_amount || 0),
+            rate_amount: computedModalTotal,
             status: form.status,
-            notes: form.notes || null,
+            notes: combinedNotes,
           }
         : {
             service_call_id: form.service_call_id || null,
@@ -367,9 +399,9 @@ export default function InsentiveServicePage() {
             branch_name: form.branch_name,
             client_name: form.client_name,
             machine_type: form.machine_type || null,
-            rate_amount: Number(form.rate_amount || 0),
+            rate_amount: computedModalTotal,
             status: form.status,
-            notes: form.notes || null,
+            notes: combinedNotes,
           };
 
       const res = await fetch("/api/teknisi/insentive-service", {
@@ -385,7 +417,7 @@ export default function InsentiveServicePage() {
       setModalOpen(false);
       setFeedback({
         type: "ok",
-        text: isEdit ? "Data insentif berhasil diperbarui." : "Tiket insentif baru berhasil disimpan.",
+        text: isEdit ? "Data insentif berhasil diperbarui." : "Insentif service berhasil disimpan.",
       });
       await loadData();
     } finally {
@@ -775,13 +807,15 @@ export default function InsentiveServicePage() {
         </div>
       </section>
 
-      {/* Modal Input / Edit Tiket Insentif */}
+      {/* Modal Input / Edit Insentive Service dari Data Service Call */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-5 py-4 bg-[#0B1F3A] text-white flex items-center justify-between">
-              <h3 className="font-bold text-sm">
-                {modalMode === "edit" ? "Edit Tiket Insentif" : "Input / Pilih Tiket Service Call"}
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 bg-[#0B1F3A] text-white flex items-center justify-between shrink-0">
+              <h3 className="font-bold text-base">
+                {modalMode === "edit"
+                  ? "Edit Insentive Service"
+                  : "Input Insentive Service dari Data Service Call"}
               </h3>
               <button
                 type="button"
@@ -789,178 +823,258 @@ export default function InsentiveServicePage() {
                 onClick={() => setModalOpen(false)}
                 className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
               >
-                <X className="w-4 h-4" aria-hidden="true" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleModalSubmit} className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
-              {modalMode === "create" && (
-                <div>
-                  <label htmlFor="modal-sc-pick" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Pilih dari Tiket Service Call (opsional)
-                  </label>
-                  <select
-                    id="modal-sc-pick"
-                    value={form.service_call_id}
-                    onChange={(e) => handlePickServiceCall(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                  >
-                    <option value="">-- Input Manual (Tanpa Pilih Tiket SC) --</option>
-                    {availableServiceCalls.map((sc) => (
-                      <option key={sc.id} value={sc.id}>
-                        {String(sc.created_at || "").slice(0, 10)} | {sc.technician_name || "Belum Ditugaskan"} | {sc.client_name} ({sc.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <form onSubmit={handleModalSubmit} className="flex flex-col flex-1 overflow-hidden">
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                {modalMode === "create" && (
+                  <div className="p-4 rounded-xl bg-sky-50/80 border border-sky-200 space-y-1.5">
+                    <label htmlFor="modal-sc-pick" className="block text-xs font-bold text-sky-800">
+                      Ambil Otomatis dari Data Service Call ({availableServiceCalls.length} Tiket Tersedia)
+                    </label>
+                    <select
+                      id="modal-sc-pick"
+                      value={form.service_call_id}
+                      onChange={(e) => handlePickServiceCall(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-sky-200 text-xs bg-white text-slate-800 font-medium"
+                    >
+                      <option value="">-- Pilih Tiket Service Call untuk Isi Otomatis --</option>
+                      {availableServiceCalls.map((sc) => (
+                        <option key={sc.id} value={sc.id}>
+                          {String(sc.created_at || "").slice(0, 10)} | {sc.technician_name || "Belum Ditugaskan"} | {sc.client_name} ({sc.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-date" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tanggal Service
+                    </label>
+                    <input
+                      id="modal-date"
+                      type="date"
+                      required
+                      value={form.incentive_date}
+                      onChange={(e) => setForm({ ...form, incentive_date: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="modal-branch" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Cabang
+                    </label>
+                    <select
+                      id="modal-branch"
+                      required
+                      value={form.branch_name}
+                      onChange={(e) => setForm({ ...form, branch_name: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs bg-white"
+                    >
+                      <option value="">-- Pilih Cabang --</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-tech" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nama Teknisi
+                    </label>
+                    <input
+                      id="modal-tech"
+                      list="tech-name-options"
+                      type="text"
+                      required
+                      value={form.technician_name}
+                      onChange={(e) => setForm({ ...form, technician_name: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      placeholder="Nama teknisi"
+                    />
+                    <datalist id="tech-name-options">
+                      {technicians.map((t) => (
+                        <option key={t.id} value={t.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label htmlFor="modal-client" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Customer / PT
+                    </label>
+                    <input
+                      id="modal-client"
+                      type="text"
+                      required
+                      value={form.client_name}
+                      onChange={(e) => setForm({ ...form, client_name: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      placeholder="Nama customer / perusahaan"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-machine" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tipe Mesin
+                    </label>
+                    <input
+                      id="modal-machine"
+                      type="text"
+                      value={form.machine_type}
+                      onChange={(e) => setForm({ ...form, machine_type: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      placeholder="Mis. IR ADV 4545"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="modal-sc-status" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Status Service Call
+                    </label>
+                    <select
+                      id="modal-sc-status"
+                      value={form.sc_status}
+                      onChange={(e) => setForm({ ...form, sc_status: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs bg-white"
+                    >
+                      <option value="Selesai">Selesai</option>
+                      <option value="Proses">Proses</option>
+                      <option value="Menunggu antrian">Menunggu antrian</option>
+                      <option value="Pending">Pending</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div>
-                  <label htmlFor="modal-date" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Tanggal
+                  <label htmlFor="modal-issue" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kendala / Keluhan
                   </label>
                   <input
-                    id="modal-date"
-                    type="date"
-                    required
-                    value={form.incentive_date}
-                    onChange={(e) => setForm({ ...form, incentive_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="modal-branch" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Cabang
-                  </label>
-                  <select
-                    id="modal-branch"
-                    required
-                    value={form.branch_name}
-                    onChange={(e) => setForm({ ...form, branch_name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                  >
-                    <option value="">-- Pilih Cabang --</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="modal-tech" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Nama Teknisi
-                  </label>
-                  <input
-                    id="modal-tech"
-                    list="tech-name-options"
+                    id="modal-issue"
                     type="text"
-                    required
-                    value={form.technician_name}
-                    onChange={(e) => setForm({ ...form, technician_name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                    placeholder="Nama teknisi"
+                    value={form.issue}
+                    onChange={(e) => setForm({ ...form, issue: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                    placeholder="Kendala atau keluhan mesin..."
                   />
-                  <datalist id="tech-name-options">
-                    {technicians.map((t) => (
-                      <option key={t.id} value={t.name} />
-                    ))}
-                  </datalist>
                 </div>
-                <div>
-                  <label htmlFor="modal-client" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Customer / Instansi
-                  </label>
-                  <input
-                    id="modal-client"
-                    type="text"
-                    required
-                    value={form.client_name}
-                    onChange={(e) => setForm({ ...form, client_name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                    placeholder="Nama customer"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-calc-rule" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Aturan Kalkulasi Otomatis
+                    </label>
+                    <select
+                      id="modal-calc-rule"
+                      value={form.calc_rule}
+                      onChange={(e) => setForm({ ...form, calc_rule: e.target.value as "auto" | "manual" })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs bg-white"
+                    >
+                      <option value="auto">Otomatis (Selesai = 100%, Belum = Rp 0)</option>
+                      <option value="manual">Manual (Tetap Hitung 100% + Bonus)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="modal-base-rate" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tarif Dasar Insentif (Rp)
+                    </label>
+                    <input
+                      id="modal-base-rate"
+                      type="number"
+                      min={0}
+                      step={5000}
+                      required
+                      value={form.base_rate}
+                      onChange={(e) => setForm({ ...form, base_rate: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-bonus" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Bonus Tambahan / Luar Kota (Rp)
+                    </label>
+                    <input
+                      id="modal-bonus"
+                      type="number"
+                      min={0}
+                      step={5000}
+                      value={form.bonus_amount}
+                      onChange={(e) => setForm({ ...form, bonus_amount: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="modal-total" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Total Insentif (Otomatis)
+                    </label>
+                    <input
+                      id="modal-total"
+                      type="text"
+                      readOnly
+                      value={computedModalTotal.toLocaleString("id-ID")}
+                      className="w-full px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs font-bold text-emerald-700 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="modal-status" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Status Payroll
+                    </label>
+                    <select
+                      id="modal-status"
+                      value={form.status}
+                      onChange={(e) => setForm({ ...form, status: e.target.value as "Pending" | "Approved" | "Rejected" })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs bg-white"
+                    >
+                      <option value="Pending">Pending Approval</option>
+                      <option value="Approved">Approved</option>
+                      <option value="Rejected">Rejected</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="modal-notes" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Keterangan
+                    </label>
+                    <input
+                      id="modal-notes"
+                      type="text"
+                      value={form.keterangan}
+                      onChange={(e) => setForm({ ...form, keterangan: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      placeholder="Catatan tambahan (opsional)"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label htmlFor="modal-machine" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Tipe Mesin
-                  </label>
-                  <input
-                    id="modal-machine"
-                    type="text"
-                    value={form.machine_type}
-                    onChange={(e) => setForm({ ...form, machine_type: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                    placeholder="Mis. IR ADV 4545"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="modal-rate" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Nominal (Rp)
-                  </label>
-                  <input
-                    id="modal-rate"
-                    type="number"
-                    min={0}
-                    step={5000}
-                    required
-                    value={form.rate_amount}
-                    onChange={(e) => setForm({ ...form, rate_amount: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="modal-status" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Status
-                  </label>
-                  <select
-                    id="modal-status"
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value as "Pending" | "Approved" | "Rejected" })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                  >
-                    <option value="Pending">Pending</option>
-                    <option value="Approved">Approved</option>
-                    <option value="Rejected">Rejected</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="modal-notes" className="block text-xs font-semibold text-slate-600 mb-1">
-                  Catatan
-                </label>
-                <textarea
-                  id="modal-notes"
-                  rows={2}
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                  placeholder="Keluhan / catatan tambahan..."
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] hover:bg-[#122C52] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {saving ? "Menyimpan..." : modalMode === "edit" ? "Simpan Perubahan" : "Simpan Insentif"}
+                  {saving ? "Menyimpan..." : modalMode === "edit" ? "Simpan Perubahan" : "Simpan Insentif Service"}
                 </button>
               </div>
             </form>
