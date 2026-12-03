@@ -97,6 +97,8 @@ const serviceCallsSchema = z.object({
   technician_wa: optStr(40),
   branch_name: optStr(120),
   status: z.string().trim().min(1).max(60).default("Menunggu antrian"),
+  assigned_user_id: optUuid(),
+  notify_assigned_user: z.boolean().optional().default(true),
 });
 
 const serviceReportsSchema = z.object({

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
+import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
 
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const branchParam = searchParams.get("branch") || "ALL";
 
+  const scope = await getTechBranchScope(profile);
   const supabase = createServerSupabase();
 
   const fetchAllMachines = async () => {
@@ -50,7 +52,10 @@ export async function GET(request: Request) {
     supabase.from("tech_part_replacements").select("id, branch_name, qty").limit(5000),
   ]);
 
-  const branches = branchesRes.data || [];
+  const rawBranches = branchesRes.data || [];
+  const branches = scope.unrestricted
+    ? rawBranches
+    : rawBranches.filter((b) => scope.allowedBranchIds.includes(b.id) || isBranchNameAllowed(scope, b.name));
   const allTechs = techniciansRes.data || [];
   const allCalls = serviceCallsRes.data || [];
   const allOvertimes = overtimeRes.data || [];
@@ -60,14 +65,26 @@ export async function GET(request: Request) {
   const allPartReplacements = partReplacementsRes.data || [];
 
   const isFiltered = branchParam !== "ALL";
-  const matchBranch = (b?: string | null) => !isFiltered || (b || "").toLowerCase() === branchParam.toLowerCase();
+  const matchBranch = (b?: string | null) => {
+    if (!scope.unrestricted && !isBranchNameAllowed(scope, b)) return false;
+    return !isFiltered || (b || "").toLowerCase() === branchParam.toLowerCase();
+  };
 
-  const filteredMachines = allMachines.filter((m) => matchBranch(m.branch_name));
+  const scopedMachines = scope.unrestricted
+    ? allMachines
+    : allMachines.filter((m) => isBranchNameAllowed(scope, m.branch_name));
+  const filteredMachines = scopedMachines.filter((m) => matchBranch(m.branch_name));
   const filteredTechs = allTechs.filter((t) => {
+    const rel = t.branch as unknown as { id?: string; name?: string } | { id?: string; name?: string }[] | null;
+    const bObj = Array.isArray(rel) ? rel[0] : rel;
+    const bName = bObj?.name;
+    if (!scope.unrestricted) {
+      const idOk = t.branch_id ? scope.allowedBranchIds.includes(t.branch_id) : false;
+      const nameOk = isBranchNameAllowed(scope, bName);
+      if (!idOk && !nameOk) return false;
+    }
     if (!isFiltered) return true;
-    const rel = t.branch as unknown as { name?: string } | { name?: string }[] | null;
-    const bName = Array.isArray(rel) ? rel[0]?.name : rel?.name;
-    return matchBranch(bName);
+    return (bName || "").toLowerCase() === branchParam.toLowerCase();
   });
   const filteredCalls = allCalls.filter((c) => matchBranch(c.branch_name));
   const filteredOvertimes = allOvertimes.filter((o) => matchBranch(o.branch_name));
@@ -118,7 +135,7 @@ export async function GET(request: Request) {
       color: 0,
     });
   }
-  for (const m of allMachines) {
+  for (const m of scopedMachines) {
     const key = (m.branch_name || "Lainnya").toLowerCase();
     const existing = branchMap.get(key) || {
       branch: m.branch_name || "Lainnya",

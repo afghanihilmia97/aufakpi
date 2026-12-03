@@ -12,6 +12,7 @@ export default function ServiceCallPage() {
       csvFilename="service-call"
       branchFilterMode="branch_name"
       enableSpareParts={true}
+      enableUserAssignment={true}
       fields={[
         { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama PT / customer" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Contoh: Canon iR ADV C5550" },

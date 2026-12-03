@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { TECH_MODULES } from "@/lib/teknisi-schemas";
-import type { UserRole } from "@/types/database";
+import { getTechBranchScope, isBranchIdAllowed, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+import type { UserProfile, UserRole } from "@/types/database";
 
 const READ_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
 const MANAGER_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI"];
@@ -24,6 +26,56 @@ function getAllowedWriteRoles(moduleSlug: string, managerOnlyWrite?: boolean): U
   return [...LEAD_ROLES];
 }
 
+function getServiceSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
+
+async function sendServiceCallNotification(params: {
+  actor: UserProfile;
+  record: Record<string, unknown>;
+  isUpdate?: boolean;
+}) {
+  try {
+    const assignedUserId = typeof params.record.assigned_user_id === "string" ? params.record.assigned_user_id : "";
+    const shouldNotify = params.record.notify_assigned_user !== false;
+    if (!assignedUserId || !shouldNotify) return;
+
+    const admin = getServiceSupabase();
+    if (!admin) return;
+
+    const clientName = String(params.record.client_name || "Klien").trim();
+    const machineType = String(params.record.machine_type || "").trim();
+    const branchName = String(params.record.branch_name || "").trim();
+    const issue = String(params.record.issue || "").trim().slice(0, 140);
+    const refId = String(params.record.id || "");
+
+    const title = params.isUpdate
+      ? `Penugasan Service Call: ${clientName}`
+      : `Service Call Baru: ${clientName}`;
+    const summaryParts = [
+      machineType ? `Mesin: ${machineType}` : null,
+      branchName ? `Cabang: ${branchName}` : null,
+      issue ? `Keluhan: ${issue}` : null,
+    ].filter(Boolean);
+
+    await admin.from("user_notifications").insert({
+      user_id: assignedUserId,
+      type: "SERVICE_CALL",
+      title,
+      message: summaryParts.join(" • ") || "Ada tiket Service Call baru yang ditugaskan ke Anda.",
+      reference_id: refId || null,
+      link_url: refId ? `/teknisi/service-call?highlight=${refId}` : "/teknisi/service-call",
+      is_read: false,
+      created_by: params.actor.id,
+    });
+  } catch {
+    // Jangan gagalkan simpan Service Call jika notifikasi gagal ditulis
+  }
+}
+
 export async function GET(request: Request, { params }: { params: { module: string } }) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -38,6 +90,31 @@ export async function GET(request: Request, { params }: { params: { module: stri
   const branchParam = searchParams.get("branch");
   const branchIdParam = searchParams.get("branchId");
 
+  const scope = await getTechBranchScope(profile);
+  const viewerPayload = {
+    role: profile.role,
+    full_name: profile.full_name,
+    id: profile.id,
+    allowed_branches: scope.unrestricted ? null : scope.allowedBranchNames,
+  };
+
+  // Jika user ter-scope wilayah tapi belum punya cabang terdaftar, kembalikan kosong
+  if (!scope.unrestricted && scope.allowedBranchIds.length === 0 && scope.allowedBranchNames.length === 0) {
+    return NextResponse.json({ data: [], viewer: viewerPayload });
+  }
+
+  // Validasi parameter filter agar tidak bisa mengintip cabang di luar wilayahnya
+  if (!scope.unrestricted && mod.branchColumn && branchParam && branchParam !== "ALL") {
+    if (!isBranchNameAllowed(scope, branchParam)) {
+      return NextResponse.json({ data: [], viewer: viewerPayload });
+    }
+  }
+  if (!scope.unrestricted && params.module === "technicians" && branchIdParam && branchIdParam !== "ALL") {
+    if (!isBranchIdAllowed(scope, branchIdParam)) {
+      return NextResponse.json({ data: [], viewer: viewerPayload });
+    }
+  }
+
   const supabase = createServerSupabase();
   const PAGE_SIZE = 1000;
   const MAX_ROWS = 10000;
@@ -50,11 +127,22 @@ export async function GET(request: Request, { params }: { params: { module: stri
       query = query.order(ord.column, { ascending: ord.ascending });
     }
 
-    if (mod.branchColumn && branchParam && branchParam !== "ALL") {
-      query = query.eq(mod.branchColumn, branchParam);
-    }
-    if (params.module === "technicians" && branchIdParam && branchIdParam !== "ALL") {
-      query = query.eq("branch_id", branchIdParam);
+    if (params.module === "branches") {
+      if (!scope.unrestricted) {
+        query = query.in("id", scope.allowedBranchIds);
+      }
+    } else if (params.module === "technicians") {
+      if (branchIdParam && branchIdParam !== "ALL") {
+        query = query.eq("branch_id", branchIdParam);
+      } else if (!scope.unrestricted) {
+        query = query.in("branch_id", scope.allowedBranchIds);
+      }
+    } else if (mod.branchColumn) {
+      if (branchParam && branchParam !== "ALL") {
+        query = query.eq(mod.branchColumn, branchParam);
+      } else if (!scope.unrestricted) {
+        query = query.in(mod.branchColumn, scope.allowedBranchNames);
+      }
     }
 
     const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
@@ -66,7 +154,7 @@ export async function GET(request: Request, { params }: { params: { module: stri
 
   return NextResponse.json({
     data: allRows,
-    viewer: { role: profile.role, full_name: profile.full_name, id: profile.id },
+    viewer: viewerPayload,
   });
 }
 
@@ -98,6 +186,16 @@ export async function POST(request: Request, { params }: { params: { module: str
   }
 
   const payload: Record<string, unknown> = { ...parsed.data };
+  const scope = await getTechBranchScope(profile);
+  if (!scope.unrestricted) {
+    if (mod.branchColumn && payload[mod.branchColumn] && !isBranchNameAllowed(scope, String(payload[mod.branchColumn]))) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin menambah data di luar cabang wilayah Anda." }, { status: 403 });
+    }
+    if (params.module === "technicians" && payload.branch_id && !isBranchIdAllowed(scope, String(payload.branch_id))) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin menambah teknisi di luar cabang wilayah Anda." }, { status: 403 });
+    }
+  }
+
   if (mod.hasCreatedBy) {
     payload.created_by = profile.id;
   }
@@ -112,6 +210,10 @@ export async function POST(request: Request, { params }: { params: { module: str
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const createdRow = data as unknown as Record<string, unknown>;
+  if (params.module === "service-calls") {
+    await sendServiceCallNotification({ actor: profile, record: createdRow, isUpdate: false });
+  }
+
   await logAudit({
     actor: profile,
     action: "CREATE",
@@ -163,6 +265,17 @@ export async function PATCH(request: Request, { params }: { params: { module: st
   const { data: existing } = await supabase.from(mod.table).select("*").eq("id", id).maybeSingle();
   if (!existing) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
 
+  const scope = await getTechBranchScope(profile);
+  if (!scope.unrestricted) {
+    const existingRecord = existing as Record<string, unknown>;
+    if (mod.branchColumn && existingRecord[mod.branchColumn] && !isBranchNameAllowed(scope, String(existingRecord[mod.branchColumn]))) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin mengubah data di luar cabang wilayah Anda." }, { status: 403 });
+    }
+    if (params.module === "technicians" && existingRecord.branch_id && !isBranchIdAllowed(scope, String(existingRecord.branch_id))) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin mengubah teknisi di luar cabang wilayah Anda." }, { status: 403 });
+    }
+  }
+
   const { data, error } = await supabase
     .from(mod.table)
     .update(parsed.data)
@@ -171,6 +284,17 @@ export async function PATCH(request: Request, { params }: { params: { module: st
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (params.module === "service-calls") {
+    const updatedRow = data as unknown as Record<string, unknown>;
+    const existingRow = existing as Record<string, unknown>;
+    const prevAssigned = String(existingRow.assigned_user_id || "");
+    const nextAssigned = String(updatedRow.assigned_user_id || "");
+    const shouldNotify = updatedRow.notify_assigned_user !== false;
+    if (nextAssigned && shouldNotify && nextAssigned !== prevAssigned) {
+      await sendServiceCallNotification({ actor: profile, record: updatedRow, isUpdate: true });
+    }
+  }
 
   await logAudit({
     actor: profile,

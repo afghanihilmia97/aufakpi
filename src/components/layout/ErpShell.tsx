@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import type { UserProfile } from "@/types/database";
 
 interface NavItem {
@@ -422,6 +423,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             Aufa Jaya Management System — Real-time ERP Dashboard
           </div>
           <div className="flex items-center gap-2">
+            <NotificationBell userId={profile.id} />
             {profile.role === "MARKETING" && profile.is_acoid_manager && (
               <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-400 text-amber-800">
                 &#9733; Pengelola Web Acoid

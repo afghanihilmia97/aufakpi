@@ -48,6 +48,16 @@ export interface SummaryCard {
   accent?: "navy" | "sky" | "emerald" | "amber" | "rose";
 }
 
+export interface AssignableAccount {
+  id: string;
+  nip: string;
+  full_name: string;
+  role: "KEPALA_TEKNISI" | "TEKNISI";
+  phone?: string | null;
+  branch?: { id: string; code: string; name: string } | null;
+  branches?: { id: string; code: string; name: string }[];
+}
+
 export interface TechCrudProps<T extends Record<string, unknown> = Record<string, unknown>> {
   moduleSlug: string;
   title: string;
@@ -58,6 +68,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   branchFilterMode?: "branch_name" | "branch_id" | "none";
   managerOnlyWrite?: boolean;
   enableSpareParts?: boolean;
+  enableUserAssignment?: boolean;
   computeSummary?: (rows: T[]) => SummaryCard[];
   renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
   renderRowActions?: (row: T, helpers: { quickPatch: (id: string, patch: Record<string, unknown>, msg?: string) => Promise<void>; canManage: boolean }) => React.ReactNode;
@@ -114,12 +125,15 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   branchFilterMode = "branch_name",
   managerOnlyWrite = false,
   enableSpareParts = false,
+  enableUserAssignment = false,
   computeSummary,
   renderFormExtra,
   renderRowActions,
 }: TechCrudProps<T>) {
   const [rows, setRows] = useState<T[]>([]);
   const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<AssignableAccount[]>([]);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [viewerRole, setViewerRole] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
@@ -159,6 +173,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         obj[f.key] = "";
       }
     }
+    if (enableUserAssignment) {
+      obj.assigned_user_id = "";
+      obj.notify_assigned_user = true;
+    }
     return obj;
   };
 
@@ -189,13 +207,18 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       }
       const queryStr = qs.toString() ? `?${qs.toString()}` : "";
 
-      const [dataRes, branchRes] = await Promise.all([
+      const [dataRes, branchRes, assignRes] = await Promise.all([
         fetch(`/api/teknisi/${moduleSlug}${queryStr}`),
         fetch("/api/teknisi/branches"),
+        enableUserAssignment ? fetch("/api/teknisi/users?assignable=1") : Promise.resolve(null),
       ]);
 
       const dataJson = await dataRes.json();
       const branchJson = await branchRes.json();
+      if (assignRes && assignRes.ok) {
+        const assignJson = await assignRes.json();
+        setAssignableUsers(assignJson.data || []);
+      }
 
       if (!dataRes.ok) {
         setErrorMsg(dataJson.error || "Gagal memuat data.");
@@ -229,6 +252,26 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleSlug, branchFilter]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const h = sp.get("highlight");
+    if (h) setHighlightId(h);
+  }, []);
+
+  const sortedAssignableUsers = useMemo(() => {
+    if (!enableUserAssignment) return [];
+    const selectedBranch = String(form.branch_name || "").trim().toLowerCase();
+    return [...assignableUsers].sort((a, b) => {
+      const aBranches = (a.branches || (a.branch ? [a.branch] : [])).map((x) => x.name.toLowerCase());
+      const bBranches = (b.branches || (b.branch ? [b.branch] : [])).map((x) => x.name.toLowerCase());
+      const aMatch = selectedBranch && aBranches.includes(selectedBranch) ? 1 : 0;
+      const bMatch = selectedBranch && bBranches.includes(selectedBranch) ? 1 : 0;
+      if (bMatch !== aMatch) return bMatch - aMatch;
+      return a.full_name.localeCompare(b.full_name);
+    });
+  }, [assignableUsers, enableUserAssignment, form.branch_name]);
 
   const canManage = viewerRole === "ADMIN" || viewerRole === "MANAGER_TEKNISI";
   const isTechLead = canManage || viewerRole === "KEPALA_TEKNISI";
@@ -292,6 +335,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         } else {
           payload[f.key] = val === "" ? null : val;
         }
+      }
+      if (enableUserAssignment) {
+        payload.assigned_user_id = form.assigned_user_id ? String(form.assigned_user_id) : null;
+        payload.notify_assigned_user = Boolean(form.notify_assigned_user ?? true);
       }
 
       const method = editingId ? "PATCH" : "POST";
@@ -397,6 +444,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       if (f.type === "checkbox") next[f.key] = Boolean(val);
       else if (f.type === "number") next[f.key] = val ?? 0;
       else next[f.key] = val ?? "";
+    }
+    if (enableUserAssignment) {
+      next.assigned_user_id = row.assigned_user_id ? String(row.assigned_user_id) : "";
+      next.notify_assigned_user = row.notify_assigned_user === false ? false : true;
     }
     setEditingId(String(row.id));
     setForm(next);
@@ -640,6 +691,57 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
           {renderFormExtra && renderFormExtra(form)}
 
+          {enableUserAssignment && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div>
+                <label htmlFor="tech-assign-user" className="block text-[11px] font-bold text-[#0B1F3A] mb-1">
+                  Assign ke Akun (Teknisi / Kepala Teknisi)
+                </label>
+                <select
+                  id="tech-assign-user"
+                  value={String(form.assigned_user_id ?? "")}
+                  onChange={(e) => {
+                    const uid = e.target.value;
+                    const picked = assignableUsers.find((u) => u.id === uid);
+                    setForm((prev) => ({
+                      ...prev,
+                      assigned_user_id: uid,
+                      notify_assigned_user: uid ? true : prev.notify_assigned_user,
+                      ...(picked ? { technician_name: picked.full_name } : {}),
+                      ...(picked?.phone && !prev.technician_wa ? { technician_wa: picked.phone } : {}),
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-sky-200 text-xs bg-white cursor-pointer"
+                >
+                  <option value="">-- Tidak ditugaskan ke akun spesifik --</option>
+                  {sortedAssignableUsers.map((u) => {
+                    const bNames = (u.branches || (u.branch ? [u.branch] : [])).map((b) => b.name).join(", ");
+                    const roleLabel = u.role === "KEPALA_TEKNISI" ? "Kepala Teknisi" : "Teknisi";
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {u.full_name} ({roleLabel}{bNames ? ` - ${bNames}` : ""})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              <label className="flex items-start gap-2.5 pt-1 sm:pt-4 text-xs font-semibold text-[#0B1F3A] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.notify_assigned_user ?? true)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, notify_assigned_user: e.target.checked }))}
+                  className="mt-0.5 w-4 h-4 accent-sky-600 cursor-pointer"
+                />
+                <span>
+                  Kirim Pemberitahuan ke Akun yang Dipilih
+                  <span className="block text-[11px] font-normal text-slate-500">
+                    Notifikasi real-time langsung muncul di lonceng header akun tujuan.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           {enableSpareParts && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -820,7 +922,14 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 </tr>
               ) : (
                 filtered.map((row, idx) => (
-                  <tr key={String(row.id)} className="border-b hover:bg-slate-50/70 align-top">
+                  <tr
+                    key={String(row.id)}
+                    className={`border-b align-top transition-colors ${
+                      highlightId && String(row.id) === highlightId
+                        ? "bg-amber-50 ring-1 ring-inset ring-amber-400"
+                        : "hover:bg-slate-50/70"
+                    }`}
+                  >
                     <td className="p-2.5">{idx + 1}</td>
                     {columns.map((c) => (
                       <td key={c.key} className={`p-2.5 ${c.className || ""}`}>
