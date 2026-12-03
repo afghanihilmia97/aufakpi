@@ -3,6 +3,54 @@
 import React from "react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
 
+function parseTimePartToMinutes(val: unknown): number | null {
+  const s = String(val ?? "").trim();
+  const m = s.match(/^(\d{1,2})(?:[:.](\d{2}))?$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function computeDurationMinutes(row: Record<string, unknown>, displayStr: string): number | null {
+  const stored = Number(row.durasi_menit || 0);
+  if (stored > 0 && Number.isFinite(stored)) return Math.round(stored);
+
+  const startMin = parseTimePartToMinutes(row.jam_mulai ?? row.time_in);
+  const endMin = parseTimePartToMinutes(row.jam_selesai ?? row.time_out);
+  if (startMin !== null && endMin !== null) {
+    let diff = endMin - startMin;
+    if (diff < 0) diff += 24 * 60;
+    if (diff > 0) return diff;
+  }
+
+  const m = displayStr.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|—|s\/d)\s*(\d{1,2})(?:[:.](\d{2}))?/i);
+  if (m) {
+    const sh = Number(m[1]);
+    const sm = m[2] ? Number(m[2]) : 0;
+    const eh = Number(m[3]);
+    const em = m[4] ? Number(m[4]) : 0;
+    if (sh <= 23 && sm <= 59 && eh <= 23 && em <= 59) {
+      const sTotal = sh * 60 + sm;
+      let eTotal = eh * 60 + em;
+      if (eTotal < sTotal) eTotal += 24 * 60;
+      const diff = eTotal - sTotal;
+      if (diff > 0) return diff;
+    }
+  }
+
+  return null;
+}
+
+function formatDurationId(minutes: number): string {
+  if (minutes < 60) return `${minutes} menit`;
+  const hrs = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  if (rem === 0) return `${hrs} jam`;
+  return `${hrs} jam ${rem} menit`;
+}
+
 export default function LaporanPmPage() {
   return (
     <TechCrudModule
@@ -56,8 +104,22 @@ export default function LaporanPmPage() {
         {
           key: "time_in",
           label: "Jam Kerja",
-          csvValue: (r) => `${r.time_in || "-"} - ${r.time_out || "-"}`,
-          render: (r) => `${r.time_in || "-"} - ${r.time_out || "-"}`,
+          csvValue: (r) => {
+            const label = `${r.time_in || "-"} - ${r.time_out || "-"}`;
+            const mins = computeDurationMinutes(r, label);
+            return mins ? `${label} (${formatDurationId(mins)})` : label;
+          },
+          render: (r) => {
+            const label = `${r.time_in || "-"} - ${r.time_out || "-"}`;
+            const mins = computeDurationMinutes(r, label);
+            const durasiText = mins ? formatDurationId(mins) : "";
+            return (
+              <div>
+                <div className="font-semibold text-[#0B1F3A]">{label}</div>
+                {durasiText && <div className="text-[11px] font-medium text-emerald-700">{durasiText}</div>}
+              </div>
+            );
+          },
         },
         { key: "branch_name", label: "Cabang" },
         { key: "location", label: "Lokasi", className: "max-w-[200px] whitespace-normal" },
