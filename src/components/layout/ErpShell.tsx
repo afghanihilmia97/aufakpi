@@ -27,6 +27,7 @@ import {
   PhoneCall,
   ClipboardCheck,
   FileCheck2,
+  BadgeDollarSign,
   Clock,
   HardHat,
   Receipt,
@@ -125,6 +126,7 @@ const TECH_GROUPS: NavGroup[] = [
       { href: "/teknisi/service-call", label: "Service Call", icon: PhoneCall, roles: TECH_ALL_ROLES },
       { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ALL_ROLES },
       { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/insentive-service", label: "Insentive Service", icon: BadgeDollarSign, roles: TECH_MANAGER_ROLES },
     ],
   },
   {
