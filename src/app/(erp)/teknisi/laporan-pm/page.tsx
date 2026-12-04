@@ -4,7 +4,10 @@ import React from "react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
 
 function parseTimePartToMinutes(val: unknown): number | null {
-  const s = String(val ?? "").trim();
+  const s = String(val ?? "")
+    .trim()
+    .replace(/\s*(wib|wita|wit)$/i, "")
+    .trim();
   const m = s.match(/^(\d{1,2})(?:[:.](\d{2}))?$/);
   if (!m) return null;
   const h = Number(m[1]);
@@ -73,6 +76,13 @@ export default function LaporanPmPage() {
         { key: "location", label: "Lokasi Klien", type: "text", colSpan: 2, placeholder: "Alamat / gedung lokasi mesin" },
         { key: "file_url", label: "Foto Laporan PM", type: "file" },
         { key: "signature_url", label: "Tanda Tangan Klien", type: "file" },
+        {
+          key: "notes",
+          label: "Note / Catatan",
+          type: "textarea",
+          colSpan: 3,
+          placeholder: "Catatan hasil PM, kondisi mesin, atau rekomendasi...",
+        },
       ]}
       columns={[
         { key: "client_pt", label: "Klien / PT", className: "font-semibold text-[#0B1F3A]" },
@@ -123,6 +133,7 @@ export default function LaporanPmPage() {
         },
         { key: "branch_name", label: "Cabang" },
         { key: "location", label: "Lokasi", className: "max-w-[200px] whitespace-normal" },
+        { key: "notes", label: "Note", className: "max-w-[220px] whitespace-normal" },
         { key: "file_url", label: "Foto" },
         { key: "signature_url", label: "TTD" },
       ]}

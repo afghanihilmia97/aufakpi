@@ -98,6 +98,22 @@ export async function GET(request: Request, { params }: { params: { module: stri
     allowed_branches: scope.unrestricted ? null : scope.allowedBranchNames,
   };
 
+  // Khusus daftar cabang (/api/teknisi/branches): gunakan service role agar tidak terblokir RLS untuk role TEKNISI
+  if (params.module === "branches") {
+    const adminDb = getServiceSupabase() || createServerSupabase();
+    let bQuery = adminDb.from("tech_branches").select("*").order("name", { ascending: true });
+    if (!scope.unrestricted && scope.allowedBranchIds.length > 0) {
+      bQuery = bQuery.in("id", scope.allowedBranchIds);
+    } else if (!scope.unrestricted && profile.role === "TEKNISI") {
+      bQuery = bQuery.eq("is_active", true);
+    } else if (!scope.unrestricted) {
+      return NextResponse.json({ data: [], viewer: viewerPayload });
+    }
+    const { data: bData, error: bErr } = await bQuery;
+    if (bErr) return NextResponse.json({ error: bErr.message }, { status: 500 });
+    return NextResponse.json({ data: bData || [], viewer: viewerPayload });
+  }
+
   // Jika user ter-scope wilayah tapi belum punya cabang terdaftar, kembalikan kosong
   if (!scope.unrestricted && scope.allowedBranchIds.length === 0 && scope.allowedBranchNames.length === 0) {
     return NextResponse.json({ data: [], viewer: viewerPayload });

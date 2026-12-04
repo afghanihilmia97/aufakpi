@@ -93,6 +93,7 @@ const KEY_ALIASES: Record<string, string[]> = {
   counter_awal: ["counter_start", "awal_counter", "cnt_awal"],
   counter_akhir: ["counter_end", "akhir_counter", "cnt_akhir"],
   damage_desc: ["deskripsi_kerusakan", "kerusakan", "catatan", "notes"],
+  notes: ["note", "catatan", "note_catatan", "keterangan"],
   issue: ["keluhan", "keluhan_kerusakan", "keluhan_awal"],
   action_taken: ["tindakan", "tindakan_perbaikan"],
   name: ["nama", "nama_lengkap", "nama_lengkap_teknisi", "nama_cabang"],

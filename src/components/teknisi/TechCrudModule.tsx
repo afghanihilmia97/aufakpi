@@ -32,7 +32,7 @@ export interface CrudField {
   placeholder?: string;
   options?: { value: string; label: string }[];
   defaultValue?: string | number | boolean;
-  colSpan?: 1 | 2;
+  colSpan?: 1 | 2 | 3;
   step?: string;
   renderComputed?: (form: Record<string, unknown>) => React.ReactNode;
 }
@@ -684,7 +684,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {fields.map((f) => {
-              const spanClass = f.colSpan === 2 ? "sm:col-span-2" : "";
+              const spanClass =
+                f.colSpan === 3
+                  ? "sm:col-span-2 lg:col-span-3"
+                  : f.colSpan === 2
+                    ? "sm:col-span-2"
+                    : "";
               const id = `tech-field-${f.key}`;
               return (
                 <div key={f.key} className={spanClass}>

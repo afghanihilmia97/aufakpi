@@ -141,6 +141,7 @@ const pmReportsSchema = z.object({
   location: optStr(500),
   file_url: optStr(1000),
   signature_url: optStr(1000),
+  notes: optStr(1500),
 });
 
 // Note: total_amount in tech_overtime_logs is GENERATED ALWAYS AS (duration_hours * rate_per_hour)
