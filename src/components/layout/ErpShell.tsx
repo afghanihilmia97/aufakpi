@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Megaphone,
+  Sparkles,
   ClipboardPlus,
   Printer,
   Share2,
@@ -71,6 +72,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     title: "Sales",
     items: [
       { href: "/pipeline", label: "Pipeline Sales", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+      { href: "/asisten-sales", label: "Asisten Sales", icon: Sparkles, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
       { href: "/visit-canvasing", label: "Visit / Canvasing", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
