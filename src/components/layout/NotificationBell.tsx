@@ -302,7 +302,7 @@ export function NotificationBell({ userId }: { userId: string }) {
               onClick={() => handleOpenNotification(toast)}
               className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-semibold cursor-pointer"
             >
-              <span>Buka Service Call</span>
+              <span>{toast.type === "ANNOUNCEMENT" ? "Lihat Pengumuman" : "Buka Service Call"}</span>
               <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </button>
           </div>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
+  Megaphone,
   ClipboardPlus,
   Printer,
   Share2,
@@ -40,6 +41,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
 import { NotificationBell } from "@/components/layout/NotificationBell";
+import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
 import type { UserProfile } from "@/types/database";
 
 interface NavItem {
@@ -61,6 +63,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     title: "Utama",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
+      { href: "/pengumuman", label: "Pengumuman", icon: Megaphone, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING", "MANAGER_SALES", "SALES"] },
     ],
   },
   {
@@ -434,6 +437,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             </span>
           </div>
         </header>
+        <AnnouncementBar role={profile.role} />
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{isRouteAllowed ? children : null}</main>
       </div>
     </div>
