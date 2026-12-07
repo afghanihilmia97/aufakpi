@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI"];
@@ -86,7 +87,8 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = (searchParams.get("branch") || "ALL").trim();
-  const periodParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
+  const yearParam = (searchParams.get("year") || "").trim();
+  const monthParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
 
   const scope = await getTechBranchScope(profile);
@@ -99,12 +101,6 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false })
     .limit(5000);
 
-  if (/^\d{4}-\d{2}$/.test(periodParam)) {
-    const [y, m] = periodParam.split("-").map(Number);
-    const startDate = `${periodParam}-01`;
-    const nextMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-    visitsQuery = visitsQuery.gte("visit_date", startDate).lt("visit_date", nextMonth);
-  }
   if (statusParam !== "ALL") {
     visitsQuery = visitsQuery.eq("status", statusParam);
   }
@@ -127,6 +123,9 @@ export async function GET(request: Request) {
     : rawBranches.filter((b) => scope.allowedBranchIds.includes(b.id) || isBranchNameAllowed(scope, b.name));
 
   let rows = visitsRes.data || [];
+  if (yearParam || monthParam) {
+    rows = rows.filter((r) => matchesYearMonth(r.visit_date || r.created_at, yearParam, monthParam));
+  }
   if (!scope.unrestricted) {
     rows = rows.filter((r) => isBranchNameAllowed(scope, r.branch_name));
   }

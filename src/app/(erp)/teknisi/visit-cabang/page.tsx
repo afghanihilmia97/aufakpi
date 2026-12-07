@@ -12,7 +12,7 @@ import {
   CheckCircle2,
   Eye,
 } from "lucide-react";
-import { MonthPeriodFilter } from "@/components/teknisi/MonthPeriodFilter";
+import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
 
 interface BranchItem {
   id: string;
@@ -57,7 +57,8 @@ export default function TeknisiVisitCabangPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [branchFilter, setBranchFilter] = useState("ALL");
-  const [period, setPeriod] = useState("");
+  const [yearFilter, setYearFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
 
@@ -83,7 +84,8 @@ export default function TeknisiVisitCabangPage() {
     try {
       const qs = new URLSearchParams();
       if (branchFilter !== "ALL") qs.set("branch", branchFilter);
-      if (period) qs.set("period", period);
+      if (yearFilter) qs.set("year", yearFilter);
+      if (monthFilter) qs.set("month", monthFilter);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
       const res = await fetch(`/api/teknisi/visit-cabang?${qs.toString()}`);
       const json = await res.json();
@@ -112,7 +114,7 @@ export default function TeknisiVisitCabangPage() {
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchFilter, period, statusFilter]);
+  }, [branchFilter, yearFilter, monthFilter, statusFilter]);
 
   const canWrite = Boolean(viewer?.canWrite);
 
@@ -275,7 +277,7 @@ export default function TeknisiVisitCabangPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `jadwal-visit-cabang-${period || todayIso}.csv`;
+    a.download = `jadwal-visit-cabang-${formatPeriodSuffix(yearFilter, monthFilter)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -447,10 +449,12 @@ export default function TeknisiVisitCabangPage() {
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari agenda, catatan, PIC..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <MonthPeriodFilter
-              id="visit-cabang-month"
-              value={period}
-              onChange={setPeriod}
+            <YearMonthFilter
+              idPrefix="visit-cabang"
+              year={yearFilter}
+              month={monthFilter}
+              onYearChange={setYearFilter}
+              onMonthChange={setMonthFilter}
             />
             <select aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
               <option value="ALL">Semua Status</option>

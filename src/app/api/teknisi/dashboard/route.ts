@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
-import { matchesMonth } from "@/lib/month-filter";
+import { matchesYearMonth } from "@/lib/month-filter";
 
 function getServiceSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -21,6 +21,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = searchParams.get("branch") || "ALL";
+  const yearParam = searchParams.get("year") || "";
   const monthParam = searchParams.get("month") || "";
 
   const scope = await getTechBranchScope(profile);
@@ -106,22 +107,22 @@ export async function GET(request: Request) {
     return Boolean(recName && myName && recName === myName);
   };
   const filteredCalls = allCalls.filter(
-    (c) => matchBranch(c.branch_name) && matchesMonth(c.created_at, monthParam)
+    (c) => matchBranch(c.branch_name) && matchesYearMonth(c.created_at, yearParam, monthParam)
   );
   const filteredOvertimes = allOvertimes.filter(
-    (o) => matchBranch(o.branch_name) && isOwnedBySelf(o) && matchesMonth(o.overtime_date || o.created_at, monthParam)
+    (o) => matchBranch(o.branch_name) && isOwnedBySelf(o) && matchesYearMonth(o.overtime_date || o.created_at, yearParam, monthParam)
   );
   const filteredClaims = allClaims.filter(
-    (c) => matchBranch(c.branch_name) && isOwnedBySelf(c) && matchesMonth(c.claim_date || c.created_at, monthParam)
+    (c) => matchBranch(c.branch_name) && isOwnedBySelf(c) && matchesYearMonth(c.claim_date || c.created_at, yearParam, monthParam)
   );
   const filteredPm = allPm.filter(
-    (p) => matchBranch(p.branch_name) && matchesMonth(p.created_at, monthParam)
+    (p) => matchBranch(p.branch_name) && matchesYearMonth(p.created_at, yearParam, monthParam)
   );
   const filteredReports = allServiceReports.filter(
-    (r) => matchBranch(r.branch_name) && matchesMonth(r.report_date || r.created_at, monthParam)
+    (r) => matchBranch(r.branch_name) && matchesYearMonth(r.report_date || r.created_at, yearParam, monthParam)
   );
   const filteredParts = allPartReplacements.filter(
-    (p) => matchBranch(p.branch_name) && matchesMonth(p.created_at, monthParam)
+    (p) => matchBranch(p.branch_name) && matchesYearMonth(p.created_at, yearParam, monthParam)
   );
 
   const totalServiceAndPm = filteredReports.length + filteredPm.length;

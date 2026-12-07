@@ -3,10 +3,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
-import { MonthPeriodFilter, matchesAnyMonth } from "@/components/teknisi/MonthPeriodFilter";
+import {
+  YearMonthFilter,
+  extractYearAndMonth,
+  formatPeriodSuffix,
+  matchesAnyYearMonth,
+} from "@/components/teknisi/MonthPeriodFilter";
 import { invalidateCache } from "@/lib/client-cache";
 
 const MODULE_DATE_KEYS: Record<string, string[]> = {
+  "rental-machines": ["start_date", "created_at"],
   "machine-withdrawals": ["withdrawal_date", "created_at"],
   "part-replacements": ["created_at"],
   "service-calls": ["created_at"],
@@ -174,6 +180,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [statusMsg, setStatusMsg] = useState("");
 
   const [branchFilter, setBranchFilter] = useState("ALL");
+  const [yearFilter, setYearFilter] = useState("");
   const [monthFilter, setMonthFilter] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -244,6 +251,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         if (branchFilterMode === "branch_name") qs.set("branch", branchFilter);
         if (branchFilterMode === "branch_id") qs.set("branchId", branchFilter);
       }
+      if (yearFilter && moduleDateKeys) {
+        qs.set("year", yearFilter);
+      }
       if (monthFilter && moduleDateKeys) {
         qs.set("month", monthFilter);
       }
@@ -312,7 +322,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moduleSlug, branchFilter, monthFilter]);
+  }, [moduleSlug, branchFilter, yearFilter, monthFilter]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -349,10 +359,25 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   );
   const isTechnicianLocked = Boolean(lockTechnicianToSelf && viewerRole === "TEKNISI");
 
+  const detectedYears = useMemo(() => {
+    if (!moduleDateKeys) return [];
+    const yrs = new Set<string>();
+    for (const row of rows) {
+      for (const k of moduleDateKeys) {
+        const { year } = extractYearAndMonth(row[k]);
+        if (year) {
+          yrs.add(year);
+          break;
+        }
+      }
+    }
+    return Array.from(yrs);
+  }, [rows, moduleDateKeys]);
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     return rows.filter((row) => {
-      if (monthFilter && moduleDateKeys && !matchesAnyMonth(row, moduleDateKeys, monthFilter)) {
+      if ((yearFilter || monthFilter) && moduleDateKeys && !matchesAnyYearMonth(row, moduleDateKeys, yearFilter, monthFilter)) {
         return false;
       }
       if (!q) return true;
@@ -362,7 +387,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         .toLowerCase();
       return text.includes(q);
     });
-  }, [rows, debouncedSearch, columns, monthFilter, moduleDateKeys]);
+  }, [rows, debouncedSearch, columns, yearFilter, monthFilter, moduleDateKeys]);
 
   const summaryCards = useMemo(() => {
     return computeSummary ? computeSummary(filtered) : [];
@@ -563,7 +588,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    const periodSuffix = monthFilter || new Date().toISOString().slice(0, 10);
+    const periodSuffix = formatPeriodSuffix(yearFilter, monthFilter);
     a.download = `${csvFilename}-${periodSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
@@ -1096,10 +1121,13 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
           <div className="flex flex-wrap items-center gap-2">
             {moduleDateKeys && (
-              <MonthPeriodFilter
-                id={`month-filter-${moduleSlug}`}
-                value={monthFilter}
-                onChange={setMonthFilter}
+              <YearMonthFilter
+                idPrefix={`period-${moduleSlug}`}
+                year={yearFilter}
+                month={monthFilter}
+                onYearChange={setYearFilter}
+                onMonthChange={setMonthFilter}
+                extraYears={detectedYears}
               />
             )}
             {branchFilterMode !== "none" && (

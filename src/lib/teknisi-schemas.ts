@@ -194,6 +194,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["start_date", "created_at"],
     createSchema: rentalMachinesSchema,
     updateSchema: rentalMachinesSchema.partial(),
   },

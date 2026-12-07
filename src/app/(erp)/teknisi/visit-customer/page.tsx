@@ -12,7 +12,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
-import { MonthPeriodFilter } from "@/components/teknisi/MonthPeriodFilter";
+import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
 
 interface BranchItem {
   id: string;
@@ -87,7 +87,8 @@ export default function TeknisiVisitCustomerPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [branchFilter, setBranchFilter] = useState("ALL");
-  const [period, setPeriod] = useState("");
+  const [yearFilter, setYearFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
 
@@ -120,7 +121,8 @@ export default function TeknisiVisitCustomerPage() {
     try {
       const qs = new URLSearchParams();
       if (branchFilter !== "ALL") qs.set("branch", branchFilter);
-      if (period) qs.set("period", period);
+      if (yearFilter) qs.set("year", yearFilter);
+      if (monthFilter) qs.set("month", monthFilter);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
       const res = await fetch(`/api/teknisi/visit-customer?${qs.toString()}`);
       const json = await res.json();
@@ -150,7 +152,7 @@ export default function TeknisiVisitCustomerPage() {
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchFilter, period, statusFilter]);
+  }, [branchFilter, yearFilter, monthFilter, statusFilter]);
 
   const hasNoBranch = !loading && viewer?.role === "KEPALA_TEKNISI" && branches.length === 0;
 
@@ -333,7 +335,7 @@ export default function TeknisiVisitCustomerPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `visit-customer-existing-${period || todayIso}.csv`;
+    a.download = `visit-customer-existing-${formatPeriodSuffix(yearFilter, monthFilter)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -590,10 +592,12 @@ export default function TeknisiVisitCustomerPage() {
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama klien, SN, catatan..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <MonthPeriodFilter
-              id="visit-customer-month"
-              value={period}
-              onChange={setPeriod}
+            <YearMonthFilter
+              idPrefix="visit-customer"
+              year={yearFilter}
+              month={monthFilter}
+              onYearChange={setYearFilter}
+              onMonthChange={setMonthFilter}
             />
             <select aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
               <option value="ALL">Semua Status</option>

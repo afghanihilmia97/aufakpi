@@ -17,7 +17,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { MonthPeriodFilter } from "@/components/teknisi/MonthPeriodFilter";
+import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
 
 interface IncentiveRow {
   id: string;
@@ -90,8 +90,10 @@ const emptyModalForm = {
 };
 
 export default function InsentiveServicePage() {
-  const [period, setPeriod] = useState<string>("");
+  const [yearFilter, setYearFilter] = useState<string>("");
+  const [monthFilter, setMonthFilter] = useState<string>("");
   const [branch, setBranch] = useState<string>("ALL");
+  const period = yearFilter && monthFilter ? `${yearFilter}-${monthFilter}` : "";
   const [ratePerCall, setRatePerCall] = useState<number>(25000);
   const [onlyDone, setOnlyDone] = useState<boolean>(true);
 
@@ -114,7 +116,9 @@ export default function InsentiveServicePage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ period: period || "ALL", branch });
+      const qs = new URLSearchParams({ branch });
+      if (yearFilter) qs.set("year", yearFilter);
+      if (monthFilter) qs.set("month", monthFilter);
       const res = await fetch(`/api/teknisi/insentive-service?${qs.toString()}`);
       const json = await res.json();
       if (!res.ok) {
@@ -130,7 +134,7 @@ export default function InsentiveServicePage() {
     } finally {
       setLoading(false);
     }
-  }, [period, branch]);
+  }, [yearFilter, monthFilter, branch]);
 
   useEffect(() => {
     loadData();
@@ -441,7 +445,7 @@ export default function InsentiveServicePage() {
     const ws = XLSX.utils.json_to_sheet(sheetRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Rekap Insentif");
-    XLSX.writeFile(wb, `Rekap_Insentive_Service_${period || "semua-periode"}_${branch}.xlsx`);
+    XLSX.writeFile(wb, `Rekap_Insentive_Service_${formatPeriodSuffix(yearFilter, monthFilter)}_${branch}.xlsx`);
   }
 
   return (
@@ -459,10 +463,12 @@ export default function InsentiveServicePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <MonthPeriodFilter
-            id="ins-month-filter"
-            value={period}
-            onChange={setPeriod}
+          <YearMonthFilter
+            idPrefix="ins-period"
+            year={yearFilter}
+            month={monthFilter}
+            onYearChange={setYearFilter}
+            onMonthChange={setMonthFilter}
           />
           <select
             aria-label="Filter Cabang"
@@ -527,7 +533,16 @@ export default function InsentiveServicePage() {
                 id="ins-period"
                 type="month"
                 value={period}
-                onChange={(e) => setPeriod(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (/^\d{4}-\d{2}$/.test(val)) {
+                    setYearFilter(val.slice(0, 4));
+                    setMonthFilter(val.slice(5, 7));
+                  } else {
+                    setYearFilter("");
+                    setMonthFilter("");
+                  }
+                }}
                 className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#0B1F3A]"
               />
             </div>

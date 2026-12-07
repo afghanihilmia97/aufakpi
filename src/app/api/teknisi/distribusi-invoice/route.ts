@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
 import { getArBranchScope, isArBranchAllowed } from "@/lib/ar-helpers";
-import { matchesMonth } from "@/lib/month-filter";
+import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = [
@@ -91,7 +91,8 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = (searchParams.get("branch") || "ALL").trim();
-  const periodParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
+  const yearParam = (searchParams.get("year") || "").trim();
+  const monthParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
 
   const scope = await resolveScope(profile);
@@ -133,9 +134,11 @@ export async function GET(request: Request) {
     : rawBranches.filter((b) => scope.allowedBranchIds.includes(b.id) || checkBranchAllowed(scope, b.name));
 
   let rows = distRes.data || [];
-  if (/^\d{4}-\d{2}$/.test(periodParam)) {
+  if (yearParam || monthParam) {
     rows = rows.filter(
-      (r) => matchesMonth(r.assigned_date, periodParam) || matchesMonth(r.billing_period, periodParam)
+      (r) =>
+        matchesYearMonth(r.assigned_date, yearParam, monthParam) ||
+        matchesYearMonth(r.billing_period, yearParam, monthParam)
     );
   }
   if (!scope.unrestricted) {

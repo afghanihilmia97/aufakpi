@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
+import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI"];
@@ -64,9 +65,12 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const rawPeriod = (searchParams.get("month") ?? searchParams.get("period") ?? "").trim();
-  const isAllPeriods = rawPeriod === "" || rawPeriod === "ALL";
-  const period = isAllPeriods ? "ALL" : /^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod : getCurrentPeriod();
+  const yearParam = (searchParams.get("year") || "").trim();
+  const monthParam = (searchParams.get("month") || "").trim();
+  const rawPeriod = (searchParams.get("period") || "").trim();
+  const effectiveYear = yearParam || (/^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod.slice(0, 4) : "");
+  const effectiveMonth = monthParam || (/^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod.slice(5, 7) : "");
+  const period = effectiveYear && effectiveMonth ? `${effectiveYear}-${effectiveMonth}` : effectiveYear || "ALL";
   const branch = (searchParams.get("branch") || "ALL").trim();
 
   const supabase = createServerSupabase();
@@ -83,12 +87,6 @@ export async function GET(request: Request) {
     .select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at")
     .order("created_at", { ascending: false })
     .limit(5000);
-
-  if (!isAllPeriods) {
-    const { startIso, endIso } = getPeriodRange(period);
-    incQuery = incQuery.eq("period_ym", period);
-    scQuery = scQuery.gte("created_at", startIso).lt("created_at", endIso);
-  }
 
   if (branch && branch !== "ALL") {
     incQuery = incQuery.eq("branch_name", branch);
@@ -108,11 +106,21 @@ export async function GET(request: Request) {
   if (incRes.error) return NextResponse.json({ error: incRes.error.message }, { status: 500 });
   if (scRes.error) return NextResponse.json({ error: scRes.error.message }, { status: 500 });
 
+  const filteredInc = (effectiveYear || effectiveMonth)
+    ? (incRes.data || []).filter((r) =>
+        matchesYearMonth(r.incentive_date || r.period_ym || r.created_at, effectiveYear, effectiveMonth)
+      )
+    : incRes.data || [];
+
+  const filteredSc = (effectiveYear || effectiveMonth)
+    ? (scRes.data || []).filter((r) => matchesYearMonth(r.created_at, effectiveYear, effectiveMonth))
+    : scRes.data || [];
+
   return NextResponse.json({
     period,
     branch,
-    incentives: incRes.data || [],
-    service_calls: scRes.data || [],
+    incentives: filteredInc,
+    service_calls: filteredSc,
     branches: branchesRes.data || [],
     technicians: techRes.data || [],
   });
