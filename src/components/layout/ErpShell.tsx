@@ -50,6 +50,7 @@ import {
   CreditCard,
   HandCoins,
   FileBarChart2,
+  Send,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -149,6 +150,7 @@ const TECH_GROUPS: NavGroup[] = [
       { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ALL_ROLES },
       { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ALL_ROLES },
       { href: "/teknisi/visit-customer", label: "Visit Customer Existing", icon: UserCheck, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: TECH_ALL_ROLES },
       { href: "/teknisi/insentive-service", label: "Insentive Service", icon: BadgeDollarSign, roles: TECH_MANAGER_ROLES },
     ],
   },
@@ -184,6 +186,7 @@ const AR_GROUPS: NavGroup[] = [
     items: [
       { href: "/ar/kontrak", label: "Kontrak & Billing", icon: FileSignature, roles: AR_ALL_ROLES },
       { href: "/ar/invoice", label: "Daftar Invoice", icon: FileText, roles: AR_ALL_ROLES },
+      { href: "/teknisi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: AR_ALL_ROLES },
       { href: "/ar/pembayaran", label: "Pembayaran (Cash-In)", icon: Wallet, roles: AR_ALL_ROLES },
       { href: "/ar/piutang-macet", label: "Piutang Macet", icon: AlertOctagon, roles: AR_ALL_ROLES, badgeKey: "ar_bad_debt" },
     ],
