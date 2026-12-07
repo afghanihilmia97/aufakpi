@@ -58,6 +58,7 @@ import {
   FileInput,
   FileCheck,
   Archive,
+  Map as MapIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -86,6 +87,14 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/pengumuman", label: "Pengumuman", icon: Megaphone, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING", "MANAGER_SALES", "SALES"] },
+    ],
+  },
+  {
+    id: "admin-regional",
+    title: "Regional 1 & 2",
+    items: [
+      { href: "/regional?reg=1", label: "Dashboard Regional 1", icon: MapIcon, roles: ["ADMIN"] },
+      { href: "/regional?reg=2", label: "Dashboard Regional 2", icon: MapIcon, roles: ["ADMIN"] },
     ],
   },
   {
@@ -297,8 +306,9 @@ const TAX_GROUPS: NavGroup[] = [
 ];
 
 function isItemActive(path: string, href: string): boolean {
-  if (href === "/marketing") return path === "/marketing";
-  return path === href || path.startsWith(href + "/");
+  const cleanHref = href.split("?")[0];
+  if (cleanHref === "/marketing") return path === "/marketing";
+  return path === cleanHref || path.startsWith(cleanHref + "/");
 }
 
 export function ErpShell({ profile, children }: { profile: UserProfile; children: React.ReactNode }) {

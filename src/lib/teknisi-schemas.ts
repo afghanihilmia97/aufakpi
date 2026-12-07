@@ -50,6 +50,7 @@ export interface TechModuleConfig {
 const branchesSchema = z.object({
   code: z.string().trim().min(2, "Kode cabang minimal 2 karakter").max(20).transform((v) => v.toUpperCase()),
   name: z.string().trim().min(2, "Nama cabang wajib diisi").max(120),
+  regional: z.enum(["Regional 1", "Regional 2"]).optional().default("Regional 1"),
   address: optStr(500),
   pic: optStr(120),
   is_active: z.boolean().optional().default(true),
