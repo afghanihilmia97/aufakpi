@@ -16,6 +16,7 @@ const TEKNISI_OPERATIONAL_MODULES = new Set([
   "overtime-logs",
   "operational-claims",
 ]);
+const SELF_ONLY_TEKNISI_MODULES = new Set(["overtime-logs", "operational-claims"]);
 
 function getAllowedWriteRoles(moduleSlug: string, managerOnlyWrite?: boolean): UserRole[] {
   if (moduleSlug === "branches") return [...MANAGER_ROLES];
@@ -135,6 +136,10 @@ export async function POST(request: Request, { params }: { params: { module: str
     }
     if (mod.hasCreatedBy) {
       payload.created_by = profile.id;
+    }
+    if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+      payload.technician_name = profile.full_name;
+      payload.status = "Pending";
     }
     validPayloads.push(payload);
   }

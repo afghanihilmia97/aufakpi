@@ -11,6 +11,7 @@ export default function ClaimOperasionalPage() {
       subtitle="Pengajuan & persetujuan reimbursement BBM, tol, parkir, akomodasi, dan operasional lapangan teknisi."
       csvFilename="claim-operasional"
       branchFilterMode="branch_name"
+      lockTechnicianToSelf
       fields={[
         { key: "claim_date", label: "Tanggal Claim", type: "date", required: true },
         { key: "technician_name", label: "Nama Teknisi", type: "text", required: true, placeholder: "Nama teknisi" },

@@ -17,6 +17,17 @@ const TEKNISI_OPERATIONAL_MODULES = new Set([
   "overtime-logs",
   "operational-claims",
 ]);
+const SELF_ONLY_TEKNISI_MODULES = new Set(["overtime-logs", "operational-claims"]);
+
+function isOwnedByTeknisi(record: Record<string, unknown>, profile: UserProfile): boolean {
+  const createdBy = typeof record.created_by === "string" ? record.created_by.trim() : "";
+  if (createdBy) {
+    return createdBy === profile.id;
+  }
+  const recName = typeof record.technician_name === "string" ? record.technician_name.trim().toLowerCase() : "";
+  const profileName = (profile.full_name || "").trim().toLowerCase();
+  return Boolean(recName && profileName && recName === profileName);
+}
 
 function getAllowedWriteRoles(moduleSlug: string, managerOnlyWrite?: boolean): UserRole[] {
   if (moduleSlug === "branches") return [...MANAGER_ROLES];
@@ -167,8 +178,13 @@ export async function GET(request: Request, { params }: { params: { module: stri
     if (data.length < PAGE_SIZE) break;
   }
 
+  const finalRows =
+    profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)
+      ? allRows.filter((row) => isOwnedByTeknisi(row as Record<string, unknown>, profile))
+      : allRows;
+
   return NextResponse.json({
-    data: allRows,
+    data: finalRows,
     viewer: viewerPayload,
   });
 }
@@ -232,6 +248,12 @@ export async function POST(request: Request, { params }: { params: { module: str
 
   if (mod.hasCreatedBy) {
     payload.created_by = profile.id;
+  }
+
+  // Penguncian privasi Monitoring Lembur & Claim Operasional untuk Role TEKNISI
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+    payload.technician_name = profile.full_name;
+    payload.status = "Pending";
   }
 
   const supabase = createServerSupabase();
@@ -374,7 +396,22 @@ export async function PATCH(request: Request, { params }: { params: { module: st
     }
   }
 
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+    if (!isOwnedByTeknisi(existing as Record<string, unknown>, profile)) {
+      return NextResponse.json(
+        { error: "Anda hanya dapat mengubah data lembur / claim operasional milik Anda sendiri." },
+        { status: 403 }
+      );
+    }
+  }
+
   const updateData: Record<string, unknown> = { ...parsed.data };
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+    if (updateData.technician_name !== undefined) {
+      updateData.technician_name = profile.full_name;
+    }
+    delete updateData.status;
+  }
   if (params.module === "part-replacements") {
     const existingRow = existing as Record<string, unknown>;
     const effStart =

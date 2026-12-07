@@ -11,6 +11,7 @@ export default function MonitoringLemburPage() {
       subtitle="Pencatatan jam lembur teknisi lengkap dengan kalkulasi payroll otomatis dan persetujuan Manager."
       csvFilename="monitoring-lembur"
       branchFilterMode="branch_name"
+      lockTechnicianToSelf
       fields={[
         { key: "overtime_date", label: "Tanggal Lembur", type: "date", required: true },
         { key: "technician_name", label: "Nama Teknisi", type: "text", required: true, placeholder: "Nama teknisi" },

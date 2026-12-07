@@ -54,8 +54,8 @@ export async function GET(request: Request) {
     fetchAllMachines(),
     supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
     supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
-    supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status").limit(2000),
-    supabase.from("tech_operational_claims").select("id, branch_name, amount, status").limit(2000),
+    supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status, created_by, technician_name").limit(2000),
+    supabase.from("tech_operational_claims").select("id, branch_name, amount, status, created_by, technician_name").limit(2000),
     supabase.from("tech_pm_reports").select("id, branch_name").limit(2000),
     supabase.from("tech_service_reports").select("id, branch_name").limit(2000),
     supabase.from("tech_part_replacements").select("id, branch_name, qty").limit(5000),
@@ -95,9 +95,17 @@ export async function GET(request: Request) {
     if (!isFiltered) return true;
     return (bName || "").toLowerCase() === branchParam.toLowerCase();
   });
+  const isOwnedBySelf = (rec: { created_by?: string | null; technician_name?: string | null }) => {
+    if (profile.role !== "TEKNISI") return true;
+    const cb = typeof rec.created_by === "string" ? rec.created_by.trim() : "";
+    if (cb) return cb === profile.id;
+    const recName = (rec.technician_name || "").trim().toLowerCase();
+    const myName = (profile.full_name || "").trim().toLowerCase();
+    return Boolean(recName && myName && recName === myName);
+  };
   const filteredCalls = allCalls.filter((c) => matchBranch(c.branch_name));
-  const filteredOvertimes = allOvertimes.filter((o) => matchBranch(o.branch_name));
-  const filteredClaims = allClaims.filter((c) => matchBranch(c.branch_name));
+  const filteredOvertimes = allOvertimes.filter((o) => matchBranch(o.branch_name) && isOwnedBySelf(o));
+  const filteredClaims = allClaims.filter((c) => matchBranch(c.branch_name) && isOwnedBySelf(c));
   const filteredPm = allPm.filter((p) => matchBranch(p.branch_name));
   const filteredReports = allServiceReports.filter((r) => matchBranch(r.branch_name));
   const filteredParts = allPartReplacements.filter((p) => matchBranch(p.branch_name));

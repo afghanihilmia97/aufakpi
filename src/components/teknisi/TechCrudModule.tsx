@@ -83,6 +83,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableUserAssignment?: boolean;
   enableRentalMachinePicker?: boolean;
   enableAutoDeleteRental?: boolean;
+  lockTechnicianToSelf?: boolean;
   computeSummary?: (rows: T[]) => SummaryCard[];
   renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
   renderRowActions?: (row: T, helpers: { quickPatch: (id: string, patch: Record<string, unknown>, msg?: string) => Promise<void>; canManage: boolean }) => React.ReactNode;
@@ -142,6 +143,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableUserAssignment = false,
   enableRentalMachinePicker = false,
   enableAutoDeleteRental = false,
+  lockTechnicianToSelf = false,
   computeSummary,
   renderFormExtra,
   renderRowActions,
@@ -155,6 +157,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [autoDeleteRental, setAutoDeleteRental] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [viewerRole, setViewerRole] = useState<string>("");
+  const [viewerName, setViewerName] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
@@ -171,12 +174,14 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [importOpen, setImportOpen] = useState(false);
   const [spareParts, setSpareParts] = useState<{ part_name: string; qty: number; notes: string }[]>([]);
 
-  const buildEmptyForm = (branchList: BranchOption[]) => {
+  const buildEmptyForm = (branchList: BranchOption[], selfTechName?: string) => {
     const obj: Record<string, unknown> = {};
     const today = new Date().toISOString().slice(0, 10);
     for (const f of fields) {
       if (f.type === "computed") continue;
-      if (f.defaultValue !== undefined) {
+      if (f.key === "technician_name" && selfTechName) {
+        obj[f.key] = selfTechName;
+      } else if (f.defaultValue !== undefined) {
         obj[f.key] = f.defaultValue;
       } else if (f.type === "date") {
         obj[f.key] = f.required ? today : "";
@@ -253,12 +258,17 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       const loadedBranches: BranchOption[] = branchRes.ok ? branchJson.data || [] : [];
       setBranches(loadedBranches);
       setRows((dataJson.data || []) as T[]);
-      if (dataJson.viewer?.role) setViewerRole(dataJson.viewer.role);
-      else if (branchJson.viewer?.role) setViewerRole(branchJson.viewer.role);
+      const resolvedRole = dataJson.viewer?.role || branchJson.viewer?.role || "";
+      const resolvedName = dataJson.viewer?.full_name || branchJson.viewer?.full_name || "";
+      if (resolvedRole) setViewerRole(resolvedRole);
+      if (resolvedName) setViewerName(resolvedName);
 
       setForm((prev) => {
         const next = { ...prev };
         for (const f of fields) {
+          if (f.key === "technician_name" && lockTechnicianToSelf && resolvedRole === "TEKNISI" && resolvedName) {
+            next[f.key] = resolvedName;
+          }
           if (f.type === "branch_name") {
             if (loadedBranches.length === 1) {
               next[f.key] = loadedBranches[0].name;
@@ -321,6 +331,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     () => fields.some((f) => f.type === "branch_name" || f.type === "branch_id"),
     [fields]
   );
+  const isTechnicianLocked = Boolean(lockTechnicianToSelf && viewerRole === "TEKNISI");
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -449,7 +460,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         setSelectedRentalId("");
         setRentalSearch("");
         setAutoDeleteRental(true);
-        setForm(buildEmptyForm(branches));
+        setForm(buildEmptyForm(branches, isTechnicianLocked ? viewerName : undefined));
         setSpareParts([]);
         setShowForm(false);
         loadAll();
@@ -506,6 +517,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (enableUserAssignment) {
       next.assigned_user_id = row.assigned_user_id ? String(row.assigned_user_id) : "";
       next.notify_assigned_user = row.notify_assigned_user === false ? false : true;
+    }
+    if (isTechnicianLocked && viewerName) {
+      next.technician_name = viewerName;
     }
     setEditingId(String(row.id));
     setForm(next);
@@ -569,7 +583,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   setShowForm(false);
                 } else {
                   setEditingId(null);
-                  setForm(buildEmptyForm(branches));
+                  setForm(buildEmptyForm(branches, isTechnicianLocked ? viewerName : undefined));
                   setShowForm(true);
                 }
               }}
@@ -740,17 +754,30 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                       className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
                     />
                   ) : f.type === "select" ? (
-                    <select
-                      id={id}
-                      required={f.required}
-                      value={String(form[f.key] ?? "")}
-                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-                    >
-                      {(f.options || []).map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
+                    f.key === "status" && isTechnicianLocked ? (
+                      <div>
+                        <input
+                          id={id}
+                          type="text"
+                          readOnly
+                          value={String(form[f.key] ?? "Pending")}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-100 text-slate-600 font-semibold cursor-not-allowed"
+                        />
+                        <p className="mt-1 text-[10px] text-slate-500">Status persetujuan diatur oleh Manager.</p>
+                      </div>
+                    ) : (
+                      <select
+                        id={id}
+                        required={f.required}
+                        value={String(form[f.key] ?? "")}
+                        onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+                      >
+                        {(f.options || []).map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    )
                   ) : f.type === "branch_name" ? (
                     <select
                       id={id}
@@ -807,6 +834,18 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                           Lihat
                         </button>
                       )}
+                    </div>
+                  ) : f.key === "technician_name" && isTechnicianLocked ? (
+                    <div>
+                      <input
+                        id={id}
+                        type="text"
+                        required={f.required}
+                        readOnly
+                        value={viewerName || String(form[f.key] ?? "")}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-100 text-slate-700 font-semibold cursor-not-allowed"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500">Terkunci otomatis sesuai akun Anda.</p>
                     </div>
                   ) : (
                     <input
