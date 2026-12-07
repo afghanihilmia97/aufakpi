@@ -8,7 +8,11 @@ export type UserRole =
   | "KEPALA_TEKNISI"
   | "TEKNISI"
   | "MANAGER_AR"
-  | "STAFF_AR";
+  | "STAFF_AR"
+  | "MANAGER_FINANCE"
+  | "STAFF_FINANCE"
+  | "ADMINISTRASI"
+  | "TAX";
 
 export type TransactionCategory =
   | "JUAL_BARU"

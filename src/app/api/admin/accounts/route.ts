@@ -9,7 +9,21 @@ const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
   password: z.string().min(6, "Password minimal 6 karakter"),
   full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
-  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI", "MANAGER_AR", "STAFF_AR"]),
+  role: z.enum([
+    "SALES",
+    "MARKETING",
+    "MANAGER_SALES",
+    "MANAGER_MARKETING",
+    "MANAGER_TEKNISI",
+    "KEPALA_TEKNISI",
+    "TEKNISI",
+    "MANAGER_AR",
+    "STAFF_AR",
+    "MANAGER_FINANCE",
+    "STAFF_FINANCE",
+    "ADMINISTRASI",
+    "TAX",
+  ]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
   regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
@@ -88,7 +102,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const profile = await getSessionProfile();
-  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "MANAGER_AR"])) {
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "MANAGER_AR", "MANAGER_FINANCE"])) {
     return NextResponse.json({ error: "Hanya Admin atau Manager yang dapat membuat akun." }, { status: 403 });
   }
 
@@ -112,6 +126,9 @@ export async function POST(request: Request) {
   }
   if (profile!.role === "MANAGER_AR" && parsed.data.role !== "STAFF_AR") {
     return NextResponse.json({ error: "Manager AR hanya dapat membuat akun Staff AR." }, { status: 403 });
+  }
+  if (profile!.role === "MANAGER_FINANCE" && parsed.data.role !== "STAFF_FINANCE") {
+    return NextResponse.json({ error: "Manager Finance hanya dapat membuat akun Staff Finance." }, { status: 403 });
   }
 
   const isBranchScopedRole =

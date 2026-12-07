@@ -187,6 +187,10 @@ export default function MasterDataPage() {
             <option value="TEKNISI">Teknisi</option>
             <option value="MANAGER_AR">Manager AR</option>
             <option value="STAFF_AR">Staff AR</option>
+            <option value="MANAGER_FINANCE">Manager Finance</option>
+            <option value="STAFF_FINANCE">Staff Finance</option>
+            <option value="ADMINISTRASI">Administrasi</option>
+            <option value="TAX">Tax (Pajak)</option>
           </select>
           <input
             type="text"
