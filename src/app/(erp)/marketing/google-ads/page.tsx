@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 import {
   BarChart3,
   Plus,
@@ -130,6 +132,7 @@ export default function MarketingGoogleAdsPage() {
   const [viewer, setViewer] = useState<{ id: string; role: string; full_name: string; isReadOnly: boolean } | null>(null);
   const [salesOptions, setSalesOptions] = useState<SalesOption[]>([]);
   const [rows, setRows] = useState<GoogleAdRow[]>([]);
+  const pagination = useTablePagination(rows, 20);
   const [dailyTrend, setDailyTrend] = useState<DailyTrendPoint[]>([]);
   const [summary, setSummary] = useState({
     latestDailyBudget: 0,
@@ -777,7 +780,7 @@ export default function MarketingGoogleAdsPage() {
             ) : rows.length === 0 ? (
               <tr><td colSpan={isReadOnly ? 10 : 11} className="p-6 text-center text-slate-500">Belum ada data iklan Google Ads pada periode ini.</td></tr>
             ) : (
-              rows.map((r) => {
+              pagination.paginatedItems.map((r) => {
                 const canEditRow =
                   !isReadOnly &&
                   (viewer?.role === "ADMIN" ||
@@ -848,6 +851,20 @@ export default function MarketingGoogleAdsPage() {
             )}
           </tbody>
         </table>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

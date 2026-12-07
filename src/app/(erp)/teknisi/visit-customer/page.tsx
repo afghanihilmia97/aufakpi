@@ -13,6 +13,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem {
   id: string;
@@ -173,6 +175,8 @@ export default function TeknisiVisitCustomerPage() {
     const keluhan = filtered.filter((v) => v.satisfaction_level === "KELUHAN").length;
     return { total, terjadwal, selesai, keluhan };
   }, [filtered]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   function resetForm() {
     setEditingId(null);
@@ -609,6 +613,7 @@ export default function TeknisiVisitCustomerPage() {
               <option value="ALL">Semua Cabang ({branches.length})</option>
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
             </select>
+            <PageSizeSelect id="visit-customer-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
           </div>
         </div>
 
@@ -635,12 +640,12 @@ export default function TeknisiVisitCustomerPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={11} className="p-6 text-center text-slate-500">Belum ada data visit customer pada filter ini.</td></tr>
               ) : (
-                filtered.map((v, idx) => {
+                pagination.paginatedItems.map((v, idx) => {
                   const sat = SATISFACTION_BADGE[v.satisfaction_level] || SATISFACTION_BADGE.PUAS;
                   const st = STATUS_BADGE[v.status] || STATUS_BADGE.TERJADWAL;
                   return (
                     <tr key={v.id} className="border-b hover:bg-slate-50/70 align-top">
-                      <td className="p-2.5">{idx + 1}</td>
+                      <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
                       <td className="p-2.5 font-semibold text-[#0B1F3A]">{v.visit_date}</td>
                       <td className="p-2.5 whitespace-normal max-w-[220px]">
                         <div className="font-semibold text-[#0B1F3A]">{v.client_name}</div>
@@ -735,6 +740,18 @@ export default function TeknisiVisitCustomerPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Preview Foto */}

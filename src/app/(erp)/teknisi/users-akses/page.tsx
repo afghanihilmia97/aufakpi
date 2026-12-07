@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { UserCog, Plus, Search, X } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem {
   id: string;
@@ -236,6 +238,8 @@ export default function TeknisiUsersAksesPage() {
       return true;
     });
   }, [accounts, filterRole, filterBranch, search]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   return (
     <div className="space-y-6">
@@ -632,6 +636,7 @@ export default function TeknisiUsersAksesPage() {
                 <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
               ))}
             </select>
+            <PageSizeSelect id="teknisi-users-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
           </div>
         </div>
 
@@ -658,12 +663,12 @@ export default function TeknisiUsersAksesPage() {
                   <td colSpan={7} className="p-6 text-center text-slate-500">Belum ada akun Kepala Teknisi / Teknisi.</td>
                 </tr>
               ) : (
-                filtered.map((a, idx) => {
+                pagination.paginatedItems.map((a, idx) => {
                   const assignedBranches =
                     a.branches && a.branches.length > 0 ? a.branches : a.branch ? [a.branch] : [];
                   return (
                     <tr key={a.id} className="border-b hover:bg-slate-50/70">
-                      <td className="p-2.5">{idx + 1}</td>
+                      <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
                       <td className="p-2.5 font-mono font-bold text-[#0B1F3A]">{a.nip}</td>
                       <td className="p-2.5 font-semibold text-[#0B1F3A]">{a.full_name}</td>
                       <td className="p-2.5">
@@ -748,6 +753,18 @@ export default function TeknisiUsersAksesPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

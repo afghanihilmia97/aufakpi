@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Globe, Plus, Search, X, ExternalLink, Download, Calendar } from "lucide-react";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface WebArticle {
   id: string;
@@ -97,6 +99,8 @@ export default function UpdateArtikelWebPage() {
     const draft = filtered.filter((a) => a.status === "DRAFT").length;
     return { total, published, draft };
   }, [filtered]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   function resetForm() {
     setEditingId(null);
@@ -341,7 +345,7 @@ export default function UpdateArtikelWebPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada artikel pada periode ini.</td></tr>
               ) : (
-                filtered.map((a) => {
+                pagination.paginatedItems.map((a) => {
                   const canEdit =
                     viewer?.role === "ADMIN" ||
                     viewer?.role === "MANAGER_MARKETING" ||
@@ -415,6 +419,20 @@ export default function UpdateArtikelWebPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

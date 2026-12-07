@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Share2, ExternalLink, Image as ImageIcon, X } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 type Platform = "INSTAGRAM" | "FACEBOOK" | "TIKTOK";
 type ContentType = "REELS" | "FEED" | "STORY" | "VIDEO" | "CAROUSEL" | "LIVE";
@@ -202,6 +204,8 @@ export default function MediaSosialPage() {
       return true;
     });
   }, [items, filterPlatform, debouncedSearch]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   const canEdit = viewer?.role === "SALES" || viewer?.role === "ADMIN";
   const isSalesRole = viewer?.role === "SALES";
@@ -421,9 +425,9 @@ export default function MediaSosialPage() {
                 <tr>
                   <td colSpan={canEdit ? 9 : 8} className="p-6 text-center text-slate-400">Belum ada task upload konten yang tercatat.</td>
                 </tr>
-              ) : filtered.map((it, idx) => (
+              ) : pagination.paginatedItems.map((it, idx) => (
                 <tr key={it.id} className="border-b hover:bg-slate-50/70">
-                  <td className="p-2.5">{idx + 1}</td>
+                  <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
                   <td className="p-2.5">{it.upload_date}</td>
                   {!isSalesRole && <td className="p-2.5 font-semibold text-[#0B1F3A]">{it.sales?.name || "-"}</td>}
                   <td className="p-2.5">
@@ -482,6 +486,20 @@ export default function MediaSosialPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Preview Bukti */}

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -81,6 +83,7 @@ const emptyForm = {
 
 export default function PengumumanPage() {
   const [items, setItems] = useState<AnnouncementItem[]>([]);
+  const pagination = useTablePagination(items, 20);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -391,7 +394,7 @@ export default function PengumumanPage() {
             Belum ada pengumuman yang tersedia saat ini.
           </div>
         ) : (
-          items.map((item) => {
+          pagination.paginatedItems.map((item) => {
             const meta = CATEGORY_META[item.category] || CATEGORY_META.INFO;
             const Icon = meta.icon;
             const isExpired = Boolean(item.expires_at && new Date(item.expires_at).getTime() <= Date.now());
@@ -482,6 +485,20 @@ export default function PengumumanPage() {
               </article>
             );
           })
+        )}
+        {!loading && items.length > 0 && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="rounded-2xl border border-slate-200"
+          />
         )}
       </div>
     </div>

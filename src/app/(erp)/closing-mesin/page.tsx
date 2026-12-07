@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink } from "lucide-react";
 import type { TransactionCategory } from "@/types/database";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 const CATEGORIES: { value: TransactionCategory; label: string; badge: string }[] = [
   { value: "JUAL_BARU", label: "Jual Baru", badge: "bg-emerald-100 text-emerald-800" },
@@ -145,6 +147,8 @@ export default function ClosingMesinPage() {
     const q = search.trim().toLowerCase();
     return `${r.customer_name || ""} ${r.instansi || ""} ${r.machine_type || ""} ${r.notes || ""} ${r.sales?.name || ""}`.toLowerCase().includes(q);
   });
+
+  const pagination = useTablePagination(filtered, 20);
 
   const totalUnits = filtered.reduce((acc, r) => acc + (Number(r.unit_count) || 0), 0);
   const showSalesFilter = viewerRole !== null && viewerRole !== "SALES";
@@ -302,7 +306,7 @@ export default function ClosingMesinPage() {
                 <tr><td colSpan={showSalesFilter ? 9 : 8} className="px-3 py-6 text-center text-slate-400">Memuat data closing...</td></tr>
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={showSalesFilter ? 9 : 8} className="px-3 py-6 text-center text-slate-400">Belum ada data closing mesin pada periode ini.</td></tr>
-              ) : filtered.map((r) => {
+              ) : pagination.paginatedItems.map((r) => {
                 const cat = CATEGORIES.find((c) => c.value === r.category);
                 return (
                   <tr key={r.id} className="hover:bg-slate-50">
@@ -366,6 +370,20 @@ export default function ClosingMesinPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {previewRow && previewRow.proof_url && (

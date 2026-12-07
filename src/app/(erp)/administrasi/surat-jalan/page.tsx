@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { Truck, Plus, X, Printer, Image as ImageIcon } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface ClosingItem {
@@ -39,6 +41,7 @@ const STATUS_CLS: Record<string, string> = {
 export default function AdministrasiSuratJalanPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
+  const pagination = useTablePagination(orders, 20);
   const [closings, setClosings] = useState<ClosingItem[]>([]);
   const [rentals, setRentals] = useState<RentalItem[]>([]);
   const [nextDocNum, setNextDocNum] = useState("");
@@ -289,7 +292,11 @@ export default function AdministrasiSuratJalanPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto print:hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 print:hidden">
+        <div className="flex justify-end">
+          <PageSizeSelect id="adm-sj-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-[#0B1F3A] text-white">
             <tr>
@@ -310,7 +317,7 @@ export default function AdministrasiSuratJalanPage() {
             ) : orders.length === 0 ? (
               <tr><td colSpan={9} className="p-6 text-center text-slate-500">Belum ada surat jalan / BAST.</td></tr>
             ) : (
-              orders.map((o) => (
+              pagination.paginatedItems.map((o) => (
                 <tr key={o.id} className="border-b hover:bg-slate-50/70">
                   <td className="p-2.5">
                     <div className="font-mono font-bold text-[#0B1F3A]">{o.doc_number}</div>
@@ -368,6 +375,19 @@ export default function AdministrasiSuratJalanPage() {
             )}
           </tbody>
         </table>
+        </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Cetak Print/PDF Surat Jalan & BAST */}

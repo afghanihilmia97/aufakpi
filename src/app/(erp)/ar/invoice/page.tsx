@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface ContractOpt {
@@ -137,6 +139,8 @@ export default function ArInvoicePage() {
         .includes(q)
     );
   }, [invoices, search]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   const previewPpn = form.include_ppn ? Math.round(Number(form.subtotal || 0) * 0.11) : 0;
   const previewTotal = Number(form.subtotal || 0) + previewPpn;
@@ -459,6 +463,7 @@ export default function ArInvoicePage() {
               <option value="ALL">Semua Cabang ({branches.length})</option>
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
             </select>
+            <PageSizeSelect id="ar-invoice-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
           </div>
         </div>
 
@@ -482,7 +487,7 @@ export default function ArInvoicePage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada invoice sesuai filter.</td></tr>
               ) : (
-                filtered.map((inv) => (
+                pagination.paginatedItems.map((inv) => (
                   <tr key={inv.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5">
                       <div className="font-mono font-bold text-[#0B1F3A]">{inv.invoice_number}</div>
@@ -545,6 +550,18 @@ export default function ArInvoicePage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Cetak Invoice Resmi PT Aufa Jaya Indonesia */}

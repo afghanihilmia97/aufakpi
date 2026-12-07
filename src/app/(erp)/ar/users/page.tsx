@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { UserCog, Plus, Search, X } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 
@@ -190,6 +192,8 @@ export default function ArUsersAksesPage() {
     });
   }, [accounts, search]);
 
+  const pagination = useTablePagination(filtered, 20);
+
   return (
     <div className="space-y-6">
       <div>
@@ -344,9 +348,12 @@ export default function ArUsersAksesPage() {
 
       {/* Tabel Akun AR */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-        <div className="relative max-w-sm">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari NIP, nama, cabang..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari NIP, nama, cabang..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
+          </div>
+          <PageSizeSelect id="ar-users-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left whitespace-nowrap">
@@ -366,7 +373,7 @@ export default function ArUsersAksesPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={6} className="p-6 text-center text-slate-500">Belum ada akun Divisi AR.</td></tr>
               ) : (
-                filtered.map((a) => {
+                pagination.paginatedItems.map((a) => {
                   const canEditRow = isAdmin || a.role === "STAFF_AR";
                   return (
                     <tr key={a.id} className="border-b hover:bg-slate-50/70">
@@ -434,6 +441,18 @@ export default function ArUsersAksesPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

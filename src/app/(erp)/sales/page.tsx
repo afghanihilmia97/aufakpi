@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface SalesItem {
   id: string;
@@ -25,6 +27,7 @@ interface MarketingOpt {
 
 export default function SalesPage() {
   const [items, setItems] = useState<SalesItem[]>([]);
+  const pagination = useTablePagination(items, 20);
   const [marketings, setMarketings] = useState<MarketingOpt[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -166,7 +169,7 @@ export default function SalesPage() {
             </tr>
           </thead>
           <tbody>
-            {items.map((s) => (
+            {pagination.paginatedItems.map((s) => (
               <tr key={s.id} className="border-b">
                 <td className="p-2.5 text-slate-500">{s.sales_code}</td>
                 <td className="p-2.5 font-bold text-[#0B1F3A]">{s.name}</td>
@@ -191,6 +194,18 @@ export default function SalesPage() {
             ))}
           </tbody>
         </table>
+        <TablePaginationBar
+          currentPage={pagination.currentPage}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.totalItems}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          pageSize={pagination.pageSize}
+          onPageChange={pagination.setCurrentPage}
+          onPageSizeChange={pagination.setPageSize}
+          showPageSizeSelect={true}
+          className="px-0 pb-0"
+        />
       </div>
     </div>
   );

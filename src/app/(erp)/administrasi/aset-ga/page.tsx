@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { Car, Plus, Download, X } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface GaAsset {
@@ -20,6 +22,7 @@ interface GaAsset {
 export default function AdministrasiAsetGaPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [assets, setAssets] = useState<GaAsset[]>([]);
+  const pagination = useTablePagination(assets, 20);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -180,7 +183,11 @@ export default function AdministrasiAsetGaPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+        <div className="flex justify-end">
+          <PageSizeSelect id="adm-aset-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-[#0B1F3A] text-white">
             <tr>
@@ -200,7 +207,7 @@ export default function AdministrasiAsetGaPage() {
             ) : assets.length === 0 ? (
               <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada aset GA terdaftar.</td></tr>
             ) : (
-              assets.map((a) => {
+              pagination.paginatedItems.map((a) => {
                 const isExpired = a.days_left !== null && a.days_left < 0;
                 const isSoon = a.days_left !== null && a.days_left >= 0 && a.days_left <= 30;
                 return (
@@ -251,6 +258,19 @@ export default function AdministrasiAsetGaPage() {
             )}
           </tbody>
         </table>
+        </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

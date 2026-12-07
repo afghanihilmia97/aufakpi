@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { FolderArchive, Plus, Search, X, ExternalLink } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface AdmLetter {
@@ -71,6 +73,8 @@ export default function AdministrasiArsipSuratPage() {
       return `${l.letter_number} ${l.subject} ${l.client_or_target || ""} ${l.branch_name}`.toLowerCase().includes(q);
     });
   }, [letters, typeFilter, search]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -192,6 +196,7 @@ export default function AdministrasiArsipSuratPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor surat, perihal, klien..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
           </div>
+          <div className="flex flex-wrap items-center gap-2">
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
             <option value="ALL">Semua Jenis Surat</option>
             <option value="KONTRAK_SEWA">Kontrak Sewa</option>
@@ -200,6 +205,8 @@ export default function AdministrasiArsipSuratPage() {
             <option value="SURAT_KUASA">Surat Kuasa</option>
             <option value="LAINNYA">Lainnya</option>
           </select>
+          <PageSizeSelect id="adm-arsip-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -222,7 +229,7 @@ export default function AdministrasiArsipSuratPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada arsip surat.</td></tr>
               ) : (
-                filtered.map((l) => (
+                pagination.paginatedItems.map((l) => (
                   <tr key={l.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5 font-mono font-bold text-[#0B1F3A]">{l.letter_number}</td>
                     <td className="p-2.5">{l.letter_type.replace("_", " ")}</td>
@@ -246,6 +253,18 @@ export default function AdministrasiArsipSuratPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

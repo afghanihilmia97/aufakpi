@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface LeadSourceItem { id: string; name: string; }
 interface SalesOption {
@@ -43,8 +45,6 @@ export default function PipelinePage() {
   const [filterStart, setFilterStart] = useState("");
   const [filterEnd, setFilterEnd] = useState("");
   const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "name_asc">("date_desc");
-  const [pageSize, setPageSize] = useState(50);
-  const [page, setPage] = useState(1);
   const [importMsg, setImportMsg] = useState("");
   const [deletingAll, setDeletingAll] = useState(false);
 
@@ -486,12 +486,9 @@ export default function PipelinePage() {
       });
   }, [rows, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pagedRows = useMemo(
-    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filtered, safePage, pageSize]
-  );
+  const pagination = useTablePagination(filtered, 20);
+  const setPage = pagination.setCurrentPage;
+  const pagedRows = pagination.paginatedItems;
 
   const canEdit = viewer?.role === "ADMIN" || viewer?.role === "SALES";
 
@@ -765,7 +762,7 @@ export default function PipelinePage() {
               </tr>
             ) : pagedRows.map((r, i) => (
               <tr key={r.id} className={`border-b ${r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final" ? "bg-emerald-100" : ""}`}>
-                <td className="p-2">{(safePage - 1) * pageSize + i + 1}</td><td className="p-2">{r.tanggal_masuk}</td><td className="p-2">{r.waktu}</td><td className="p-2 font-bold">{r.nama}</td><td className="p-2">{r.instansi}</td><td className="p-2">{r.no_wha}</td><td className="p-2">{r.sumber_lead}</td><td className="p-2">{r.minat}</td><td className="p-2">{r.prospektif}</td><td className="p-2 font-bold">{r.kualifikasi}</td><td className="p-2">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</td><td className="p-2 min-w-[240px] max-w-[320px] whitespace-normal break-words leading-relaxed">{r.pain_poin}</td>
+                <td className="p-2">{pagination.startIndex + i + 1}</td><td className="p-2">{r.tanggal_masuk}</td><td className="p-2">{r.waktu}</td><td className="p-2 font-bold">{r.nama}</td><td className="p-2">{r.instansi}</td><td className="p-2">{r.no_wha}</td><td className="p-2">{r.sumber_lead}</td><td className="p-2">{r.minat}</td><td className="p-2">{r.prospektif}</td><td className="p-2 font-bold">{r.kualifikasi}</td><td className="p-2">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</td><td className="p-2 min-w-[240px] max-w-[320px] whitespace-normal break-words leading-relaxed">{r.pain_poin}</td>
                 {canEdit && (
                   <td className="p-2 text-center space-x-1">
                     <button type="button" onClick={() => { setEditingId(r.id); setForm({ ...emptyForm, ...r, closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory, closing_unit: r.closing_unit || 1, proof_url: r.proof_url || "" }); }} className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold">Edit</button>
@@ -778,21 +775,20 @@ export default function PipelinePage() {
         </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs text-slate-600">
-          <div className="flex items-center gap-2">
-            <span>Baris per halaman:</span>
-            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="px-2 py-1 rounded-lg border bg-white text-xs">
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <span>Halaman <b>{safePage}</b> / {totalPages}</span>
-            <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} className="px-2.5 py-1 rounded-lg border disabled:opacity-40">Sebelumnya</button>
-            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} className="px-2.5 py-1 rounded-lg border disabled:opacity-40">Berikutnya</button>
-          </div>
-        </div>
+        {!loadingRows && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

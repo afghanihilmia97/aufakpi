@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 import {
   YearMonthFilter,
   extractYearAndMonth,
@@ -163,7 +165,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableRentalMachinePicker = false,
   enableAutoDeleteRental = false,
   lockTechnicianToSelf = false,
-  enablePagination = false,
+  enablePagination = true,
   defaultPageSize = 20,
   computeSummary,
   renderFormExtra,
@@ -188,8 +190,6 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [monthFilter, setMonthFilter] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [pageSize, setPageSize] = useState<number | "ALL">(defaultPageSize);
-  const [currentPage, setCurrentPage] = useState(1);
   const moduleDateKeys = MODULE_DATE_KEYS[moduleSlug] || null;
 
   const [showForm, setShowForm] = useState(false);
@@ -399,36 +399,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     return computeSummary ? computeSummary(filtered) : [];
   }, [computeSummary, filtered]);
 
-  // Reset ke halaman 1 setiap kali filter atau pageSize berubah
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearch, yearFilter, monthFilter, branchFilter, pageSize]);
-
-  const totalPages = useMemo(() => {
-    if (!enablePagination || pageSize === "ALL") return 1;
-    return Math.max(1, Math.ceil(filtered.length / pageSize));
-  }, [enablePagination, pageSize, filtered.length]);
-
-  const safePage = Math.min(currentPage, totalPages);
-  const startIndex = !enablePagination || pageSize === "ALL" ? 0 : (safePage - 1) * pageSize;
-  const displayRows = useMemo(() => {
-    if (!enablePagination || pageSize === "ALL") return filtered;
-    return filtered.slice(startIndex, startIndex + pageSize);
-  }, [enablePagination, pageSize, filtered, startIndex]);
-
-  const pageNumbers = useMemo(() => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => i + 1);
-    }
-    const pages: (number | "...")[] = [1];
-    const start = Math.max(2, safePage - 1);
-    const end = Math.min(totalPages - 1, safePage + 1);
-    if (start > 2) pages.push("...");
-    for (let p = start; p <= end; p++) pages.push(p);
-    if (end < totalPages - 1) pages.push("...");
-    pages.push(totalPages);
-    return pages;
-  }, [totalPages, safePage]);
+  const pagination = useTablePagination(filtered, enablePagination ? defaultPageSize : "ALL");
+  const displayRows = enablePagination ? pagination.paginatedItems : filtered;
+  const startIndex = enablePagination ? pagination.startIndex : 0;
 
   async function handleFileUpload(fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -1186,27 +1159,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               </select>
             )}
             {enablePagination && (
-              <div className="inline-flex items-center gap-1.5">
-                <label htmlFor={`pagesize-${moduleSlug}`} className="text-xs font-semibold text-slate-600">
-                  Tampilkan:
-                </label>
-                <select
-                  id={`pagesize-${moduleSlug}`}
-                  aria-label="Jumlah baris per halaman"
-                  value={String(pageSize)}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setPageSize(val === "ALL" ? "ALL" : Number(val));
-                  }}
-                  className="px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold text-[#0B1F3A] cursor-pointer"
-                >
-                  <option value="10">10</option>
-                  <option value="20">20</option>
-                  <option value="50">50</option>
-                  <option value="100">100</option>
-                  <option value="ALL">Semua</option>
-                </select>
-              </div>
+              <PageSizeSelect
+                id={`pagesize-${moduleSlug}`}
+                value={pagination.pageSize}
+                onChange={pagination.setPageSize}
+              />
             )}
             <span className="text-xs text-slate-600 font-semibold">
               {filtered.length.toLocaleString("id-ID")} data
@@ -1303,83 +1260,17 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         </div>
 
         {/* Bar Pagination */}
-        {enablePagination && !loading && filtered.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-            <div className="text-slate-600 font-medium">
-              Menampilkan{" "}
-              <span className="font-bold text-[#0B1F3A] tabular-nums">
-                {(startIndex + 1).toLocaleString("id-ID")}–
-                {Math.min(startIndex + displayRows.length, filtered.length).toLocaleString("id-ID")}
-              </span>{" "}
-              dari{" "}
-              <span className="font-bold text-[#0B1F3A] tabular-nums">
-                {filtered.length.toLocaleString("id-ID")}
-              </span>{" "}
-              data
-            </div>
-
-            {pageSize !== "ALL" && totalPages > 1 && (
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(1)}
-                  disabled={safePage <= 1}
-                  aria-label="Halaman pertama"
-                  className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[#0B1F3A] font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  «
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={safePage <= 1}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[#0B1F3A] font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  Sebelumnya
-                </button>
-
-                {pageNumbers.map((pn, idx) =>
-                  pn === "..." ? (
-                    <span key={`dots-${idx}`} className="px-2 py-1 text-slate-400 select-none">
-                      ...
-                    </span>
-                  ) : (
-                    <button
-                      key={pn}
-                      type="button"
-                      onClick={() => setCurrentPage(pn)}
-                      aria-current={safePage === pn ? "page" : undefined}
-                      className={`min-w-[30px] px-2 py-1.5 rounded-lg border font-semibold tabular-nums cursor-pointer transition-colors ${
-                        safePage === pn
-                          ? "bg-[#0B1F3A] text-white border-[#0B1F3A]"
-                          : "bg-white text-[#0B1F3A] border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {pn}
-                    </button>
-                  )
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={safePage >= totalPages}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[#0B1F3A] font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  Berikutnya
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(totalPages)}
-                  disabled={safePage >= totalPages}
-                  aria-label="Halaman terakhir"
-                  className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[#0B1F3A] font-semibold hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  »
-                </button>
-              </div>
-            )}
-          </div>
+        {enablePagination && !loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
         )}
       </div>
 

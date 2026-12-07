@@ -13,6 +13,8 @@ import {
   Link2,
 } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 type VisitType = "VISIT" | "CANVASING";
 type VisitStatus = "TERJADWAL" | "SELESAI" | "BATAL";
@@ -511,6 +513,8 @@ export default function VisitCanvasingPage() {
     });
   }, [items, filterDate, todayStr, tomorrowStr, filterStatus, filterType, debouncedSearch]);
 
+  const pagination = useTablePagination(filtered, 20);
+
   const canEdit = viewer?.role === "SALES" || viewer?.role === "ADMIN";
   const isSalesRole = viewer?.role === "SALES";
 
@@ -914,12 +918,12 @@ export default function VisitCanvasingPage() {
                 <tr>
                   <td colSpan={canEdit ? 10 : 9} className="p-6 text-center text-slate-500">Belum ada jadwal visit / canvasing sesuai filter.</td>
                 </tr>
-              ) : filtered.map((it, idx) => {
+              ) : pagination.paginatedItems.map((it, idx) => {
                 const hasGps = it.checkin_lat != null && it.checkin_lng != null;
                 const checkinTimeStr = formatCheckinTime(it.checkin_at);
                 return (
                   <tr key={it.id} className="border-b hover:bg-slate-50/70 align-top">
-                    <td className="p-2.5">{idx + 1}</td>
+                    <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
                     <td className="p-2.5">
                       <div className="font-semibold text-[#0B1F3A]">{it.visit_date}</div>
                       <div className="text-[11px] text-slate-500">{String(it.visit_time).slice(0, 5)}</div>
@@ -1070,6 +1074,20 @@ export default function VisitCanvasingPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Preview Bukti */}

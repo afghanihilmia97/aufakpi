@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { UserCog, Plus, X } from "lucide-react";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface FinAccountUser {
   id: string;
@@ -14,6 +16,7 @@ interface FinAccountUser {
 
 export default function FinanceUsersPage() {
   const [accounts, setAccounts] = useState<FinAccountUser[]>([]);
+  const pagination = useTablePagination(accounts, 20);
   const [viewerRole, setViewerRole] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -190,7 +193,7 @@ export default function FinanceUsersPage() {
             ) : accounts.length === 0 ? (
               <tr><td colSpan={5} className="p-6 text-center text-slate-500">Belum ada akun Divisi Finance.</td></tr>
             ) : (
-              accounts.map((a) => {
+              pagination.paginatedItems.map((a) => {
                 const canEdit = isAdmin || a.role === "STAFF_FINANCE";
                 return (
                   <tr key={a.id} className="border-b hover:bg-slate-50/70">
@@ -220,6 +223,20 @@ export default function FinanceUsersPage() {
             )}
           </tbody>
         </table>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

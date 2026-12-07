@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Wallet, Plus, Search, X, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 
@@ -100,6 +102,8 @@ export default function ArPembayaranPage() {
         .includes(q)
     );
   }, [payments, search]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   const totals = useMemo(() => {
     const cash = filtered.reduce((acc, p) => acc + Number(p.amount || 0), 0);
@@ -330,10 +334,13 @@ export default function ArPembayaranPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari no invoice, klien, metode..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
           </div>
+          <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Filter cabang" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
             <option value="ALL">Semua Cabang ({branches.length})</option>
             {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
           </select>
+          <PageSizeSelect id="ar-pembayaran-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -357,7 +364,7 @@ export default function ArPembayaranPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={canDelete ? 9 : 8} className="p-6 text-center text-slate-500">Belum ada pembayaran tercatat.</td></tr>
               ) : (
-                filtered.map((p) => (
+                pagination.paginatedItems.map((p) => (
                   <tr key={p.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5 font-semibold">{p.payment_date}</td>
                     <td className="p-2.5 font-mono font-bold text-[#0B1F3A]">{p.invoice_number}</td>
@@ -388,6 +395,18 @@ export default function ArPembayaranPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Preview Bukti */}

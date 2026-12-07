@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { CreditCard, Plus, X, CheckCircle2 } from "lucide-react";
 import { formatRupiahFin } from "@/lib/finance-helpers";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface AccountItem { id: string; name: string; branch_name: string; current_balance: number; }
@@ -35,6 +37,7 @@ export default function FinanceHutangApPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [rows, setRows] = useState<PayableRow[]>([]);
+  const pagination = useTablePagination(rows, 20);
   const [viewerRole, setViewerRole] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -245,7 +248,7 @@ export default function FinanceHutangApPage() {
             ) : rows.length === 0 ? (
               <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada tagihan supplier.</td></tr>
             ) : (
-              rows.map((b) => (
+              pagination.paginatedItems.map((b) => (
                 <tr key={b.id} className="border-b hover:bg-slate-50/70">
                   <td className="p-2.5">
                     <div className="font-mono font-bold text-[#0B1F3A]">{b.bill_number}</div>
@@ -283,6 +286,20 @@ export default function FinanceHutangApPage() {
             )}
           </tbody>
         </table>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

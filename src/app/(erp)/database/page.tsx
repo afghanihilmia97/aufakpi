@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookUser, Download, Lock, Phone, RotateCcw, Search, Upload } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface DatabaseItem {
   id: string;
@@ -438,6 +440,7 @@ export default function DatabasePage() {
 
   const isSalesRole = viewer?.role === "SALES";
   const canEdit = viewer?.role === "SALES" || viewer?.role === "ADMIN";
+  const pagination = useTablePagination(filtered, 20);
   const hasActiveFilter = filterSalesId !== "ALL" || filterSource !== "ALL" || search.trim() !== "";
 
   function resetFilters() {
@@ -821,11 +824,11 @@ export default function DatabasePage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((it, idx) => {
+                pagination.paginatedItems.map((it, idx) => {
                   const waHref = formatWaLink(it.phone);
                   return (
                     <tr key={it.id} className="border-b border-slate-200/80 hover:bg-slate-50/80">
-                      <td className="p-3 text-slate-600">{idx + 1}</td>
+                      <td className="p-3 text-slate-600">{pagination.startIndex + idx + 1}</td>
                       <td className="p-3 text-slate-700">{it.input_date}</td>
                       {!isSalesRole && (
                         <td className="p-3 font-semibold text-[#0B1F3A]">{it.sales?.name || "-"}</td>
@@ -900,6 +903,20 @@ export default function DatabasePage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
     </div>
   );

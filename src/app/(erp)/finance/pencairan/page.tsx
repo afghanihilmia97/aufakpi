@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { HandCoins, CheckCircle2, X, Calendar } from "lucide-react";
 import { formatRupiahFin } from "@/lib/finance-helpers";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface AccountItem { id: string; name: string; branch_name: string; current_balance: number; }
 interface ClaimRow {
@@ -42,6 +44,7 @@ export default function FinancePencairanPage() {
   const [period, setPeriod] = useState(getCurrentYm);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [claims, setClaims] = useState<ClaimRow[]>([]);
+  const pagination = useTablePagination(claims, 20);
   const [payrollSummary, setPayrollSummary] = useState<PayrollSummaryRow[]>([]);
   const [payrollHistory, setPayrollHistory] = useState<PayrollHistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -257,7 +260,7 @@ export default function FinancePencairanPage() {
               ) : claims.length === 0 ? (
                 <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada pengajuan claim operasional.</td></tr>
               ) : (
-                claims.map((c) => (
+                pagination.paginatedItems.map((c) => (
                   <tr key={c.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5">{c.claim_date}</td>
                     <td className="p-2.5 font-semibold text-[#0B1F3A]">{c.technician_name}</td>
@@ -291,6 +294,20 @@ export default function FinancePencairanPage() {
               )}
             </tbody>
           </table>
+          {!loading && (
+            <TablePaginationBar
+              currentPage={pagination.currentPage}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              startIndex={pagination.startIndex}
+              endIndex={pagination.endIndex}
+              pageSize={pagination.pageSize}
+              onPageChange={pagination.setCurrentPage}
+              onPageSizeChange={pagination.setPageSize}
+              showPageSizeSelect={true}
+              className="px-0 pb-0"
+            />
+          )}
         </div>
       )}
 

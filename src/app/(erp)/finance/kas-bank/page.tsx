@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Landmark, Plus, X, Image as ImageIcon, Calendar } from "lucide-react";
 import { FIN_CATEGORY_LABELS, formatRupiahFin } from "@/lib/finance-helpers";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 interface FinAccount {
@@ -37,6 +39,7 @@ export default function FinanceKasBankPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [accounts, setAccounts] = useState<FinAccount[]>([]);
   const [txs, setTxs] = useState<FinTx[]>([]);
+  const pagination = useTablePagination(txs, 20);
   const [viewerRole, setViewerRole] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -321,6 +324,7 @@ export default function FinanceKasBankPage() {
               <option value="ALL">Semua Rekening / Kas</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
+            <PageSizeSelect id="fin-kas-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
           </div>
         </div>
 
@@ -345,7 +349,7 @@ export default function FinanceKasBankPage() {
               ) : txs.length === 0 ? (
                 <tr><td colSpan={canDelete ? 9 : 8} className="p-6 text-center text-slate-500">Belum ada mutasi pada periode ini.</td></tr>
               ) : (
-                txs.map((t) => (
+                pagination.paginatedItems.map((t) => (
                   <tr key={t.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5 font-semibold">{t.tx_date}</td>
                     <td className="p-2.5">{t.account_name}</td>
@@ -372,6 +376,18 @@ export default function FinanceKasBankPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {previewUrl && (

@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FileSignature, Plus, Search, X, Calculator, CheckCircle2, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem {
   id: string;
@@ -154,6 +156,8 @@ export default function ArKontrakPage() {
         .includes(q)
     );
   }, [contracts, search]);
+
+  const pagination = useTablePagination(filteredContracts, 20);
 
   function resetForm() {
     setEditingId(null);
@@ -479,10 +483,13 @@ export default function ArKontrakPage() {
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
                 <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari klien, SN, tipe mesin, PIC..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
               </div>
+              <div className="flex flex-wrap items-center gap-2">
               <select aria-label="Filter cabang" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
                 <option value="ALL">Semua Cabang ({branches.length})</option>
                 {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
               </select>
+              <PageSizeSelect id="ar-kontrak-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -506,7 +513,7 @@ export default function ArKontrakPage() {
                   ) : filteredContracts.length === 0 ? (
                     <tr><td colSpan={9} className="p-6 text-center text-slate-500">Belum ada kontrak AR terdaftar.</td></tr>
                   ) : (
-                    filteredContracts.map((c) => (
+                    pagination.paginatedItems.map((c) => (
                       <tr key={c.id} className="border-b hover:bg-slate-50/70">
                         <td className="p-2.5 font-semibold text-[#0B1F3A]">
                           {c.client_name}
@@ -574,6 +581,18 @@ export default function ArKontrakPage() {
                 </tbody>
               </table>
             </div>
+            {!loading && (
+              <TablePaginationBar
+                currentPage={pagination.currentPage}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                startIndex={pagination.startIndex}
+                endIndex={pagination.endIndex}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setCurrentPage}
+                className="px-0 pb-0"
+              />
+            )}
           </div>
         </>
       )}

@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertOctagon, MessageCircle, ClipboardList, X, AlertTriangle, ShieldAlert } from "lucide-react";
 import { buildArReminderWaUrl, formatRupiahAr } from "@/lib/ar-helpers";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 
@@ -102,6 +104,8 @@ export default function ArPiutangMacetPage() {
       return true;
     });
   }, [rows, agingTab]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   async function handleAddLog(e: React.FormEvent) {
     e.preventDefault();
@@ -239,7 +243,7 @@ export default function ArPiutangMacetPage() {
             ) : filtered.length === 0 ? (
               <tr><td colSpan={7} className="p-6 text-center text-slate-500">Tidak ada piutang macet pada kategori ini.</td></tr>
             ) : (
-              filtered.map((row) => {
+              pagination.paginatedItems.map((row) => {
                 const waUrl = buildArReminderWaUrl({
                   phone: row.pic_finance_phone,
                   clientName: row.client_name,
@@ -326,6 +330,20 @@ export default function ArPiutangMacetPage() {
             )}
           </tbody>
         </table>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Log Follow-Up */}

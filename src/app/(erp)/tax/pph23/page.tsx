@@ -13,6 +13,8 @@ import {
   X,
   Save,
 } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BupotRow {
   id: string;
@@ -87,6 +89,8 @@ export default function TaxPph23Page() {
   });
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const pagination = useTablePagination(rows, 20);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -307,6 +311,7 @@ export default function TaxPph23Page() {
           <option value="BELUM_MASUK">Belum Masuk</option>
           <option value="DITERIMA">Diterima</option>
         </select>
+        <PageSizeSelect id="tax-pph23-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
       </div>
 
       {error && <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-sm">{error}</div>}
@@ -339,7 +344,7 @@ export default function TaxPph23Page() {
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
+                pagination.paginatedItems.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-semibold text-slate-700 whitespace-nowrap">{r.tax_period}</td>
                     <td className="px-4 py-3">
@@ -418,6 +423,17 @@ export default function TaxPph23Page() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+          />
+        )}
       </div>
 
       {/* Modal Create/Edit */}

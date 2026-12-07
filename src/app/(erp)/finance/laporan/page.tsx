@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { FileBarChart2, Download, Calendar, ShieldCheck } from "lucide-react";
 import { formatRupiahFin } from "@/lib/finance-helpers";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface CashflowItem { key: string; label: string; amount: number; }
 interface BranchPnlRow {
@@ -39,6 +41,7 @@ export default function FinanceLaporanPage() {
   const [googleAdsRef, setGoogleAdsRef] = useState(0);
   const [branchPnl, setBranchPnl] = useState<BranchPnlRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
+  const pagination = useTablePagination(auditLogs, 20);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -211,7 +214,7 @@ export default function FinanceLaporanPage() {
               {auditLogs.length === 0 ? (
                 <tr><td colSpan={5} className="p-6 text-center text-slate-500">Belum ada catatan audit log keuangan.</td></tr>
               ) : (
-                auditLogs.map((l) => (
+                pagination.paginatedItems.map((l) => (
                   <tr key={l.id} className="border-b hover:bg-slate-50/70">
                     <td className="p-2.5 text-slate-500">{new Date(l.created_at).toLocaleString("id-ID")}</td>
                     <td className="p-2.5 font-semibold">{l.module}</td>
@@ -223,6 +226,18 @@ export default function FinanceLaporanPage() {
               )}
             </tbody>
           </table>
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            onPageSizeChange={pagination.setPageSize}
+            showPageSizeSelect={true}
+            className="px-0 pb-0"
+          />
         </div>
       )}
     </div>

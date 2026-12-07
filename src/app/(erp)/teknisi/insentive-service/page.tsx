@@ -18,6 +18,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface IncentiveRow {
   id: string;
@@ -233,6 +235,8 @@ export default function InsentiveServicePage() {
     const usedIds = new Set(incentives.map((i) => i.service_call_id).filter(Boolean));
     return serviceCalls.filter((c) => !usedIds.has(c.id));
   }, [serviceCalls, incentives]);
+
+  const pagination = useTablePagination(filteredIncentives, 20);
 
   async function handleAutoSync() {
     setSyncing(true);
@@ -707,6 +711,7 @@ export default function InsentiveServicePage() {
                 className="pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs w-64 sm:w-72"
               />
             </div>
+            <PageSizeSelect id="insentive-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
             <button
               type="button"
               onClick={openCreateModal}
@@ -743,7 +748,7 @@ export default function InsentiveServicePage() {
                   </td>
                 </tr>
               ) : (
-                filteredIncentives.map((row) => {
+                pagination.paginatedItems.map((row) => {
                   const isBusy = busyId === row.id;
                   return (
                     <tr key={row.id} className="border-b border-slate-100 hover:bg-slate-50">
@@ -826,6 +831,17 @@ export default function InsentiveServicePage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+          />
+        )}
       </section>
 
       {/* Modal Input / Edit Insentive Service dari Data Service Call */}

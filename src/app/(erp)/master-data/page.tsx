@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem {
   id: string;
@@ -20,6 +22,7 @@ interface AccountRow {
 
 export default function MasterDataPage() {
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
+  const pagination = useTablePagination(accounts, 20);
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
@@ -406,7 +409,7 @@ export default function MasterDataPage() {
             </tr>
           </thead>
           <tbody>
-            {accounts.map((a) => {
+            {pagination.paginatedItems.map((a) => {
               const assignedBranches = a.branches || [];
               return (
                 <tr key={a.id} className="border-b hover:bg-slate-50/70">
@@ -478,6 +481,18 @@ export default function MasterDataPage() {
             })}
           </tbody>
         </table>
+        <TablePaginationBar
+          currentPage={pagination.currentPage}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.totalItems}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          pageSize={pagination.pageSize}
+          onPageChange={pagination.setCurrentPage}
+          onPageSizeChange={pagination.setPageSize}
+          showPageSizeSelect={true}
+          className="px-0 pb-0"
+        />
       </div>
     </div>
   );

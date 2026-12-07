@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   Clock,
 } from "lucide-react";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface SptRow {
   id: string;
@@ -69,6 +71,8 @@ export default function TaxSptPage() {
   });
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const pagination = useTablePagination(rows, 20);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -262,6 +266,7 @@ export default function TaxSptPage() {
             <option key={t.value} value={t.value}>{t.label}</option>
           ))}
         </select>
+        <PageSizeSelect id="tax-spt-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
         {filterPeriod && (
           <button
             type="button"
@@ -303,7 +308,7 @@ export default function TaxSptPage() {
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
+                pagination.paginatedItems.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-semibold text-[#0B1F3A] whitespace-nowrap">{r.tax_period}</td>
                     <td className="px-4 py-3 font-medium text-slate-800 whitespace-nowrap">
@@ -374,6 +379,17 @@ export default function TaxSptPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+          />
+        )}
       </div>
 
       {/* Modal Create / Edit */}

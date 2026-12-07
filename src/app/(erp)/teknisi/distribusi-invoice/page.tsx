@@ -13,6 +13,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { YearMonthFilter, formatPeriodSuffix } from "@/components/teknisi/MonthPeriodFilter";
+import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { useTablePagination } from "@/hooks/useTablePagination";
 
 interface BranchItem { id: string; code: string; name: string; }
 
@@ -173,6 +175,8 @@ export default function TeknisiDistribusiInvoicePage() {
     const diterima = filtered.filter((r) => r.status === "DITERIMA_KLIEN").length;
     return { total, menunggu, diantar, diterima };
   }, [filtered]);
+
+  const pagination = useTablePagination(filtered, 20);
 
   function resetForm() {
     setEditingId(null);
@@ -569,6 +573,7 @@ export default function TeknisiDistribusiInvoicePage() {
               <option value="ALL">Semua Cabang ({branches.length})</option>
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
             </select>
+            <PageSizeSelect id="distribusi-invoice-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
           </div>
         </div>
 
@@ -594,11 +599,11 @@ export default function TeknisiDistribusiInvoicePage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={10} className="p-6 text-center text-slate-500">Belum ada tugas distribusi pada filter ini.</td></tr>
               ) : (
-                filtered.map((r, idx) => {
+                pagination.paginatedItems.map((r, idx) => {
                   const badge = STATUS_BADGE[r.status] || STATUS_BADGE.MENUNGGU_ANTAR;
                   return (
                     <tr key={r.id} className="border-b hover:bg-slate-50/70 align-top">
-                      <td className="p-2.5">{idx + 1}</td>
+                      <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
                       <td className="p-2.5 font-semibold">{r.assigned_date}</td>
                       <td className="p-2.5">
                         <div className="font-mono font-bold text-[#0B1F3A]">{r.invoice_number}</div>
@@ -691,6 +696,18 @@ export default function TeknisiDistribusiInvoicePage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
       {/* Modal Serah Terima (Ramah Mobile untuk Teknisi Lapangan) */}
