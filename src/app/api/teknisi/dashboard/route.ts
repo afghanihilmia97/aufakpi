@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
-import { matchesYearMonth } from "@/lib/month-filter";
+import { extractYearAndMonth, matchesAnyYearMonth, matchesYearMonth } from "@/lib/month-filter";
 
 function getServiceSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -29,11 +29,11 @@ export async function GET(request: Request) {
   const branchDb = getServiceSupabase() || supabase;
 
   const fetchAllMachines = async () => {
-    const rows: { id: string; category: string; branch_name: string }[] = [];
+    const rows: { id: string; category: string; branch_name: string; start_date?: string | null; created_at?: string | null }[] = [];
     for (let from = 0; from < 10000; from += 1000) {
       const { data, error } = await supabase
         .from("tech_rental_machines")
-        .select("id, category, branch_name")
+        .select("id, category, branch_name, start_date, created_at")
         .range(from, from + 999);
       if (error || !data || data.length === 0) break;
       rows.push(...data);
@@ -82,9 +82,19 @@ export async function GET(request: Request) {
     return !isFiltered || (b || "").toLowerCase() === branchParam.toLowerCase();
   };
 
-  const scopedMachines = scope.unrestricted
-    ? allMachines
-    : allMachines.filter((m) => isBranchNameAllowed(scope, m.branch_name));
+  const availableYearsSet = new Set<string>();
+  for (const m of allMachines) {
+    const y1 = extractYearAndMonth(m.start_date).year;
+    const y2 = extractYearAndMonth(m.created_at).year;
+    if (y1) availableYearsSet.add(y1);
+    else if (y2) availableYearsSet.add(y2);
+  }
+  const availableYears = Array.from(availableYearsSet).sort((a, b) => Number(b) - Number(a));
+
+  const scopedMachines = allMachines.filter((m) => {
+    if (!scope.unrestricted && !isBranchNameAllowed(scope, m.branch_name)) return false;
+    return matchesAnyYearMonth(m as unknown as Record<string, unknown>, ["start_date", "created_at"], yearParam, monthParam);
+  });
   const filteredMachines = scopedMachines.filter((m) => matchBranch(m.branch_name));
   const filteredTechs = allTechs.filter((t) => {
     const rel = t.branch as unknown as { id?: string; name?: string } | { id?: string; name?: string }[] | null;
@@ -191,6 +201,7 @@ export async function GET(request: Request) {
       role: profile.role,
       allowed_branches: scope.unrestricted ? null : scope.allowedBranchNames,
     },
+    availableYears,
     branches,
     kpi: {
       totalMachines: filteredMachines.length,

@@ -178,8 +178,9 @@ export function formatPeriodSuffix(year: string, month: string): string {
 
 export function buildYearOptions(extraYears: string[] = []): string[] {
   const currentYear = new Date().getFullYear();
+  const minYear = Math.min(2020, currentYear - 5);
   const set = new Set<string>();
-  for (let y = currentYear + 1; y >= currentYear - 4; y--) {
+  for (let y = currentYear + 1; y >= minYear; y--) {
     set.add(String(y));
   }
   for (const ey of extraYears) {

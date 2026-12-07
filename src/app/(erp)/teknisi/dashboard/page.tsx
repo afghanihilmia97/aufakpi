@@ -43,6 +43,7 @@ interface DashboardResponse {
     role: string;
     allowed_branches: string[] | null;
   };
+  availableYears?: string[];
   branches: BranchItem[];
   kpi: {
     totalMachines: number;
@@ -147,6 +148,7 @@ export default function TeknisiDashboardPage() {
             month={month}
             onYearChange={setYear}
             onMonthChange={setMonth}
+            extraYears={data?.availableYears || []}
           />
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-slate-500" aria-hidden="true" />
@@ -236,7 +238,11 @@ export default function TeknisiDashboardPage() {
             BW: <span className="font-bold text-[#0B1F3A]">{kpi?.bwMachines ?? 0}</span> | Color:{" "}
             <span className="font-bold text-sky-700">{kpi?.colorMachines ?? 0}</span>
           </div>
-          {hasPeriodFilter && <div className="text-[11px] text-slate-400 mt-0.5">Armada aktif saat ini</div>}
+          {hasPeriodFilter && (
+            <div className="text-[11px] text-sky-700 font-semibold mt-0.5">
+              Periode: {periodLabel}
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl border border-emerald-200 p-5">
@@ -250,7 +256,7 @@ export default function TeknisiDashboardPage() {
           <div className="text-xs text-slate-600 mt-1">
             Dari total {kpi?.totalTechnicians ?? 0} teknisi terdaftar
           </div>
-          {hasPeriodFilter && <div className="text-[11px] text-slate-400 mt-0.5">Armada aktif saat ini</div>}
+          {hasPeriodFilter && <div className="text-[11px] text-slate-400 mt-0.5">Teknisi aktif saat ini</div>}
         </div>
 
         <div className="bg-white rounded-2xl border border-amber-200 p-5">

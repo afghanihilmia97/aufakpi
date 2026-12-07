@@ -11,6 +11,8 @@ export default function MesinSewaPage() {
       subtitle="Data armada mesin fotocopy sewa aktif (BW & Color) di seluruh cabang."
       csvFilename="mesin-sewa"
       branchFilterMode="branch_name"
+      enablePagination={true}
+      defaultPageSize={20}
       fields={[
         { key: "sn", label: "Serial Number (SN)", type: "text", required: true, placeholder: "Contoh: RFG123456" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", required: true, placeholder: "Contoh: Canon iR ADV 4545" },
