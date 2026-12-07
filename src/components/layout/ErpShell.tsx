@@ -44,6 +44,7 @@ import {
   AlertOctagon,
   Globe,
   BarChart3,
+  CalendarCheck,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -152,6 +153,7 @@ const TECH_GROUPS: NavGroup[] = [
       { href: "/teknisi/lembur", label: "Monitoring Lembur", icon: Clock, roles: TECH_ALL_ROLES },
       { href: "/teknisi/data-teknisi", label: "Data Teknisi", icon: HardHat, roles: TECH_LEAD_ROLES },
       { href: "/teknisi/claim-operasional", label: "Claim Operasional", icon: Receipt, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/visit-cabang", label: "Jadwal Visit Cabang", icon: CalendarCheck, roles: TECH_LEAD_ROLES },
       { href: "/teknisi/cabang", label: "Data Cabang", icon: Building2, roles: TECH_MANAGER_ROLES },
       { href: "/teknisi/users-akses", label: "Users & Akses", icon: UserCog, roles: TECH_MANAGER_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TECH_ALL_ROLES },
