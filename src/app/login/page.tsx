@@ -27,15 +27,17 @@ export default function LoginPage() {
       return;
     }
     const target =
-      json.role === "MANAGER_FINANCE" || json.role === "STAFF_FINANCE"
-        ? "/finance/dashboard"
-        : json.role === "MANAGER_AR" || json.role === "STAFF_AR"
-          ? "/ar/dashboard"
-          : json.role === "MANAGER_TEKNISI" || json.role === "KEPALA_TEKNISI"
-            ? "/teknisi/dashboard"
-            : json.role === "TEKNISI"
-              ? "/teknisi/service-call"
-              : "/dashboard";
+      json.role === "ADMINISTRASI"
+        ? "/administrasi/dashboard"
+        : json.role === "MANAGER_FINANCE" || json.role === "STAFF_FINANCE"
+          ? "/finance/dashboard"
+          : json.role === "MANAGER_AR" || json.role === "STAFF_AR"
+            ? "/ar/dashboard"
+            : json.role === "MANAGER_TEKNISI" || json.role === "KEPALA_TEKNISI"
+              ? "/teknisi/dashboard"
+              : json.role === "TEKNISI"
+                ? "/teknisi/service-call"
+                : "/dashboard";
     router.push(target);
     router.refresh();
   }

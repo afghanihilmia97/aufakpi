@@ -51,6 +51,8 @@ import {
   HandCoins,
   FileBarChart2,
   Send,
+  FolderArchive,
+  Car,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -232,6 +234,34 @@ const FIN_GROUPS: NavGroup[] = [
   },
 ];
 
+const ADM_ALL_ROLES = ["ADMIN", "ADMINISTRASI"];
+
+const ADM_GROUPS: NavGroup[] = [
+  {
+    id: "adm-analitik",
+    title: "Analitik Administrasi",
+    items: [
+      { href: "/administrasi/dashboard", label: "Dashboard Admin & GA", icon: LayoutDashboard, roles: ADM_ALL_ROLES },
+    ],
+  },
+  {
+    id: "adm-operasional",
+    title: "Dokumen & GA",
+    items: [
+      { href: "/administrasi/surat-jalan", label: "PO, Surat Jalan & BAST", icon: Truck, roles: ADM_ALL_ROLES },
+      { href: "/administrasi/arsip-surat", label: "Arsip & Nomor Surat", icon: FolderArchive, roles: ADM_ALL_ROLES },
+      { href: "/administrasi/aset-ga", label: "Aset & Kendaraan GA", icon: Car, roles: ADM_ALL_ROLES },
+    ],
+  },
+  {
+    id: "adm-akses",
+    title: "Akun",
+    items: [
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ADM_ALL_ROLES },
+    ],
+  },
+];
+
 function isItemActive(path: string, href: string): boolean {
   if (href === "/marketing") return path === "/marketing";
   return path === href || path.startsWith(href + "/");
@@ -250,18 +280,21 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     profile.role === "TEKNISI";
   const isArOnlyRole = profile.role === "MANAGER_AR" || profile.role === "STAFF_AR";
   const isFinOnlyRole = profile.role === "MANAGER_FINANCE" || profile.role === "STAFF_FINANCE";
+  const isAdmOnlyRole = profile.role === "ADMINISTRASI";
   const canAccessAr = isAdmin || isArOnlyRole;
 
   const [arBadDebtCount, setArBadDebtCount] = useState<number>(0);
 
-  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance">(() =>
-    pathname.startsWith("/finance")
-      ? "finance"
-      : pathname.startsWith("/ar")
-        ? "ar"
-        : pathname.startsWith("/teknisi")
-          ? "teknisi"
-          : "sales"
+  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance" | "adm">(() =>
+    pathname.startsWith("/administrasi")
+      ? "adm"
+      : pathname.startsWith("/finance")
+        ? "finance"
+        : pathname.startsWith("/ar")
+          ? "ar"
+          : pathname.startsWith("/teknisi")
+            ? "teknisi"
+            : "sales"
   );
 
   // Sinkronkan tab Admin otomatis mengikuti URL aktif
@@ -269,13 +302,15 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     setPendingHref(null);
     if (isAdmin) {
       setAdminTab(
-        pathname.startsWith("/finance")
-          ? "finance"
-          : pathname.startsWith("/ar")
-            ? "ar"
-            : pathname.startsWith("/teknisi")
-              ? "teknisi"
-              : "sales"
+        pathname.startsWith("/administrasi")
+          ? "adm"
+          : pathname.startsWith("/finance")
+            ? "finance"
+            : pathname.startsWith("/ar")
+              ? "ar"
+              : pathname.startsWith("/teknisi")
+                ? "teknisi"
+                : "sales"
       );
     }
   }, [pathname, isAdmin]);
@@ -333,22 +368,33 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     [profile.role]
   );
 
+  const visibleAdmGroups = useMemo(
+    () =>
+      ADM_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
   const activeGroups = useMemo(() => {
+    if (isAdmOnlyRole) return visibleAdmGroups;
     if (isFinOnlyRole) return visibleFinGroups;
     if (isArOnlyRole) return visibleArGroups;
     if (isTechOnlyRole) return visibleTechGroups;
     if (isAdmin) {
+      if (adminTab === "adm") return visibleAdmGroups;
       if (adminTab === "finance") return visibleFinGroups;
       if (adminTab === "ar") return visibleArGroups;
       if (adminTab === "teknisi") return visibleTechGroups;
       return visibleSalesGroups;
     }
     return visibleSalesGroups;
-  }, [isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
+  }, [isAdmOnlyRole, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS];
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS];
     for (const g of allGroups) {
       if (g.items.some((it) => isItemActive(pathname, it.href))) {
         initial[g.id] = true;
@@ -375,19 +421,21 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   }, [pathname, activeGroups]);
 
   const allAllowedItems = useMemo(() => {
-    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups].flatMap((g) => g.items);
+    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups].flatMap((g) => g.items);
     return combined;
-  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups]);
+  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups]);
 
-  const defaultHome = isFinOnlyRole
-    ? "/finance/dashboard"
-    : isArOnlyRole
-      ? "/ar/dashboard"
-      : profile.role === "TEKNISI"
-        ? "/teknisi/service-call"
-        : isTechOnlyRole
-          ? "/teknisi/dashboard"
-          : "/dashboard";
+  const defaultHome = isAdmOnlyRole
+    ? "/administrasi/dashboard"
+    : isFinOnlyRole
+      ? "/finance/dashboard"
+      : isArOnlyRole
+        ? "/ar/dashboard"
+        : profile.role === "TEKNISI"
+          ? "/teknisi/service-call"
+          : isTechOnlyRole
+            ? "/teknisi/dashboard"
+            : "/dashboard";
   const isRouteAllowed =
     pathname === "/" || allAllowedItems.some((m) => isItemActive(pathname, m.href));
 
@@ -426,13 +474,15 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             <div className="min-w-0">
               <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
               <p className="text-[11px] text-sky-300 leading-tight truncate">
-                {isFinOnlyRole || (isAdmin && adminTab === "finance")
-                  ? "Finance & Treasury"
-                  : isArOnlyRole || (isAdmin && adminTab === "ar")
-                    ? "Account Receivable"
-                    : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
-                      ? "Technical Operations"
-                      : "Enterprise ERP System"}
+                {isAdmOnlyRole || (isAdmin && adminTab === "adm")
+                  ? "Administrasi & GA"
+                  : isFinOnlyRole || (isAdmin && adminTab === "finance")
+                    ? "Finance & Treasury"
+                    : isArOnlyRole || (isAdmin && adminTab === "ar")
+                      ? "Account Receivable"
+                      : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
+                        ? "Technical Operations"
+                        : "Enterprise ERP System"}
               </p>
             </div>
           </div>
@@ -446,27 +496,28 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           </button>
         </div>
 
-        {/* Tab Switcher 4 Divisi (Khusus ADMIN) */}
+        {/* Tab Switcher 5 Divisi (Khusus ADMIN) */}
         {isAdmin && (
           <div className="px-2.5 pt-2.5 pb-2 border-b border-white/10 shrink-0">
             <div
               role="tablist"
               aria-label="Pilih divisi menu"
-              className="grid grid-cols-4 gap-1 rounded-xl bg-white/10 p-1"
+              className="flex flex-wrap gap-1 rounded-xl bg-white/10 p-1"
             >
               {[
                 { key: "sales", label: "Sales" },
                 { key: "teknisi", label: "Teknisi" },
                 { key: "ar", label: "AR" },
                 { key: "finance", label: "Finance" },
+                { key: "adm", label: "Admin & GA" },
               ].map((t) => (
                 <button
                   key={t.key}
                   type="button"
                   role="tab"
                   aria-selected={adminTab === t.key}
-                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance")}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm")}
+                  className={`flex-1 min-w-[30%] py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
                     adminTab === t.key
                       ? "bg-sky-500 text-white shadow-sm"
                       : "text-slate-200 hover:bg-white/10"
