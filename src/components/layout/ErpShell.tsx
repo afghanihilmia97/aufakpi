@@ -42,6 +42,8 @@ import {
   FileText,
   Wallet,
   AlertOctagon,
+  Globe,
+  BarChart3,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -78,6 +80,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     items: [
       { href: "/pipeline", label: "Pipeline Sales", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/asisten-sales", label: "Asisten Sales", icon: Sparkles, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/marketing/google-ads", label: "Info Iklan Google Ads", icon: BarChart3, roles: ["SALES"] },
       { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
       { href: "/visit-canvasing", label: "Visit / Canvasing", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
@@ -92,6 +95,8 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     title: "Marketing",
     items: [
       { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },
+      { href: "/marketing/artikel-web", label: "Update Artikel Web", icon: Globe, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
+      { href: "/marketing/google-ads", label: "Iklan Google Ads", icon: BarChart3, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/ranking-marketing", label: "Ranking Marketing", icon: Award, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/perhitungan-marketing", label: "Perhitungan Ranking", icon: Settings, roles: ["ADMIN", "MANAGER_MARKETING"] },
@@ -186,6 +191,7 @@ const AR_GROUPS: NavGroup[] = [
 ];
 
 function isItemActive(path: string, href: string): boolean {
+  if (href === "/marketing") return path === "/marketing";
   return path === href || path.startsWith(href + "/");
 }
 
