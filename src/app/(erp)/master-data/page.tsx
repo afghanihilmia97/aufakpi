@@ -196,6 +196,7 @@ export default function MasterDataPage() {
             <option value="TAX">Tax (Pajak)</option>
             <option value="REGIONAL_1">Regional 1</option>
             <option value="REGIONAL_2">Regional 2</option>
+            <option value="HRD">HRD</option>
           </select>
           <input
             type="text"
