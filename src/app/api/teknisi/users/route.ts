@@ -144,13 +144,13 @@ export async function GET(request: Request) {
 
   if (assignableMode) {
     const scope = await getTechBranchScope(profile);
-    if (!scope.unrestricted && scope.allowedBranchIds.length > 0) {
-      const allowedSet = new Set(scope.allowedBranchIds);
-      merged = merged.filter(
-        (u) =>
-          u.branch_ids.length === 0 ||
-          u.branch_ids.some((bid) => allowedSet.has(bid))
-      );
+    if (!scope.unrestricted) {
+      if (scope.allowedBranchIds.length === 0) {
+        merged = [];
+      } else {
+        const allowedSet = new Set(scope.allowedBranchIds);
+        merged = merged.filter((u) => u.branch_ids.some((bid) => allowedSet.has(bid)));
+      }
     }
   }
 
@@ -181,14 +181,20 @@ export async function POST(request: Request) {
 
   const resolvedBranchIds = Array.from(
     new Set(
-      parsed.data.role === "KEPALA_TEKNISI" && Array.isArray(parsed.data.branch_ids)
+      Array.isArray(parsed.data.branch_ids) && parsed.data.branch_ids.length > 0
         ? parsed.data.branch_ids
         : parsed.data.branch_id
           ? [parsed.data.branch_id]
           : []
     )
   );
-  const primaryBranchId = resolvedBranchIds[0] || parsed.data.branch_id || null;
+  if (resolvedBranchIds.length === 0) {
+    return NextResponse.json(
+      { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi." },
+      { status: 400 }
+    );
+  }
+  const primaryBranchId = resolvedBranchIds[0] || null;
 
   const nipUpper = parsed.data.nip.toUpperCase();
   const internalEmail = `${nipUpper.toLowerCase()}@nip.local`;
@@ -319,21 +325,24 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const effectiveRole = parsed.data.role || targetUser.role;
   const hasBranchUpdate = parsed.data.branch_ids !== undefined || parsed.data.branch_id !== undefined;
   const resolvedBranchIds = hasBranchUpdate
     ? Array.from(
         new Set(
-          effectiveRole === "KEPALA_TEKNISI" && Array.isArray(parsed.data.branch_ids)
+          Array.isArray(parsed.data.branch_ids)
             ? parsed.data.branch_ids
             : parsed.data.branch_id
               ? [parsed.data.branch_id]
-              : Array.isArray(parsed.data.branch_ids) && parsed.data.branch_ids[0]
-                ? [parsed.data.branch_ids[0]]
-                : []
+              : []
         )
       )
     : null;
+  if (resolvedBranchIds !== null && resolvedBranchIds.length === 0) {
+    return NextResponse.json(
+      { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi." },
+      { status: 400 }
+    );
+  }
   const primaryBranchId = resolvedBranchIds !== null ? resolvedBranchIds[0] || null : undefined;
 
   const authUpdates: { email?: string; password?: string; user_metadata?: Record<string, unknown> } = {};

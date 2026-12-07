@@ -13,6 +13,7 @@ import {
   FileCheck2,
   Receipt,
   Cog,
+  AlertTriangle,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -37,6 +38,10 @@ interface BranchItem {
 }
 
 interface DashboardResponse {
+  viewer?: {
+    role: string;
+    allowed_branches: string[] | null;
+  };
   branches: BranchItem[];
   kpi: {
     totalMachines: number;
@@ -135,7 +140,7 @@ export default function TeknisiDashboardPage() {
             onChange={(e) => setBranch(e.target.value)}
             className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] cursor-pointer"
           >
-            <option value="ALL">Semua Cabang ({data?.branches.length || 12})</option>
+            <option value="ALL">Semua Cabang ({data?.branches.length ?? 0})</option>
             {(data?.branches || []).map((b) => (
               <option key={b.id} value={b.name}>
                 {b.name} ({b.code})
@@ -175,6 +180,21 @@ export default function TeknisiDashboardPage() {
           ))}
         </div>
       )}
+
+      {!loading &&
+        data &&
+        (data.viewer?.role === "TEKNISI" || data.viewer?.role === "KEPALA_TEKNISI") &&
+        data.branches.length === 0 && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-xs font-semibold text-amber-900 flex items-start gap-2.5"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users &amp; Akses.
+            </span>
+          </div>
+        )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">

@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 
+const optUuid = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable().optional());
+
 const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
   password: z.string().min(6, "Password minimal 6 karakter"),
@@ -11,7 +13,20 @@ const createAccountSchema = z.object({
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
   regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
+  branch_id: optUuid,
+  branch_ids: z.array(z.string().uuid()).optional(),
 });
+
+async function syncUserBranches(admin: ReturnType<typeof getAdminSupabase>, userId: string, branchIds: string[]) {
+  const uniqueIds = Array.from(new Set(branchIds.filter(Boolean)));
+  const { error: delErr } = await admin.from("tech_user_branches").delete().eq("user_id", userId);
+  if (delErr) return;
+  if (uniqueIds.length > 0) {
+    await admin
+      .from("tech_user_branches")
+      .insert(uniqueIds.map((branch_id) => ({ user_id: userId, branch_id })));
+  }
+}
 
 function getAdminSupabase() {
   return createClient(
@@ -25,8 +40,49 @@ export async function GET() {
   const profile = await getSessionProfile();
   if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const admin = getAdminSupabase();
-  const { data, error } = await admin.from("users").select("id, nip, full_name, role, is_active, created_at").order("created_at", { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const [usersRes, techsRes, ubRes] = await Promise.all([
+    admin.from("users").select("id, nip, full_name, role, is_active, created_at").order("created_at", { ascending: false }),
+    admin
+      .from("tech_technicians")
+      .select("user_id, branch_id, branch:branch_id(id, code, name)")
+      .not("user_id", "is", null),
+    admin
+      .from("tech_user_branches")
+      .select("user_id, branch_id, branch:branch_id(id, code, name)"),
+  ]);
+  if (usersRes.error) return NextResponse.json({ error: usersRes.error.message }, { status: 500 });
+
+  type BranchSummary = { id: string; code: string; name: string };
+  const techBranchByUser = new Map<string, BranchSummary | null>();
+  for (const t of techsRes.data || []) {
+    if (!t.user_id) continue;
+    const rel = t.branch as unknown as BranchSummary | BranchSummary[] | null;
+    techBranchByUser.set(t.user_id, Array.isArray(rel) ? rel[0] || null : rel);
+  }
+  const branchesByUser = new Map<string, BranchSummary[]>();
+  if (!ubRes.error && Array.isArray(ubRes.data)) {
+    for (const row of ubRes.data) {
+      if (!row.user_id) continue;
+      const rel = row.branch as unknown as BranchSummary | BranchSummary[] | null;
+      const bObj = Array.isArray(rel) ? rel[0] || null : rel;
+      if (!bObj) continue;
+      const list = branchesByUser.get(row.user_id) || [];
+      if (!list.some((b) => b.id === bObj.id)) list.push(bObj);
+      branchesByUser.set(row.user_id, list);
+    }
+  }
+
+  const data = (usersRes.data || []).map((u) => {
+    const multi = branchesByUser.get(u.id) || [];
+    const fallback = techBranchByUser.get(u.id) || null;
+    const finalBranches = multi.length > 0 ? multi : fallback ? [fallback] : [];
+    return {
+      ...u,
+      branch_ids: finalBranches.map((b) => b.id),
+      branches: finalBranches,
+    };
+  });
+
   return NextResponse.json({ data });
 }
 
@@ -54,6 +110,26 @@ export async function POST(request: Request) {
   if (profile!.role === "MANAGER_TEKNISI" && parsed.data.role !== "TEKNISI" && parsed.data.role !== "KEPALA_TEKNISI") {
     return NextResponse.json({ error: "Manager Teknisi hanya dapat membuat akun Kepala Teknisi atau Teknisi." }, { status: 403 });
   }
+
+  const isTechScopedRole = parsed.data.role === "TEKNISI" || parsed.data.role === "KEPALA_TEKNISI";
+  const resolvedBranchIds = isTechScopedRole
+    ? Array.from(
+        new Set(
+          Array.isArray(parsed.data.branch_ids) && parsed.data.branch_ids.length > 0
+            ? parsed.data.branch_ids
+            : parsed.data.branch_id
+              ? [parsed.data.branch_id]
+              : []
+        )
+      )
+    : [];
+  if (isTechScopedRole && resolvedBranchIds.length === 0) {
+    return NextResponse.json(
+      { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi." },
+      { status: 400 }
+    );
+  }
+  const primaryBranchId = resolvedBranchIds[0] || null;
 
   const nipUpper = parsed.data.nip.toUpperCase();
   // Email internal sintetis agar login cukup NIP + Password, sedangkan password tetap di-hash aman oleh Supabase Auth
@@ -118,9 +194,11 @@ export async function POST(request: Request) {
     await admin.from("tech_technicians").insert({
       user_id: authCreated.user.id,
       name: parsed.data.full_name,
+      branch_id: primaryBranchId,
       employment_status: "Tetap",
       is_active: true,
     });
+    await syncUserBranches(admin, authCreated.user.id, resolvedBranchIds);
   }
 
   await logAudit({
@@ -154,13 +232,30 @@ export async function PATCH(request: Request) {
   const profile = await getSessionProfile();
   if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { id, nip, password, is_active } = await request.json();
+  const { id, nip, password, is_active, branch_id, branch_ids } = await request.json();
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
   if (id === profile!.id && is_active === false) {
     return NextResponse.json({ error: "Tidak dapat menonaktifkan akun Admin sendiri." }, { status: 400 });
   }
 
   const admin = getAdminSupabase();
+  const hasBranchUpdate = branch_ids !== undefined || branch_id !== undefined;
+  let resolvedBranchIds: string[] | null = null;
+  if (hasBranchUpdate) {
+    const rawIds: string[] = Array.isArray(branch_ids)
+      ? branch_ids.map((x: unknown) => String(x)).filter(Boolean)
+      : branch_id
+        ? [String(branch_id)]
+        : [];
+    resolvedBranchIds = Array.from(new Set(rawIds));
+    if (resolvedBranchIds.length === 0) {
+      return NextResponse.json(
+        { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi." },
+        { status: 400 }
+      );
+    }
+  }
+
   const authUpdates: { email?: string; password?: string } = {};
   const userUpdates: Record<string, unknown> = {};
 
@@ -187,6 +282,34 @@ export async function PATCH(request: Request) {
     if (uErr) return NextResponse.json({ error: uErr.message }, { status: 500 });
   }
 
-  await logAudit({ actor: profile!, action: "UPDATE", entity_type: "users", entity_id: id, new_data: userUpdates });
+  if (resolvedBranchIds !== null) {
+    const primaryBranchId = resolvedBranchIds[0] || null;
+    const { data: linkedTech } = await admin
+      .from("tech_technicians")
+      .select("id")
+      .eq("user_id", id)
+      .maybeSingle();
+    if (linkedTech?.id) {
+      await admin.from("tech_technicians").update({ branch_id: primaryBranchId }).eq("id", linkedTech.id);
+    } else {
+      const { data: uRow } = await admin.from("users").select("full_name, is_active").eq("id", id).maybeSingle();
+      await admin.from("tech_technicians").insert({
+        user_id: id,
+        name: uRow?.full_name || "Teknisi",
+        branch_id: primaryBranchId,
+        employment_status: "Tetap",
+        is_active: uRow?.is_active ?? true,
+      });
+    }
+    await syncUserBranches(admin, id, resolvedBranchIds);
+  }
+
+  await logAudit({
+    actor: profile!,
+    action: "UPDATE",
+    entity_type: "users",
+    entity_id: id,
+    new_data: { ...userUpdates, ...(resolvedBranchIds !== null ? { branch_ids: resolvedBranchIds } : {}) },
+  });
   return NextResponse.json({ updated: true });
 }

@@ -102,16 +102,15 @@ export default function TeknisiUsersAksesPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setStatusMsg("");
     setErrorMsg("");
+    const branchIdsToSend = form.branch_ids.length > 0 ? form.branch_ids : form.branch_id ? [form.branch_id] : [];
+    if (branchIdsToSend.length === 0) {
+      setErrorMsg("Pilih minimal 1 wilayah cabang sebelum membuat akun.");
+      return;
+    }
+    setSaving(true);
     try {
-      const isKepala = form.role === "KEPALA_TEKNISI";
-      const branchIdsToSend = isKepala
-        ? form.branch_ids
-        : form.branch_id
-          ? [form.branch_id]
-          : [];
       const res = await fetch("/api/teknisi/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -142,16 +141,16 @@ export default function TeknisiUsersAksesPage() {
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
     if (!editing) return;
-    setSaving(true);
     setStatusMsg("");
     setErrorMsg("");
+    const branchIdsToSend =
+      editing.branch_ids.length > 0 ? editing.branch_ids : editing.branch_id ? [editing.branch_id] : [];
+    if (branchIdsToSend.length === 0) {
+      setErrorMsg("Pilih minimal 1 wilayah cabang sebelum menyimpan perubahan.");
+      return;
+    }
+    setSaving(true);
     try {
-      const isKepala = editing.role === "KEPALA_TEKNISI";
-      const branchIdsToSend = isKepala
-        ? editing.branch_ids
-        : editing.branch_id
-          ? [editing.branch_id]
-          : [];
       const payload: Record<string, unknown> = {
         id: editing.id,
         nip: editing.nip,
@@ -245,7 +244,7 @@ export default function TeknisiUsersAksesPage() {
           <UserCog className="w-6 h-6 text-sky-600" aria-hidden="true" /> Users &amp; Akses Divisi Teknisi
         </h1>
         <p className="text-sm text-slate-600">
-          Kelola akun login NIP &amp; Password khusus Kepala Teknisi (mendukung Multi-Cabang wilayah) dan Teknisi lapangan.
+          Kelola akun login NIP &amp; Password serta pengaturan wilayah cabang untuk Kepala Teknisi dan Teknisi lapangan.
         </p>
       </div>
 
@@ -306,12 +305,8 @@ export default function TeknisiUsersAksesPage() {
                   ...prev,
                   role: nextRole,
                   branch_ids:
-                    nextRole === "KEPALA_TEKNISI"
-                      ? prev.branch_ids.length > 0
-                        ? prev.branch_ids
-                        : prev.branch_id
-                          ? [prev.branch_id]
-                          : []
+                    prev.branch_ids.length > 0
+                      ? prev.branch_ids
                       : prev.branch_id
                         ? [prev.branch_id]
                         : [],
@@ -336,26 +331,9 @@ export default function TeknisiUsersAksesPage() {
               className="w-full px-3 py-2 rounded-xl border text-xs"
             />
           </div>
-          {form.role === "TEKNISI" ? (
-            <div>
-              <label htmlFor="u-branch" className="block text-[11px] font-semibold text-slate-600 mb-1">Cabang (Opsional)</label>
-              <select
-                id="u-branch"
-                value={form.branch_id}
-                onChange={(e) => setForm({ ...form, branch_id: e.target.value, branch_ids: e.target.value ? [e.target.value] : [] })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-              >
-                <option value="">Belum ditentukan</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
-              Wilayah: {form.branch_ids.length} cabang dipilih
-            </div>
-          )}
+          <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
+            Wilayah: {form.branch_ids.length} cabang dipilih
+          </div>
           <div>
             <label htmlFor="u-nip" className="block text-[11px] font-semibold text-slate-600 mb-1">NIP (min 3)</label>
             <input
@@ -392,66 +370,69 @@ export default function TeknisiUsersAksesPage() {
           </button>
         </div>
 
-        {/* Multi-Select Cabang Wilayah khusus KEPALA_TEKNISI */}
-        {form.role === "KEPALA_TEKNISI" && (
-          <div className="p-4 rounded-xl bg-[#F4F8FC] border border-indigo-200 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold text-[#0B1F3A]">
-                  Pilih Wilayah Cabang Kepala Teknisi ({form.branch_ids.length} cabang dipilih)
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Kepala Teknisi dapat membawahi lebih dari 1 cabang. Cabang pertama otomatis menjadi cabang utama.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((prev) => ({
-                      ...prev,
-                      branch_ids: branches.map((b) => b.id),
-                      branch_id: branches[0]?.id || "",
-                    }))
-                  }
-                  className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50 text-[11px] font-semibold cursor-pointer"
-                >
-                  Pilih Semua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm((prev) => ({ ...prev, branch_ids: [], branch_id: "" }))}
-                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
-                >
-                  Reset
-                </button>
-              </div>
+        {/* Multi-Select Cabang Wilayah untuk KEPALA_TEKNISI dan TEKNISI */}
+        <div className="p-4 rounded-xl bg-[#F4F8FC] border border-indigo-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-[#0B1F3A]">
+                {form.role === "KEPALA_TEKNISI"
+                  ? `Pilih Wilayah Cabang Kepala Teknisi (${form.branch_ids.length} cabang dipilih)`
+                  : `Pilih Wilayah Cabang Teknisi (${form.branch_ids.length} cabang dipilih)`}{" "}
+                <span className="text-rose-600">*</span>
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {form.role === "KEPALA_TEKNISI"
+                  ? "Kepala Teknisi dapat membawahi lebih dari 1 cabang. Cabang pertama otomatis menjadi cabang utama."
+                  : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
+              </p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {branches.map((b) => {
-                const checked = form.branch_ids.includes(b.id);
-                return (
-                  <label
-                    key={b.id}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
-                      checked
-                        ? "bg-indigo-50 border-indigo-500 text-[#0B1F3A] font-semibold"
-                        : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleFormBranch(b.id)}
-                      className="accent-indigo-600 cursor-pointer"
-                    />
-                    <span className="truncate">{b.name}</span>
-                  </label>
-                );
-              })}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    branch_ids: branches.map((b) => b.id),
+                    branch_id: branches[0]?.id || "",
+                  }))
+                }
+                className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50 text-[11px] font-semibold cursor-pointer"
+              >
+                Pilih Semua
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, branch_ids: [], branch_id: "" }))}
+                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+              >
+                Reset
+              </button>
             </div>
           </div>
-        )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            {branches.map((b) => {
+              const checked = form.branch_ids.includes(b.id);
+              return (
+                <label
+                  key={b.id}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition ${
+                    checked
+                      ? "bg-indigo-50 border-indigo-500 text-[#0B1F3A] font-semibold"
+                      : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleFormBranch(b.id)}
+                    className="accent-indigo-600 cursor-pointer"
+                  />
+                  <span className="truncate">{b.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </form>
 
       {/* Form Edit Inline */}
@@ -477,12 +458,8 @@ export default function TeknisiUsersAksesPage() {
                           ...prev,
                           role: nextRole,
                           branch_ids:
-                            nextRole === "KEPALA_TEKNISI"
-                              ? prev.branch_ids.length > 0
-                                ? prev.branch_ids
-                                : prev.branch_id
-                                  ? [prev.branch_id]
-                                  : []
+                            prev.branch_ids.length > 0
+                              ? prev.branch_ids
                               : prev.branch_id
                                 ? [prev.branch_id]
                                 : [],
@@ -507,32 +484,9 @@ export default function TeknisiUsersAksesPage() {
                 className="w-full px-3 py-1.5 rounded-lg border bg-white text-xs"
               />
             </div>
-            {editing.role === "TEKNISI" ? (
-              <div>
-                <label htmlFor="e-branch" className="block text-[11px] font-semibold text-amber-900 mb-1">Cabang</label>
-                <select
-                  id="e-branch"
-                  value={editing.branch_id}
-                  onChange={(e) =>
-                    setEditing({
-                      ...editing,
-                      branch_id: e.target.value,
-                      branch_ids: e.target.value ? [e.target.value] : [],
-                    })
-                  }
-                  className="w-full px-3 py-1.5 rounded-lg border bg-white text-xs cursor-pointer"
-                >
-                  <option value="">Belum ditentukan</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-amber-900">
-                Wilayah: {editing.branch_ids.length} cabang
-              </div>
-            )}
+            <div className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-amber-900">
+              Wilayah: {editing.branch_ids.length} cabang dipilih
+            </div>
             <div>
               <label htmlFor="e-nip" className="block text-[11px] font-semibold text-amber-900 mb-1">NIP</label>
               <input
@@ -575,62 +529,70 @@ export default function TeknisiUsersAksesPage() {
             </div>
           </div>
 
-          {editing.role === "KEPALA_TEKNISI" && (
-            <div className="p-3.5 rounded-xl bg-white border border-amber-200 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="p-3.5 rounded-xl bg-white border border-amber-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
                 <p className="text-xs font-bold text-[#0B1F3A]">
-                  Wilayah Cabang Dipegang ({editing.branch_ids.length} dipilih)
+                  {editing.role === "KEPALA_TEKNISI"
+                    ? `Pilih Wilayah Cabang Kepala Teknisi (${editing.branch_ids.length} cabang dipilih)`
+                    : `Pilih Wilayah Cabang Teknisi (${editing.branch_ids.length} cabang dipilih)`}{" "}
+                  <span className="text-rose-600">*</span>
                 </p>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditing((prev) =>
-                        prev
-                          ? { ...prev, branch_ids: branches.map((b) => b.id), branch_id: branches[0]?.id || "" }
-                          : prev
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50 text-[11px] font-semibold cursor-pointer"
-                  >
-                    Pilih Semua
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditing((prev) => (prev ? { ...prev, branch_ids: [], branch_id: "" } : prev))
-                    }
-                    className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                </div>
+                <p className="text-[11px] text-slate-500">
+                  {editing.role === "KEPALA_TEKNISI"
+                    ? "Kepala Teknisi dapat membawahi lebih dari 1 cabang. Cabang pertama otomatis menjadi cabang utama."
+                    : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
+                </p>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {branches.map((b) => {
-                  const checked = editing.branch_ids.includes(b.id);
-                  return (
-                    <label
-                      key={b.id}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs cursor-pointer transition ${
-                        checked
-                          ? "bg-indigo-50 border-indigo-500 text-[#0B1F3A] font-semibold"
-                          : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleEditBranch(b.id)}
-                        className="accent-indigo-600 cursor-pointer"
-                      />
-                      <span className="truncate">{b.name}</span>
-                    </label>
-                  );
-                })}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing((prev) =>
+                      prev
+                        ? { ...prev, branch_ids: branches.map((b) => b.id), branch_id: branches[0]?.id || "" }
+                        : prev
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50 text-[11px] font-semibold cursor-pointer"
+                >
+                  Pilih Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing((prev) => (prev ? { ...prev, branch_ids: [], branch_id: "" } : prev))
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                >
+                  Reset
+                </button>
               </div>
             </div>
-          )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+              {branches.map((b) => {
+                const checked = editing.branch_ids.includes(b.id);
+                return (
+                  <label
+                    key={b.id}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs cursor-pointer transition ${
+                      checked
+                        ? "bg-indigo-50 border-indigo-500 text-[#0B1F3A] font-semibold"
+                        : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleEditBranch(b.id)}
+                      className="accent-indigo-600 cursor-pointer"
+                    />
+                    <span className="truncate">{b.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         </form>
       )}
 
@@ -717,7 +679,9 @@ export default function TeknisiUsersAksesPage() {
                       </td>
                       <td className="p-2.5 whitespace-normal max-w-[260px]">
                         {assignedBranches.length === 0 ? (
-                          <span className="text-slate-400">-</span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                            Belum diatur
+                          </span>
                         ) : (
                           <div className="flex flex-wrap gap-1">
                             {assignedBranches.map((b) => (

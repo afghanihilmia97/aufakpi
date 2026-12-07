@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { TECH_MODULES } from "@/lib/teknisi-schemas";
+import { getTechBranchScope, isBranchIdAllowed, isBranchNameAllowed } from "@/lib/tech-branch-scope";
 import type { UserRole } from "@/types/database";
 
 const READ_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
@@ -48,6 +49,14 @@ export async function POST(request: Request, { params }: { params: { module: str
   }
   if (body.rows.length > 5000) {
     return NextResponse.json({ error: "Maksimal 5.000 baris per sekali import." }, { status: 400 });
+  }
+
+  const scope = await getTechBranchScope(profile);
+  if (!scope.unrestricted && scope.allowedBranchIds.length === 0 && scope.allowedBranchNames.length === 0) {
+    return NextResponse.json(
+      { error: "Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users & Akses." },
+      { status: 403 }
+    );
   }
 
   const supabase = createServerSupabase();
@@ -99,6 +108,22 @@ export async function POST(request: Request, { params }: { params: { module: str
     }
 
     const payload: Record<string, unknown> = { ...parsed.data };
+    if (!scope.unrestricted) {
+      if (mod.branchColumn && !isBranchNameAllowed(scope, payload[mod.branchColumn] ? String(payload[mod.branchColumn]) : null)) {
+        errors.push({
+          row: i + 1,
+          error: "Cabang berada di luar wilayah akses Anda",
+        });
+        continue;
+      }
+      if (params.module === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
+        errors.push({
+          row: i + 1,
+          error: "Cabang teknisi berada di luar wilayah akses Anda",
+        });
+        continue;
+      }
+    }
     if (params.module === "part-replacements") {
       const cStart = payload.counter_awal;
       const cEnd = payload.counter_akhir;

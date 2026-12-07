@@ -20,9 +20,8 @@ function getScopeDb() {
 /**
  * Mengambil daftar cabang yang diizinkan untuk user Divisi Teknisi:
  * - ADMIN & MANAGER_TEKNISI: unrestricted (semua cabang)
- * - KEPALA_TEKNISI: semua cabang di tech_user_branches (fallback ke tech_technicians.branch_id)
- * - TEKNISI: cabang di tech_user_branches (fallback ke tech_technicians.branch_id);
- *   FALLBACK WAJIB: jika kosong, kembalikan semua cabang aktif agar dropdown Cabang tidak pernah kosong.
+ * - KEPALA_TEKNISI & TEKNISI: HANYA cabang di tech_user_branches (fallback ke tech_technicians.branch_id).
+ *   Jika belum memiliki cabang ter-assign, kembalikan array kosong [] agar tidak pernah membocorkan data cabang lain.
  */
 export async function getTechBranchScope(profile: UserProfile): Promise<TechBranchScope> {
   if (profile.role === "ADMIN" || profile.role === "MANAGER_TEKNISI") {
@@ -73,24 +72,7 @@ export async function getTechBranchScope(profile: UserProfile): Promise<TechBran
     }
   }
 
-  // FALLBACK WAJIB untuk TEKNISI: jika belum ada cabang ter-assign, kembalikan semua cabang aktif
-  if (profile.role === "TEKNISI" && branchIdSet.size === 0) {
-    const { data: allActive } = await db
-      .from("tech_branches")
-      .select("id, name")
-      .eq("is_active", true)
-      .order("name", { ascending: true });
-    for (const b of allActive || []) {
-      if (b.id) branchIdSet.add(b.id);
-      if (b.name) branchNameSet.add(b.name.trim());
-    }
-    return {
-      unrestricted: true,
-      allowedBranchIds: Array.from(branchIdSet),
-      allowedBranchNames: Array.from(branchNameSet),
-    };
-  }
-
+  // Jika belum ada cabang ter-assign untuk KEPALA_TEKNISI / TEKNISI, kembalikan array kosong [] (isolasi ketat)
   return {
     unrestricted: false,
     allowedBranchIds: Array.from(branchIdSet),

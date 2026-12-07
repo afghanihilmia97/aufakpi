@@ -102,12 +102,11 @@ export async function GET(request: Request, { params }: { params: { module: stri
   if (params.module === "branches") {
     const adminDb = getServiceSupabase() || createServerSupabase();
     let bQuery = adminDb.from("tech_branches").select("*").order("name", { ascending: true });
-    if (!scope.unrestricted && scope.allowedBranchIds.length > 0) {
+    if (!scope.unrestricted) {
+      if (scope.allowedBranchIds.length === 0) {
+        return NextResponse.json({ data: [], viewer: viewerPayload });
+      }
       bQuery = bQuery.in("id", scope.allowedBranchIds);
-    } else if (!scope.unrestricted && profile.role === "TEKNISI") {
-      bQuery = bQuery.eq("is_active", true);
-    } else if (!scope.unrestricted) {
-      return NextResponse.json({ data: [], viewer: viewerPayload });
     }
     const { data: bData, error: bErr } = await bQuery;
     if (bErr) return NextResponse.json({ error: bErr.message }, { status: 500 });
@@ -217,10 +216,16 @@ export async function POST(request: Request, { params }: { params: { module: str
 
   const scope = await getTechBranchScope(profile);
   if (!scope.unrestricted) {
-    if (mod.branchColumn && payload[mod.branchColumn] && !isBranchNameAllowed(scope, String(payload[mod.branchColumn]))) {
+    if (scope.allowedBranchIds.length === 0 && scope.allowedBranchNames.length === 0) {
+      return NextResponse.json(
+        { error: "Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users & Akses." },
+        { status: 403 }
+      );
+    }
+    if (mod.branchColumn && !isBranchNameAllowed(scope, payload[mod.branchColumn] ? String(payload[mod.branchColumn]) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin menambah data di luar cabang wilayah Anda." }, { status: 403 });
     }
-    if (params.module === "technicians" && payload.branch_id && !isBranchIdAllowed(scope, String(payload.branch_id))) {
+    if (params.module === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin menambah teknisi di luar cabang wilayah Anda." }, { status: 403 });
     }
   }
@@ -347,12 +352,25 @@ export async function PATCH(request: Request, { params }: { params: { module: st
 
   const scope = await getTechBranchScope(profile);
   if (!scope.unrestricted) {
+    if (scope.allowedBranchIds.length === 0 && scope.allowedBranchNames.length === 0) {
+      return NextResponse.json(
+        { error: "Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users & Akses." },
+        { status: 403 }
+      );
+    }
     const existingRecord = existing as Record<string, unknown>;
-    if (mod.branchColumn && existingRecord[mod.branchColumn] && !isBranchNameAllowed(scope, String(existingRecord[mod.branchColumn]))) {
+    if (mod.branchColumn && !isBranchNameAllowed(scope, existingRecord[mod.branchColumn] ? String(existingRecord[mod.branchColumn]) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin mengubah data di luar cabang wilayah Anda." }, { status: 403 });
     }
-    if (params.module === "technicians" && existingRecord.branch_id && !isBranchIdAllowed(scope, String(existingRecord.branch_id))) {
+    if (params.module === "technicians" && !isBranchIdAllowed(scope, existingRecord.branch_id ? String(existingRecord.branch_id) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin mengubah teknisi di luar cabang wilayah Anda." }, { status: 403 });
+    }
+    const incomingData = parsed.data as Record<string, unknown>;
+    if (mod.branchColumn && incomingData[mod.branchColumn] !== undefined && !isBranchNameAllowed(scope, incomingData[mod.branchColumn] ? String(incomingData[mod.branchColumn]) : null)) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin memindahkan data ke cabang di luar wilayah Anda." }, { status: 403 });
+    }
+    if (params.module === "technicians" && incomingData.branch_id !== undefined && !isBranchIdAllowed(scope, incomingData.branch_id ? String(incomingData.branch_id) : null)) {
+      return NextResponse.json({ error: "Anda tidak memiliki izin memindahkan teknisi ke cabang di luar wilayah Anda." }, { status: 403 });
     }
   }
 

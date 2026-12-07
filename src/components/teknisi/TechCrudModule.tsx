@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
 import { invalidateCache } from "@/lib/client-cache";
 
@@ -254,15 +254,24 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       setBranches(loadedBranches);
       setRows((dataJson.data || []) as T[]);
       if (dataJson.viewer?.role) setViewerRole(dataJson.viewer.role);
+      else if (branchJson.viewer?.role) setViewerRole(branchJson.viewer.role);
 
       setForm((prev) => {
         const next = { ...prev };
         for (const f of fields) {
-          if (f.type === "branch_name" && !next[f.key] && loadedBranches[0]?.name) {
-            next[f.key] = loadedBranches[0].name;
+          if (f.type === "branch_name") {
+            if (loadedBranches.length === 1) {
+              next[f.key] = loadedBranches[0].name;
+            } else if (!next[f.key] && loadedBranches[0]?.name) {
+              next[f.key] = loadedBranches[0].name;
+            }
           }
-          if (f.type === "branch_id" && !next[f.key] && loadedBranches[0]?.id) {
-            next[f.key] = loadedBranches[0].id;
+          if (f.type === "branch_id") {
+            if (loadedBranches.length === 1) {
+              next[f.key] = loadedBranches[0].id;
+            } else if (!next[f.key] && loadedBranches[0]?.id) {
+              next[f.key] = loadedBranches[0].id;
+            }
           }
         }
         return next;
@@ -306,6 +315,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       ? isTechLead
       : canManage
     : isTechLead || viewerRole === "TEKNISI";
+  const hasNoAssignedBranch =
+    !loading && (viewerRole === "TEKNISI" || viewerRole === "KEPALA_TEKNISI") && branches.length === 0;
+  const hasBranchField = useMemo(
+    () => fields.some((f) => f.type === "branch_name" || f.type === "branch_id"),
+    [fields]
+  );
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -566,6 +581,19 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           )}
         </div>
       </div>
+
+      {/* Peringatan Wilayah Cabang Belum Diatur */}
+      {hasNoAssignedBranch && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-xs font-semibold text-amber-900 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users &amp; Akses.
+          </span>
+        </div>
+      )}
 
       {/* Summary Cards */}
       {summaryCards.length > 0 && (
@@ -961,10 +989,19 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
             </div>
           )}
 
+          {hasNoAssignedBranch && hasBranchField && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Wilayah cabang akun Anda belum diatur. Hubungi Manager Teknisi untuk mengatur cabang di menu Users &amp; Akses.
+              </span>
+            </div>
+          )}
+
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={saving || uploadingKey !== null}
+              disabled={saving || uploadingKey !== null || (hasNoAssignedBranch && hasBranchField)}
               className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             >
               {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "Simpan Data"}

@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+
+function getServiceSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
 
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
@@ -15,6 +23,7 @@ export async function GET(request: Request) {
 
   const scope = await getTechBranchScope(profile);
   const supabase = createServerSupabase();
+  const branchDb = getServiceSupabase() || supabase;
 
   const fetchAllMachines = async () => {
     const rows: { id: string; category: string; branch_name: string }[] = [];
@@ -41,7 +50,7 @@ export async function GET(request: Request) {
     serviceReportsRes,
     partReplacementsRes,
   ] = await Promise.all([
-    supabase.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
+    branchDb.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
     fetchAllMachines(),
     supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
     supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
@@ -155,6 +164,10 @@ export async function GET(request: Request) {
   );
 
   return NextResponse.json({
+    viewer: {
+      role: profile.role,
+      allowed_branches: scope.unrestricted ? null : scope.allowedBranchNames,
+    },
     branches,
     kpi: {
       totalMachines: filteredMachines.length,
