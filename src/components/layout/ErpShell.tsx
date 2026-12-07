@@ -95,6 +95,10 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     items: [
       { href: "/regional?reg=1", label: "Dashboard Regional 1", icon: MapIcon, roles: ["ADMIN"] },
       { href: "/regional?reg=2", label: "Dashboard Regional 2", icon: MapIcon, roles: ["ADMIN"] },
+      { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["ADMIN"] },
+      { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["ADMIN"] },
+      { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["ADMIN"] },
+      { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["ADMIN"] },
     ],
   },
   {
@@ -307,11 +311,25 @@ const TAX_GROUPS: NavGroup[] = [
 
 const REGIONAL_GROUPS: NavGroup[] = [
   {
-    id: "regional-dashboard",
-    title: "Dashboard Regional",
+    id: "regional-1-menu",
+    title: "Regional 1",
     items: [
-      { href: "/regional?reg=1", label: "Dashboard Regional 1", icon: MapIcon, roles: ["REGIONAL_1"] },
-      { href: "/regional?reg=2", label: "Dashboard Regional 2", icon: MapIcon, roles: ["REGIONAL_2"] },
+      { href: "/regional", label: "Dashboard Ringkasan", icon: LayoutDashboard, roles: ["REGIONAL_1"] },
+      { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_1"] },
+      { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_1"] },
+      { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_1"] },
+      { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_1"] },
+    ],
+  },
+  {
+    id: "regional-2-menu",
+    title: "Regional 2",
+    items: [
+      { href: "/regional", label: "Dashboard Ringkasan", icon: LayoutDashboard, roles: ["REGIONAL_2"] },
+      { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_2"] },
+      { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_2"] },
+      { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_2"] },
+      { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_2"] },
     ],
   },
   {
@@ -325,7 +343,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
 
 function isItemActive(path: string, href: string): boolean {
   const cleanHref = href.split("?")[0];
-  if (cleanHref === "/marketing") return path === "/marketing";
+  if (cleanHref === "/marketing" || cleanHref === "/regional") return path === cleanHref;
   return path === cleanHref || path.startsWith(cleanHref + "/");
 }
 
