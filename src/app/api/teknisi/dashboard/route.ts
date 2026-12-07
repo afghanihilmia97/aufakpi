@@ -52,6 +52,7 @@ export async function GET(request: Request) {
     pmRes,
     serviceReportsRes,
     partReplacementsRes,
+    distributionsRes,
   ] = await Promise.all([
     branchDb.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
     fetchAllMachines(),
@@ -62,6 +63,7 @@ export async function GET(request: Request) {
     supabase.from("tech_pm_reports").select("id, branch_name, created_at").limit(2000),
     supabase.from("tech_service_reports").select("id, branch_name, report_date, created_at").limit(2000),
     supabase.from("tech_part_replacements").select("id, branch_name, qty, created_at").limit(5000),
+    branchDb.from("tech_invoice_distributions").select("id, branch_name, status, assigned_date, billing_period, created_at").limit(5000),
   ]);
 
   const rawBranches = branchesRes.data || [];
@@ -75,6 +77,7 @@ export async function GET(request: Request) {
   const allPm = pmRes.data || [];
   const allServiceReports = serviceReportsRes.data || [];
   const allPartReplacements = partReplacementsRes.data || [];
+  const allDistributions = distributionsRes.data || [];
 
   const isFiltered = branchParam !== "ALL";
   const matchBranch = (b?: string | null) => {
@@ -134,6 +137,26 @@ export async function GET(request: Request) {
   const filteredParts = allPartReplacements.filter(
     (p) => matchBranch(p.branch_name) && matchesYearMonth(p.created_at, yearParam, monthParam)
   );
+  const filteredDistributions = allDistributions.filter((d) => {
+    if (!matchBranch(d.branch_name)) return false;
+    if (!yearParam && !monthParam) return true;
+    return (
+      matchesYearMonth(d.assigned_date, yearParam, monthParam) ||
+      matchesYearMonth(d.billing_period, yearParam, monthParam) ||
+      matchesAnyYearMonth(
+        d as unknown as Record<string, unknown>,
+        ["assigned_date", "billing_period", "created_at"],
+        yearParam,
+        monthParam
+      )
+    );
+  });
+
+  const totalDistribusi = filteredDistributions.length;
+  const diterimaCount = filteredDistributions.filter((d) => d.status === "DITERIMA_KLIEN").length;
+  const pendingCount = filteredDistributions.filter(
+    (d) => d.status === "MENUNGGU_ANTAR" || d.status === "DIANTAR"
+  ).length;
 
   const totalServiceAndPm = filteredReports.length + filteredPm.length;
   const totalPartReplacementsQty = filteredParts.reduce((acc, p) => acc + Number(p.qty || 0), 0);
@@ -221,6 +244,9 @@ export async function GET(request: Request) {
       totalServiceAndPm,
       totalPartReplacementsQty,
       totalPartReplacementsCount: filteredParts.length,
+      totalDistribusi,
+      diterimaCount,
+      pendingCount,
     },
     branchDistribution,
     categoryDistribution: [

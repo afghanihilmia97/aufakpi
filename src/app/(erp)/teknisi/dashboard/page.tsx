@@ -14,6 +14,7 @@ import {
   Receipt,
   Cog,
   AlertTriangle,
+  Send,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -63,6 +64,9 @@ interface DashboardResponse {
     totalServiceAndPm: number;
     totalPartReplacementsQty: number;
     totalPartReplacementsCount: number;
+    totalDistribusi?: number;
+    diterimaCount?: number;
+    pendingCount?: number;
   };
   branchDistribution: { branch: string; code: string; total: number; bw: number; color: number }[];
   categoryDistribution: { name: string; value: number }[];
@@ -425,6 +429,14 @@ export default function TeknisiDashboardPage() {
               </span>
               <span className="font-bold text-[#0B1F3A]">
                 {formatRupiah(kpi?.totalClaimsAmount ?? 0)} ({kpi?.pendingClaims ?? 0} pending)
+              </span>
+            </Link>
+            <Link href="/teknisi/distribusi-invoice" className="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition">
+              <span className="inline-flex items-center gap-2 font-semibold text-[#0B1F3A]">
+                <Send className="w-4 h-4 text-indigo-600" aria-hidden="true" /> Distribusi Invoice
+              </span>
+              <span className="font-bold text-[#0B1F3A] tabular-nums">
+                {kpi?.totalDistribusi ?? 0} ({kpi?.diterimaCount ?? 0} diterima / {kpi?.pendingCount ?? 0} pending)
               </span>
             </Link>
           </div>
