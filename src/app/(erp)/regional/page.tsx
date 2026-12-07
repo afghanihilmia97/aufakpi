@@ -38,6 +38,8 @@ import {
 interface RegionalDashboardData {
   regional: "Regional 1" | "Regional 2";
   regionalId: number;
+  viewerRole?: string;
+  canSwitchRegional?: boolean;
   availableYears: string[];
   branches: { id: string; code: string; name: string }[];
   kpi: {
@@ -137,6 +139,8 @@ function RegionalDashboardContent() {
   }, [loadData]);
 
   const kpi = data?.kpi;
+  const activeRegional = data?.regional || regional;
+  const canSwitch = data?.canSwitchRegional === true;
   const periodLabel = formatYearMonthLabel(year, month);
 
   function handleExportCsv() {
@@ -179,38 +183,45 @@ function RegionalDashboardContent() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 uppercase tracking-wider">
             <MapIcon className="w-4 h-4" aria-hidden="true" />
-            Executive Regional Overview (Khusus Admin)
+            Executive Regional Overview
           </div>
-          <h1 className="text-2xl font-bold text-[#0B1F3A] mt-0.5">Dashboard {regional}</h1>
+          <h1 className="text-2xl font-bold text-[#0B1F3A] mt-0.5">Dashboard {activeRegional}</h1>
           <p className="text-sm text-slate-500">
-            Ringkasan 12 KPI eksekutif lintas divisi pada wilayah {regional} ({periodLabel}).
+            Ringkasan 12 KPI eksekutif lintas divisi pada wilayah {activeRegional} ({periodLabel}).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Pill Toggle Regional 1 <-> Regional 2 */}
-          <div
-            role="tablist"
-            aria-label="Pilih Regional"
-            className="inline-flex rounded-xl bg-slate-200/80 p-1"
-          >
-            {(["Regional 1", "Regional 2"] as const).map((reg) => (
-              <button
-                key={reg}
-                type="button"
-                role="tab"
-                aria-selected={regional === reg}
-                onClick={() => switchRegional(reg)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  regional === reg
-                    ? "bg-[#0B1F3A] text-white shadow-sm"
-                    : "text-slate-700 hover:text-[#0B1F3A]"
-                }`}
-              >
-                {reg}
-              </button>
-            ))}
-          </div>
+          {/* Pill Toggle (khusus ADMIN) atau Badge Statis (untuk REGIONAL_1 & REGIONAL_2) */}
+          {canSwitch ? (
+            <div
+              role="tablist"
+              aria-label="Pilih Regional"
+              className="inline-flex rounded-xl bg-slate-200/80 p-1"
+            >
+              {(["Regional 1", "Regional 2"] as const).map((reg) => (
+                <button
+                  key={reg}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeRegional === reg}
+                  onClick={() => switchRegional(reg)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    activeRegional === reg
+                      ? "bg-[#0B1F3A] text-white shadow-sm"
+                      : "text-slate-700 hover:text-[#0B1F3A]"
+                  }`}
+                >
+                  {reg}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-bold shadow-sm">
+              <MapIcon className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+              {activeRegional}
+            </span>
+          )}
 
           <YearMonthFilter
             idPrefix="regional"

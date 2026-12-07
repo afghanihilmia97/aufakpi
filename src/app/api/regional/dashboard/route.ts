@@ -36,13 +36,20 @@ async function safeQuery<T>(promise: PromiseLike<{ data: T[] | null; error: unkn
 export async function GET(req: NextRequest) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasRole(profile, ["ADMIN"])) {
-    return NextResponse.json({ error: "Forbidden — khusus Admin" }, { status: 403 });
+  if (!hasRole(profile, ["ADMIN", "REGIONAL_1", "REGIONAL_2"])) {
+    return NextResponse.json({ error: "Forbidden — khusus Admin atau Akun Regional" }, { status: 403 });
   }
 
   const sp = req.nextUrl.searchParams;
   const regRaw = (sp.get("regional") || sp.get("reg") || "Regional 1").trim();
-  const isReg2 = regRaw === "2" || regRaw.toLowerCase() === "regional 2";
+
+  // KUNCI KETAT DI SERVER: akun REGIONAL_1 selalu dipaksa ke Regional 1, REGIONAL_2 selalu ke Regional 2
+  const isReg2 =
+    profile.role === "REGIONAL_1"
+      ? false
+      : profile.role === "REGIONAL_2"
+        ? true
+        : regRaw === "2" || regRaw.toLowerCase() === "regional 2";
   const regionalLabel: "Regional 1" | "Regional 2" = isReg2 ? "Regional 2" : "Regional 1";
   const regionalId = isReg2 ? 2 : 1;
 
@@ -311,6 +318,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     regional: regionalLabel,
     regionalId,
+    viewerRole: profile.role,
+    canSwitchRegional: profile.role === "ADMIN",
     availableYears,
     branches: regionalBranches.map((b) => ({ id: b.id, code: b.code, name: b.name })),
     kpi: {

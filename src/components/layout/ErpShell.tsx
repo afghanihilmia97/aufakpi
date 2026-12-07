@@ -305,6 +305,24 @@ const TAX_GROUPS: NavGroup[] = [
   },
 ];
 
+const REGIONAL_GROUPS: NavGroup[] = [
+  {
+    id: "regional-dashboard",
+    title: "Dashboard Regional",
+    items: [
+      { href: "/regional?reg=1", label: "Dashboard Regional 1", icon: MapIcon, roles: ["REGIONAL_1"] },
+      { href: "/regional?reg=2", label: "Dashboard Regional 2", icon: MapIcon, roles: ["REGIONAL_2"] },
+    ],
+  },
+  {
+    id: "regional-akun",
+    title: "Akun",
+    items: [
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ["REGIONAL_1", "REGIONAL_2"] },
+    ],
+  },
+];
+
 function isItemActive(path: string, href: string): boolean {
   const cleanHref = href.split("?")[0];
   if (cleanHref === "/marketing") return path === "/marketing";
@@ -327,6 +345,9 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   const isFinOnlyRole = profile.role === "MANAGER_FINANCE" || profile.role === "STAFF_FINANCE";
   const isAdmOnlyRole = profile.role === "ADMINISTRASI";
   const isTaxOnlyRole = profile.role === "TAX";
+  const isRegional1Role = profile.role === "REGIONAL_1";
+  const isRegional2Role = profile.role === "REGIONAL_2";
+  const isRegionalOnlyRole = isRegional1Role || isRegional2Role;
   const canAccessAr = isAdmin || isArOnlyRole;
 
   const [arBadDebtCount, setArBadDebtCount] = useState<number>(0);
@@ -442,7 +463,17 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     [profile.role]
   );
 
+  const visibleRegionalGroups = useMemo(
+    () =>
+      REGIONAL_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
   const activeGroups = useMemo(() => {
+    if (isRegionalOnlyRole) return visibleRegionalGroups;
     if (isTaxOnlyRole) return visibleTaxGroups;
     if (isAdmOnlyRole) return visibleAdmGroups;
     if (isManagerFinance) return finTab === "tax" ? visibleTaxGroups : visibleFinGroups;
@@ -458,11 +489,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
       return visibleSalesGroups;
     }
     return visibleSalesGroups;
-  }, [isTaxOnlyRole, isAdmOnlyRole, isManagerFinance, finTab, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleTaxGroups, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
+  }, [isRegionalOnlyRole, isTaxOnlyRole, isAdmOnlyRole, isManagerFinance, finTab, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleRegionalGroups, visibleTaxGroups, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS, ...TAX_GROUPS];
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS, ...TAX_GROUPS, ...REGIONAL_GROUPS];
     for (const g of allGroups) {
       if (g.items.some((it) => isItemActive(pathname, it.href))) {
         initial[g.id] = true;
@@ -489,23 +520,27 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   }, [pathname, activeGroups]);
 
   const allAllowedItems = useMemo(() => {
-    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups, ...visibleTaxGroups].flatMap((g) => g.items);
+    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups, ...visibleTaxGroups, ...visibleRegionalGroups].flatMap((g) => g.items);
     return combined;
-  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups, visibleTaxGroups]);
+  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups, visibleTaxGroups, visibleRegionalGroups]);
 
-  const defaultHome = isTaxOnlyRole
-    ? "/tax/dashboard"
-    : isAdmOnlyRole
-      ? "/administrasi/dashboard"
-      : isFinOnlyRole
-        ? "/finance/dashboard"
-        : isArOnlyRole
-          ? "/ar/dashboard"
-          : profile.role === "TEKNISI"
-            ? "/teknisi/service-call"
-            : isTechOnlyRole
-              ? "/teknisi/dashboard"
-              : "/dashboard";
+  const defaultHome = isRegional1Role
+    ? "/regional?reg=1"
+    : isRegional2Role
+      ? "/regional?reg=2"
+      : isTaxOnlyRole
+        ? "/tax/dashboard"
+        : isAdmOnlyRole
+          ? "/administrasi/dashboard"
+          : isFinOnlyRole
+            ? "/finance/dashboard"
+            : isArOnlyRole
+              ? "/ar/dashboard"
+              : profile.role === "TEKNISI"
+                ? "/teknisi/service-call"
+                : isTechOnlyRole
+                  ? "/teknisi/dashboard"
+                  : "/dashboard";
   const isRouteAllowed =
     pathname === "/" || allAllowedItems.some((m) => isItemActive(pathname, m.href));
 
@@ -544,17 +579,21 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             <div className="min-w-0">
               <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
               <p className="text-[11px] text-sky-300 leading-tight truncate">
-                {isTaxOnlyRole || (isAdmin && adminTab === "tax") || (isManagerFinance && finTab === "tax")
-                  ? "Perpajakan (Tax)"
-                  : isAdmOnlyRole || (isAdmin && adminTab === "adm")
-                    ? "Administrasi & GA"
-                    : isFinOnlyRole || (isAdmin && adminTab === "finance")
-                      ? "Finance & Treasury"
-                      : isArOnlyRole || (isAdmin && adminTab === "ar")
-                        ? "Account Receivable"
-                        : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
-                          ? "Technical Operations"
-                          : "Enterprise ERP System"}
+                {isRegional1Role
+                  ? "Executive Regional 1"
+                  : isRegional2Role
+                    ? "Executive Regional 2"
+                    : isTaxOnlyRole || (isAdmin && adminTab === "tax") || (isManagerFinance && finTab === "tax")
+                      ? "Perpajakan (Tax)"
+                      : isAdmOnlyRole || (isAdmin && adminTab === "adm")
+                        ? "Administrasi & GA"
+                        : isFinOnlyRole || (isAdmin && adminTab === "finance")
+                          ? "Finance & Treasury"
+                          : isArOnlyRole || (isAdmin && adminTab === "ar")
+                            ? "Account Receivable"
+                            : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
+                              ? "Technical Operations"
+                              : "Enterprise ERP System"}
               </p>
             </div>
           </div>

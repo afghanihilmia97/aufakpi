@@ -194,6 +194,8 @@ export default function MasterDataPage() {
             <option value="STAFF_FINANCE">Staff Finance</option>
             <option value="ADMINISTRASI">Administrasi</option>
             <option value="TAX">Tax (Pajak)</option>
+            <option value="REGIONAL_1">Regional 1</option>
+            <option value="REGIONAL_2">Regional 2</option>
           </select>
           <input
             type="text"
@@ -206,6 +208,10 @@ export default function MasterDataPage() {
           {isTechBranchRole(form.role) ? (
             <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
               Wilayah: {form.branch_ids.length} cabang dipilih
+            </div>
+          ) : form.role === "REGIONAL_1" || form.role === "REGIONAL_2" ? (
+            <div className="px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-semibold text-sky-900">
+              Wilayah: {form.role === "REGIONAL_1" ? "Regional 1" : "Regional 2"}
             </div>
           ) : (
             <select
@@ -417,7 +423,15 @@ export default function MasterDataPage() {
                   <td className="p-2.5 font-semibold">{a.full_name}</td>
                   <td className="p-2.5">{a.role}</td>
                   <td className="p-2.5 max-w-[260px]">
-                    {isTechBranchRole(a.role) ? (
+                    {a.role === "REGIONAL_1" ? (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-200 text-sky-900 text-[10px] font-bold">
+                        Regional 1
+                      </span>
+                    ) : a.role === "REGIONAL_2" ? (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-900 text-[10px] font-bold">
+                        Regional 2
+                      </span>
+                    ) : isTechBranchRole(a.role) ? (
                       assignedBranches.length === 0 ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
                           Belum diatur

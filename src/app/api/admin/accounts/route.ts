@@ -23,6 +23,8 @@ const createAccountSchema = z.object({
     "STAFF_FINANCE",
     "ADMINISTRASI",
     "TAX",
+    "REGIONAL_1",
+    "REGIONAL_2",
   ]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
@@ -258,7 +260,7 @@ export async function PATCH(request: Request) {
   const profile = await getSessionProfile();
   if (!hasRole(profile, ["ADMIN"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { id, nip, password, is_active, branch_id, branch_ids } = await request.json();
+  const { id, nip, password, is_active, role, branch_id, branch_ids } = await request.json();
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
   if (id === profile!.id && is_active === false) {
     return NextResponse.json({ error: "Tidak dapat menonaktifkan akun Admin sendiri." }, { status: 400 });
@@ -297,6 +299,9 @@ export async function PATCH(request: Request) {
   }
   if (typeof is_active === "boolean") {
     userUpdates.is_active = is_active;
+  }
+  if (role && createAccountSchema.shape.role.safeParse(role).success) {
+    userUpdates.role = role;
   }
 
   if (Object.keys(authUpdates).length > 0) {

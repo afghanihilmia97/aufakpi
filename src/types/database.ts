@@ -12,7 +12,9 @@ export type UserRole =
   | "MANAGER_FINANCE"
   | "STAFF_FINANCE"
   | "ADMINISTRASI"
-  | "TAX";
+  | "TAX"
+  | "REGIONAL_1"
+  | "REGIONAL_2";
 
 export type TransactionCategory =
   | "JUAL_BARU"
