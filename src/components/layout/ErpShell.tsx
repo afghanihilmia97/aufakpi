@@ -53,6 +53,11 @@ import {
   Send,
   FolderArchive,
   Car,
+  Percent,
+  FileOutput,
+  FileInput,
+  FileCheck,
+  Archive,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -262,6 +267,35 @@ const ADM_GROUPS: NavGroup[] = [
   },
 ];
 
+const TAX_ALL_ROLES = ["ADMIN", "MANAGER_FINANCE", "TAX"];
+
+const TAX_GROUPS: NavGroup[] = [
+  {
+    id: "tax-analitik",
+    title: "Analitik Pajak",
+    items: [
+      { href: "/tax/dashboard", label: "Dashboard Pajak", icon: Percent, roles: TAX_ALL_ROLES },
+    ],
+  },
+  {
+    id: "tax-faktur",
+    title: "PPN & PPh 23",
+    items: [
+      { href: "/tax/ppn-keluaran", label: "Faktur Pajak Keluaran", icon: FileOutput, roles: TAX_ALL_ROLES },
+      { href: "/tax/ppn-masukan", label: "Faktur Pajak Masukan", icon: FileInput, roles: TAX_ALL_ROLES },
+      { href: "/tax/pph23", label: "Bukti Potong PPh 23", icon: FileCheck, roles: TAX_ALL_ROLES },
+    ],
+  },
+  {
+    id: "tax-spt",
+    title: "SPT & Pelaporan",
+    items: [
+      { href: "/tax/spt", label: "Rekap PPh 21 & SPT", icon: Archive, roles: TAX_ALL_ROLES },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TAX_ALL_ROLES },
+    ],
+  },
+];
+
 function isItemActive(path: string, href: string): boolean {
   if (href === "/marketing") return path === "/marketing";
   return path === href || path.startsWith(href + "/");
@@ -279,41 +313,53 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     profile.role === "KEPALA_TEKNISI" ||
     profile.role === "TEKNISI";
   const isArOnlyRole = profile.role === "MANAGER_AR" || profile.role === "STAFF_AR";
+  const isManagerFinance = profile.role === "MANAGER_FINANCE";
   const isFinOnlyRole = profile.role === "MANAGER_FINANCE" || profile.role === "STAFF_FINANCE";
   const isAdmOnlyRole = profile.role === "ADMINISTRASI";
+  const isTaxOnlyRole = profile.role === "TAX";
   const canAccessAr = isAdmin || isArOnlyRole;
 
   const [arBadDebtCount, setArBadDebtCount] = useState<number>(0);
 
-  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance" | "adm">(() =>
-    pathname.startsWith("/administrasi")
-      ? "adm"
-      : pathname.startsWith("/finance")
-        ? "finance"
-        : pathname.startsWith("/ar")
-          ? "ar"
-          : pathname.startsWith("/teknisi")
-            ? "teknisi"
-            : "sales"
+  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance" | "adm" | "tax">(() =>
+    pathname.startsWith("/tax")
+      ? "tax"
+      : pathname.startsWith("/administrasi")
+        ? "adm"
+        : pathname.startsWith("/finance")
+          ? "finance"
+          : pathname.startsWith("/ar")
+            ? "ar"
+            : pathname.startsWith("/teknisi")
+              ? "teknisi"
+              : "sales"
   );
 
-  // Sinkronkan tab Admin otomatis mengikuti URL aktif
+  const [finTab, setFinTab] = useState<"finance" | "tax">(() =>
+    pathname.startsWith("/tax") ? "tax" : "finance"
+  );
+
+  // Sinkronkan tab Admin & Manager Finance otomatis mengikuti URL aktif
   useEffect(() => {
     setPendingHref(null);
     if (isAdmin) {
       setAdminTab(
-        pathname.startsWith("/administrasi")
-          ? "adm"
-          : pathname.startsWith("/finance")
-            ? "finance"
-            : pathname.startsWith("/ar")
-              ? "ar"
-              : pathname.startsWith("/teknisi")
-                ? "teknisi"
-                : "sales"
+        pathname.startsWith("/tax")
+          ? "tax"
+          : pathname.startsWith("/administrasi")
+            ? "adm"
+            : pathname.startsWith("/finance")
+              ? "finance"
+              : pathname.startsWith("/ar")
+                ? "ar"
+                : pathname.startsWith("/teknisi")
+                  ? "teknisi"
+                  : "sales"
       );
+    } else if (isManagerFinance) {
+      setFinTab(pathname.startsWith("/tax") ? "tax" : "finance");
     }
-  }, [pathname, isAdmin]);
+  }, [pathname, isAdmin, isManagerFinance]);
 
   // Muat badge jumlah piutang macet (>60 hari) untuk sidebar AR
   useEffect(() => {
@@ -377,12 +423,24 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     [profile.role]
   );
 
+  const visibleTaxGroups = useMemo(
+    () =>
+      TAX_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
   const activeGroups = useMemo(() => {
+    if (isTaxOnlyRole) return visibleTaxGroups;
     if (isAdmOnlyRole) return visibleAdmGroups;
+    if (isManagerFinance) return finTab === "tax" ? visibleTaxGroups : visibleFinGroups;
     if (isFinOnlyRole) return visibleFinGroups;
     if (isArOnlyRole) return visibleArGroups;
     if (isTechOnlyRole) return visibleTechGroups;
     if (isAdmin) {
+      if (adminTab === "tax") return visibleTaxGroups;
       if (adminTab === "adm") return visibleAdmGroups;
       if (adminTab === "finance") return visibleFinGroups;
       if (adminTab === "ar") return visibleArGroups;
@@ -390,11 +448,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
       return visibleSalesGroups;
     }
     return visibleSalesGroups;
-  }, [isAdmOnlyRole, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
+  }, [isTaxOnlyRole, isAdmOnlyRole, isManagerFinance, finTab, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleTaxGroups, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS];
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS, ...TAX_GROUPS];
     for (const g of allGroups) {
       if (g.items.some((it) => isItemActive(pathname, it.href))) {
         initial[g.id] = true;
@@ -421,21 +479,23 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   }, [pathname, activeGroups]);
 
   const allAllowedItems = useMemo(() => {
-    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups].flatMap((g) => g.items);
+    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups, ...visibleTaxGroups].flatMap((g) => g.items);
     return combined;
-  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups]);
+  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups, visibleTaxGroups]);
 
-  const defaultHome = isAdmOnlyRole
-    ? "/administrasi/dashboard"
-    : isFinOnlyRole
-      ? "/finance/dashboard"
-      : isArOnlyRole
-        ? "/ar/dashboard"
-        : profile.role === "TEKNISI"
-          ? "/teknisi/service-call"
-          : isTechOnlyRole
-            ? "/teknisi/dashboard"
-            : "/dashboard";
+  const defaultHome = isTaxOnlyRole
+    ? "/tax/dashboard"
+    : isAdmOnlyRole
+      ? "/administrasi/dashboard"
+      : isFinOnlyRole
+        ? "/finance/dashboard"
+        : isArOnlyRole
+          ? "/ar/dashboard"
+          : profile.role === "TEKNISI"
+            ? "/teknisi/service-call"
+            : isTechOnlyRole
+              ? "/teknisi/dashboard"
+              : "/dashboard";
   const isRouteAllowed =
     pathname === "/" || allAllowedItems.some((m) => isItemActive(pathname, m.href));
 
@@ -474,15 +534,17 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             <div className="min-w-0">
               <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
               <p className="text-[11px] text-sky-300 leading-tight truncate">
-                {isAdmOnlyRole || (isAdmin && adminTab === "adm")
-                  ? "Administrasi & GA"
-                  : isFinOnlyRole || (isAdmin && adminTab === "finance")
-                    ? "Finance & Treasury"
-                    : isArOnlyRole || (isAdmin && adminTab === "ar")
-                      ? "Account Receivable"
-                      : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
-                        ? "Technical Operations"
-                        : "Enterprise ERP System"}
+                {isTaxOnlyRole || (isAdmin && adminTab === "tax") || (isManagerFinance && finTab === "tax")
+                  ? "Perpajakan (Tax)"
+                  : isAdmOnlyRole || (isAdmin && adminTab === "adm")
+                    ? "Administrasi & GA"
+                    : isFinOnlyRole || (isAdmin && adminTab === "finance")
+                      ? "Finance & Treasury"
+                      : isArOnlyRole || (isAdmin && adminTab === "ar")
+                        ? "Account Receivable"
+                        : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
+                          ? "Technical Operations"
+                          : "Enterprise ERP System"}
               </p>
             </div>
           </div>
@@ -496,13 +558,13 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           </button>
         </div>
 
-        {/* Tab Switcher 5 Divisi (Khusus ADMIN) */}
+        {/* Tab Switcher 6 Divisi (Khusus ADMIN) */}
         {isAdmin && (
           <div className="px-2.5 pt-2.5 pb-2 border-b border-white/10 shrink-0">
             <div
               role="tablist"
               aria-label="Pilih divisi menu"
-              className="flex flex-wrap gap-1 rounded-xl bg-white/10 p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1"
             >
               {[
                 { key: "sales", label: "Sales" },
@@ -510,15 +572,47 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                 { key: "ar", label: "AR" },
                 { key: "finance", label: "Finance" },
                 { key: "adm", label: "Admin & GA" },
+                { key: "tax", label: "Tax" },
               ].map((t) => (
                 <button
                   key={t.key}
                   type="button"
                   role="tab"
                   aria-selected={adminTab === t.key}
-                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm")}
-                  className={`flex-1 min-w-[30%] py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm" | "tax")}
+                  className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
                     adminTab === t.key
+                      ? "bg-sky-500 text-white shadow-sm"
+                      : "text-slate-200 hover:bg-white/10"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab Switcher Finance & Tax (Khusus MANAGER_FINANCE) */}
+        {isManagerFinance && (
+          <div className="px-2.5 pt-2.5 pb-2 border-b border-white/10 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Pilih divisi Finance atau Tax"
+              className="grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1"
+            >
+              {[
+                { key: "finance", label: "Finance" },
+                { key: "tax", label: "Perpajakan (Tax)" },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={finTab === t.key}
+                  onClick={() => setFinTab(t.key as "finance" | "tax")}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                    finTab === t.key
                       ? "bg-sky-500 text-white shadow-sm"
                       : "text-slate-200 hover:bg-white/10"
                   }`}
