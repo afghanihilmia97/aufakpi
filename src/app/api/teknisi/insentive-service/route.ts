@@ -64,17 +64,16 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const rawPeriod = searchParams.get("period") || getCurrentPeriod();
-  const period = /^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod : getCurrentPeriod();
+  const rawPeriod = (searchParams.get("month") ?? searchParams.get("period") ?? "").trim();
+  const isAllPeriods = rawPeriod === "" || rawPeriod === "ALL";
+  const period = isAllPeriods ? "ALL" : /^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod : getCurrentPeriod();
   const branch = (searchParams.get("branch") || "ALL").trim();
-  const { startIso, endIso } = getPeriodRange(period);
 
   const supabase = createServerSupabase();
 
   let incQuery = supabase
     .from("tech_service_incentives")
     .select("*")
-    .eq("period_ym", period)
     .order("incentive_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(5000);
@@ -82,10 +81,14 @@ export async function GET(request: Request) {
   let scQuery = supabase
     .from("tech_service_calls")
     .select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at")
-    .gte("created_at", startIso)
-    .lt("created_at", endIso)
     .order("created_at", { ascending: false })
     .limit(5000);
+
+  if (!isAllPeriods) {
+    const { startIso, endIso } = getPeriodRange(period);
+    incQuery = incQuery.eq("period_ym", period);
+    scQuery = scQuery.gte("created_at", startIso).lt("created_at", endIso);
+  }
 
   if (branch && branch !== "ALL") {
     incQuery = incQuery.eq("branch_name", branch);

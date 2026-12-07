@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+import { matchesMonth } from "@/lib/month-filter";
 
 function getServiceSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = searchParams.get("branch") || "ALL";
+  const monthParam = searchParams.get("month") || "";
 
   const scope = await getTechBranchScope(profile);
   const supabase = createServerSupabase();
@@ -54,11 +56,11 @@ export async function GET(request: Request) {
     fetchAllMachines(),
     supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
     supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
-    supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status, created_by, technician_name").limit(2000),
-    supabase.from("tech_operational_claims").select("id, branch_name, amount, status, created_by, technician_name").limit(2000),
-    supabase.from("tech_pm_reports").select("id, branch_name").limit(2000),
-    supabase.from("tech_service_reports").select("id, branch_name").limit(2000),
-    supabase.from("tech_part_replacements").select("id, branch_name, qty").limit(5000),
+    supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status, created_by, technician_name, overtime_date, created_at").limit(2000),
+    supabase.from("tech_operational_claims").select("id, branch_name, amount, status, created_by, technician_name, claim_date, created_at").limit(2000),
+    supabase.from("tech_pm_reports").select("id, branch_name, created_at").limit(2000),
+    supabase.from("tech_service_reports").select("id, branch_name, report_date, created_at").limit(2000),
+    supabase.from("tech_part_replacements").select("id, branch_name, qty, created_at").limit(5000),
   ]);
 
   const rawBranches = branchesRes.data || [];
@@ -103,12 +105,24 @@ export async function GET(request: Request) {
     const myName = (profile.full_name || "").trim().toLowerCase();
     return Boolean(recName && myName && recName === myName);
   };
-  const filteredCalls = allCalls.filter((c) => matchBranch(c.branch_name));
-  const filteredOvertimes = allOvertimes.filter((o) => matchBranch(o.branch_name) && isOwnedBySelf(o));
-  const filteredClaims = allClaims.filter((c) => matchBranch(c.branch_name) && isOwnedBySelf(c));
-  const filteredPm = allPm.filter((p) => matchBranch(p.branch_name));
-  const filteredReports = allServiceReports.filter((r) => matchBranch(r.branch_name));
-  const filteredParts = allPartReplacements.filter((p) => matchBranch(p.branch_name));
+  const filteredCalls = allCalls.filter(
+    (c) => matchBranch(c.branch_name) && matchesMonth(c.created_at, monthParam)
+  );
+  const filteredOvertimes = allOvertimes.filter(
+    (o) => matchBranch(o.branch_name) && isOwnedBySelf(o) && matchesMonth(o.overtime_date || o.created_at, monthParam)
+  );
+  const filteredClaims = allClaims.filter(
+    (c) => matchBranch(c.branch_name) && isOwnedBySelf(c) && matchesMonth(c.claim_date || c.created_at, monthParam)
+  );
+  const filteredPm = allPm.filter(
+    (p) => matchBranch(p.branch_name) && matchesMonth(p.created_at, monthParam)
+  );
+  const filteredReports = allServiceReports.filter(
+    (r) => matchBranch(r.branch_name) && matchesMonth(r.report_date || r.created_at, monthParam)
+  );
+  const filteredParts = allPartReplacements.filter(
+    (p) => matchBranch(p.branch_name) && matchesMonth(p.created_at, monthParam)
+  );
 
   const totalServiceAndPm = filteredReports.length + filteredPm.length;
   const totalPartReplacementsQty = filteredParts.reduce((acc, p) => acc + Number(p.qty || 0), 0);

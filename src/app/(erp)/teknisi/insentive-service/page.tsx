@@ -17,6 +17,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { MonthPeriodFilter } from "@/components/teknisi/MonthPeriodFilter";
 
 interface IncentiveRow {
   id: string;
@@ -89,7 +90,7 @@ const emptyModalForm = {
 };
 
 export default function InsentiveServicePage() {
-  const [period, setPeriod] = useState<string>(getDefaultPeriod);
+  const [period, setPeriod] = useState<string>("");
   const [branch, setBranch] = useState<string>("ALL");
   const [ratePerCall, setRatePerCall] = useState<number>(25000);
   const [onlyDone, setOnlyDone] = useState<boolean>(true);
@@ -113,7 +114,7 @@ export default function InsentiveServicePage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ period, branch });
+      const qs = new URLSearchParams({ period: period || "ALL", branch });
       const res = await fetch(`/api/teknisi/insentive-service?${qs.toString()}`);
       const json = await res.json();
       if (!res.ok) {
@@ -238,7 +239,7 @@ export default function InsentiveServicePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "SYNC",
-          period,
+          period: period || getDefaultPeriod(),
           branch,
           rate_amount: Number(ratePerCall || 0),
           onlyDone,
@@ -440,7 +441,7 @@ export default function InsentiveServicePage() {
     const ws = XLSX.utils.json_to_sheet(sheetRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Rekap Insentif");
-    XLSX.writeFile(wb, `Rekap_Insentive_Service_${period}_${branch}.xlsx`);
+    XLSX.writeFile(wb, `Rekap_Insentive_Service_${period || "semua-periode"}_${branch}.xlsx`);
   }
 
   return (
@@ -458,6 +459,11 @@ export default function InsentiveServicePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <MonthPeriodFilter
+            id="ins-month-filter"
+            value={period}
+            onChange={setPeriod}
+          />
           <select
             aria-label="Filter Cabang"
             value={branch}

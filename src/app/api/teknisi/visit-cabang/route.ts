@@ -106,7 +106,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = (searchParams.get("branch") || "ALL").trim();
-  const periodParam = (searchParams.get("period") || "").trim();
+  const periodParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
 
   const scope = await getTechBranchScope(profile);

@@ -3,7 +3,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
+import { MonthPeriodFilter, matchesAnyMonth } from "@/components/teknisi/MonthPeriodFilter";
 import { invalidateCache } from "@/lib/client-cache";
+
+const MODULE_DATE_KEYS: Record<string, string[]> = {
+  "machine-withdrawals": ["withdrawal_date", "created_at"],
+  "part-replacements": ["created_at"],
+  "service-calls": ["created_at"],
+  "service-reports": ["report_date", "created_at"],
+  "pm-reports": ["created_at"],
+  "overtime-logs": ["overtime_date", "created_at"],
+  "operational-claims": ["claim_date", "created_at"],
+};
 
 export interface BranchOption {
   id: string;
@@ -163,8 +174,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [statusMsg, setStatusMsg] = useState("");
 
   const [branchFilter, setBranchFilter] = useState("ALL");
+  const [monthFilter, setMonthFilter] = useState("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const moduleDateKeys = MODULE_DATE_KEYS[moduleSlug] || null;
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -231,6 +244,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         if (branchFilterMode === "branch_name") qs.set("branch", branchFilter);
         if (branchFilterMode === "branch_id") qs.set("branchId", branchFilter);
       }
+      if (monthFilter && moduleDateKeys) {
+        qs.set("month", monthFilter);
+      }
       const queryStr = qs.toString() ? `?${qs.toString()}` : "";
 
       const [dataRes, branchRes, assignRes, rentalRes] = await Promise.all([
@@ -296,7 +312,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moduleSlug, branchFilter]);
+  }, [moduleSlug, branchFilter, monthFilter]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -335,15 +351,18 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    if (!q) return rows;
     return rows.filter((row) => {
+      if (monthFilter && moduleDateKeys && !matchesAnyMonth(row, moduleDateKeys, monthFilter)) {
+        return false;
+      }
+      if (!q) return true;
       const text = columns
         .map((c) => (c.csvValue ? String(c.csvValue(row) ?? "") : String(row[c.key] ?? "")))
         .join(" ")
         .toLowerCase();
       return text.includes(q);
     });
-  }, [rows, debouncedSearch, columns]);
+  }, [rows, debouncedSearch, columns, monthFilter, moduleDateKeys]);
 
   const summaryCards = useMemo(() => {
     return computeSummary ? computeSummary(filtered) : [];
@@ -544,7 +563,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${csvFilename}-${new Date().toISOString().slice(0, 10)}.csv`;
+    const periodSuffix = monthFilter || new Date().toISOString().slice(0, 10);
+    a.download = `${csvFilename}-${periodSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -1075,6 +1095,13 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {moduleDateKeys && (
+              <MonthPeriodFilter
+                id={`month-filter-${moduleSlug}`}
+                value={monthFilter}
+                onChange={setMonthFilter}
+              />
+            )}
             {branchFilterMode !== "none" && (
               <select
                 aria-label="Filter Cabang"

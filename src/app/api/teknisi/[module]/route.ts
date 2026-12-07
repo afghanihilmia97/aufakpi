@@ -4,6 +4,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { TECH_MODULES } from "@/lib/teknisi-schemas";
 import { getTechBranchScope, isBranchIdAllowed, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+import { matchesAnyMonth } from "@/lib/month-filter";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const READ_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
@@ -100,6 +101,7 @@ export async function GET(request: Request, { params }: { params: { module: stri
   const { searchParams } = new URL(request.url);
   const branchParam = searchParams.get("branch");
   const branchIdParam = searchParams.get("branchId");
+  const monthParam = searchParams.get("month") || "";
 
   const scope = await getTechBranchScope(profile);
   const viewerPayload = {
@@ -178,10 +180,17 @@ export async function GET(request: Request, { params }: { params: { module: stri
     if (data.length < PAGE_SIZE) break;
   }
 
-  const finalRows =
+  const selfScopedRows =
     profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)
       ? allRows.filter((row) => isOwnedByTeknisi(row as Record<string, unknown>, profile))
       : allRows;
+
+  const finalRows =
+    monthParam && mod.dateColumns && mod.dateColumns.length > 0
+      ? selfScopedRows.filter((row) =>
+          matchesAnyMonth(row as Record<string, unknown>, mod.dateColumns!, monthParam)
+        )
+      : selfScopedRows;
 
   return NextResponse.json({
     data: finalRows,

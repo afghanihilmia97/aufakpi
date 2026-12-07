@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
 import { getArBranchScope, isArBranchAllowed } from "@/lib/ar-helpers";
+import { matchesMonth } from "@/lib/month-filter";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = [
@@ -90,7 +91,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const branchParam = (searchParams.get("branch") || "ALL").trim();
-  const periodParam = (searchParams.get("period") || "").trim();
+  const periodParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
 
   const scope = await resolveScope(profile);
@@ -103,12 +104,6 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false })
     .limit(5000);
 
-  if (/^\d{4}-\d{2}$/.test(periodParam)) {
-    const [y, m] = periodParam.split("-").map(Number);
-    const startDate = `${periodParam}-01`;
-    const nextMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-    distQuery = distQuery.gte("assigned_date", startDate).lt("assigned_date", nextMonth);
-  }
   if (statusParam !== "ALL") {
     distQuery = distQuery.eq("status", statusParam);
   }
@@ -138,6 +133,11 @@ export async function GET(request: Request) {
     : rawBranches.filter((b) => scope.allowedBranchIds.includes(b.id) || checkBranchAllowed(scope, b.name));
 
   let rows = distRes.data || [];
+  if (/^\d{4}-\d{2}$/.test(periodParam)) {
+    rows = rows.filter(
+      (r) => matchesMonth(r.assigned_date, periodParam) || matchesMonth(r.billing_period, periodParam)
+    );
+  }
   if (!scope.unrestricted) {
     rows = rows.filter((r) => {
       if (profile.role === "TEKNISI" && r.assigned_user_id === profile.id) return true;

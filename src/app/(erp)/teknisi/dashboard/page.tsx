@@ -29,6 +29,7 @@ import {
   Cell,
 } from "recharts";
 import { formatRupiah } from "@/components/teknisi/TechCrudModule";
+import { MonthPeriodFilter, formatMonthLabelId } from "@/components/teknisi/MonthPeriodFilter";
 
 interface BranchItem {
   id: string;
@@ -80,6 +81,7 @@ const DONUT_COLORS = ["#0B1F3A", "#0284C7"];
 
 export default function TeknisiDashboardPage() {
   const [branch, setBranch] = useState("ALL");
+  const [month, setMonth] = useState("");
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -90,7 +92,10 @@ export default function TeknisiDashboardPage() {
       setLoading(true);
       setError("");
       try {
-        const qs = branch !== "ALL" ? `?branch=${encodeURIComponent(branch)}` : "";
+        const params = new URLSearchParams();
+        if (branch !== "ALL") params.set("branch", branch);
+        if (month) params.set("month", month);
+        const qs = params.toString() ? `?${params.toString()}` : "";
         const res = await fetch(`/api/teknisi/dashboard${qs}`);
         const json = await res.json();
         if (!active) return;
@@ -109,7 +114,7 @@ export default function TeknisiDashboardPage() {
     return () => {
       active = false;
     };
-  }, [branch]);
+  }, [branch, month]);
 
   const kpi = data?.kpi;
   const totalMachines = kpi?.totalMachines || 0;
@@ -129,24 +134,32 @@ export default function TeknisiDashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-slate-500" aria-hidden="true" />
-          <label htmlFor="dash-branch" className="text-xs font-semibold text-slate-600">
-            Filter Cabang:
-          </label>
-          <select
-            id="dash-branch"
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] cursor-pointer"
-          >
-            <option value="ALL">Semua Cabang ({data?.branches.length ?? 0})</option>
-            {(data?.branches || []).map((b) => (
-              <option key={b.id} value={b.name}>
-                {b.name} ({b.code})
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <MonthPeriodFilter
+            id="dash-month"
+            label="Filter Bulan:"
+            value={month}
+            onChange={setMonth}
+          />
+          <div className="flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-slate-500" aria-hidden="true" />
+            <label htmlFor="dash-branch" className="text-xs font-semibold text-slate-600">
+              Filter Cabang:
+            </label>
+            <select
+              id="dash-branch"
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] cursor-pointer"
+            >
+              <option value="ALL">Semua Cabang ({data?.branches.length ?? 0})</option>
+              {(data?.branches || []).map((b) => (
+                <option key={b.id} value={b.name}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -216,6 +229,7 @@ export default function TeknisiDashboardPage() {
             BW: <span className="font-bold text-[#0B1F3A]">{kpi?.bwMachines ?? 0}</span> | Color:{" "}
             <span className="font-bold text-sky-700">{kpi?.colorMachines ?? 0}</span>
           </div>
+          {month && <div className="text-[11px] text-slate-400 mt-0.5">Armada aktif saat ini</div>}
         </div>
 
         <div className="bg-white rounded-2xl border border-emerald-200 p-5">
@@ -229,6 +243,7 @@ export default function TeknisiDashboardPage() {
           <div className="text-xs text-slate-600 mt-1">
             Dari total {kpi?.totalTechnicians ?? 0} teknisi terdaftar
           </div>
+          {month && <div className="text-[11px] text-slate-400 mt-0.5">Armada aktif saat ini</div>}
         </div>
 
         <div className="bg-white rounded-2xl border border-amber-200 p-5">
@@ -241,6 +256,7 @@ export default function TeknisiDashboardPage() {
           </div>
           <div className="text-xs text-slate-600 mt-1">
             Total tiket masuk: {kpi?.totalServiceCalls ?? 0}
+            {month ? ` (${formatMonthLabelId(month)})` : ""}
           </div>
         </div>
 

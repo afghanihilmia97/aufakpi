@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
+import { MonthPeriodFilter } from "@/components/teknisi/MonthPeriodFilter";
 
 interface BranchItem { id: string; code: string; name: string; }
 
@@ -76,7 +77,7 @@ export default function TeknisiDistribusiInvoicePage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [branchFilter, setBranchFilter] = useState("ALL");
-  const [period, setPeriod] = useState(getCurrentYm);
+  const [period, setPeriod] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
 
@@ -548,10 +549,11 @@ export default function TeknisiDistribusiInvoicePage() {
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari No. Invoice, Klien, Penerima..." className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 border rounded-xl px-2.5 py-1.5 bg-white">
-              <Calendar className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <input type="month" aria-label="Filter periode" value={period} onChange={(e) => setPeriod(e.target.value)} className="text-xs font-semibold text-[#0B1F3A] bg-transparent focus:outline-none cursor-pointer" />
-            </div>
+            <MonthPeriodFilter
+              id="distribusi-invoice-month"
+              value={period}
+              onChange={setPeriod}
+            />
             <select aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
               <option value="ALL">Semua Status</option>
               <option value="MENUNGGU_ANTAR">Menunggu Antar</option>

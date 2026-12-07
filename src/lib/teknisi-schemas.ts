@@ -41,6 +41,7 @@ export interface TechModuleConfig {
   orderBy: { column: string; ascending: boolean }[];
   hasCreatedBy: boolean;
   branchColumn?: string;
+  dateColumns?: string[];
   managerOnlyWrite?: boolean;
   createSchema: z.ZodObject<z.ZodRawShape>;
   updateSchema: z.ZodObject<z.ZodRawShape>;
@@ -205,6 +206,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["withdrawal_date", "created_at"],
     createSchema: machineWithdrawalsSchema,
     updateSchema: machineWithdrawalsSchema.partial(),
   },
@@ -214,6 +216,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["created_at"],
     createSchema: partReplacementsSchema,
     updateSchema: partReplacementsSchema.partial(),
   },
@@ -223,6 +226,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["created_at"],
     createSchema: serviceCallsSchema,
     updateSchema: serviceCallsSchema.partial(),
   },
@@ -235,6 +239,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["report_date", "created_at"],
     createSchema: serviceReportsSchema,
     updateSchema: serviceReportsSchema.partial(),
   },
@@ -244,6 +249,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["created_at"],
     createSchema: pmReportsSchema,
     updateSchema: pmReportsSchema.partial(),
   },
@@ -256,6 +262,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["overtime_date", "created_at"],
     createSchema: overtimeLogsSchema,
     updateSchema: overtimeLogsSchema.partial(),
   },
@@ -268,6 +275,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
     ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
+    dateColumns: ["claim_date", "created_at"],
     createSchema: operationalClaimsSchema,
     updateSchema: operationalClaimsSchema.partial(),
   },
