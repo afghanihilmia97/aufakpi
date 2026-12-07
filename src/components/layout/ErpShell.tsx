@@ -38,6 +38,10 @@ import {
   KeyRound,
   ChevronDown,
   ChevronRight,
+  FileSignature,
+  FileText,
+  Wallet,
+  AlertOctagon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -50,6 +54,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   roles: string[];
+  badgeKey?: "ar_bad_debt";
 }
 
 interface NavGroup {
@@ -149,6 +154,37 @@ const TECH_GROUPS: NavGroup[] = [
   },
 ];
 
+const AR_MANAGER_ROLES = ["ADMIN", "MANAGER_AR"];
+const AR_ALL_ROLES = ["ADMIN", "MANAGER_AR", "STAFF_AR"];
+
+const AR_GROUPS: NavGroup[] = [
+  {
+    id: "ar-analitik",
+    title: "Analitik AR",
+    items: [
+      { href: "/ar/dashboard", label: "Dashboard AR", icon: LayoutDashboard, roles: AR_ALL_ROLES },
+    ],
+  },
+  {
+    id: "ar-operasional",
+    title: "Penagihan & Piutang",
+    items: [
+      { href: "/ar/kontrak", label: "Kontrak & Billing", icon: FileSignature, roles: AR_ALL_ROLES },
+      { href: "/ar/invoice", label: "Daftar Invoice", icon: FileText, roles: AR_ALL_ROLES },
+      { href: "/ar/pembayaran", label: "Pembayaran (Cash-In)", icon: Wallet, roles: AR_ALL_ROLES },
+      { href: "/ar/piutang-macet", label: "Piutang Macet", icon: AlertOctagon, roles: AR_ALL_ROLES, badgeKey: "ar_bad_debt" },
+    ],
+  },
+  {
+    id: "ar-akses",
+    title: "Akses & Pengaturan",
+    items: [
+      { href: "/ar/users", label: "Users & Akses AR", icon: UserCog, roles: AR_MANAGER_ROLES },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: AR_ALL_ROLES },
+    ],
+  },
+];
+
 function isItemActive(path: string, href: string): boolean {
   return path === href || path.startsWith(href + "/");
 }
@@ -164,18 +200,39 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     profile.role === "MANAGER_TEKNISI" ||
     profile.role === "KEPALA_TEKNISI" ||
     profile.role === "TEKNISI";
+  const isArOnlyRole = profile.role === "MANAGER_AR" || profile.role === "STAFF_AR";
+  const canAccessAr = isAdmin || isArOnlyRole;
 
-  const [adminTab, setAdminTab] = useState<"sales" | "teknisi">(() =>
-    pathname.startsWith("/teknisi") ? "teknisi" : "sales"
+  const [arBadDebtCount, setArBadDebtCount] = useState<number>(0);
+
+  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar">(() =>
+    pathname.startsWith("/ar") ? "ar" : pathname.startsWith("/teknisi") ? "teknisi" : "sales"
   );
 
   // Sinkronkan tab Admin otomatis mengikuti URL aktif
   useEffect(() => {
     setPendingHref(null);
     if (isAdmin) {
-      setAdminTab(pathname.startsWith("/teknisi") ? "teknisi" : "sales");
+      setAdminTab(pathname.startsWith("/ar") ? "ar" : pathname.startsWith("/teknisi") ? "teknisi" : "sales");
     }
   }, [pathname, isAdmin]);
+
+  // Muat badge jumlah piutang macet (>60 hari) untuk sidebar AR
+  useEffect(() => {
+    if (!canAccessAr) return;
+    let active = true;
+    fetch("/api/ar/dashboard?summaryOnly=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (active && j && typeof j.badDebtCount === "number") {
+          setArBadDebtCount(j.badDebtCount);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canAccessAr, pathname]);
 
   const visibleSalesGroups = useMemo(
     () =>
@@ -195,15 +252,29 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     [profile.role]
   );
 
+  const visibleArGroups = useMemo(
+    () =>
+      AR_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
   const activeGroups = useMemo(() => {
+    if (isArOnlyRole) return visibleArGroups;
     if (isTechOnlyRole) return visibleTechGroups;
-    if (isAdmin) return adminTab === "teknisi" ? visibleTechGroups : visibleSalesGroups;
+    if (isAdmin) {
+      if (adminTab === "ar") return visibleArGroups;
+      if (adminTab === "teknisi") return visibleTechGroups;
+      return visibleSalesGroups;
+    }
     return visibleSalesGroups;
-  }, [isTechOnlyRole, isAdmin, adminTab, visibleTechGroups, visibleSalesGroups]);
+  }, [isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS];
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS];
     for (const g of allGroups) {
       if (g.items.some((it) => isItemActive(pathname, it.href))) {
         initial[g.id] = true;
@@ -230,12 +301,13 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   }, [pathname, activeGroups]);
 
   const allAllowedItems = useMemo(() => {
-    const combined = [...visibleSalesGroups, ...visibleTechGroups].flatMap((g) => g.items);
+    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups].flatMap((g) => g.items);
     return combined;
-  }, [visibleSalesGroups, visibleTechGroups]);
+  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups]);
 
-  const defaultHome =
-    profile.role === "TEKNISI"
+  const defaultHome = isArOnlyRole
+    ? "/ar/dashboard"
+    : profile.role === "TEKNISI"
       ? "/teknisi/service-call"
       : isTechOnlyRole
         ? "/teknisi/dashboard"
@@ -278,7 +350,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             <div className="min-w-0">
               <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
               <p className="text-[11px] text-sky-300 leading-tight truncate">
-                {isTechOnlyRole ? "Technical Operations" : "Enterprise ERP System"}
+                {isArOnlyRole || (isAdmin && adminTab === "ar")
+                  ? "Account Receivable"
+                  : isTechOnlyRole || (isAdmin && adminTab === "teknisi")
+                    ? "Technical Operations"
+                    : "Enterprise ERP System"}
               </p>
             </div>
           </div>
@@ -292,39 +368,52 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
           </button>
         </div>
 
-        {/* Tab Switcher 2 Divisi (Khusus ADMIN) */}
+        {/* Tab Switcher 3 Divisi (Khusus ADMIN) */}
         {isAdmin && (
           <div className="px-3 pt-2.5 pb-2 border-b border-white/10 shrink-0">
             <div
               role="tablist"
               aria-label="Pilih divisi menu"
-              className="grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-1"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={adminTab === "sales"}
                 onClick={() => setAdminTab("sales")}
-                className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                   adminTab === "sales"
                     ? "bg-sky-500 text-white shadow-sm"
                     : "text-slate-200 hover:bg-white/10"
                 }`}
               >
-                Sales &amp; Mkt
+                Sales
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={adminTab === "teknisi"}
                 onClick={() => setAdminTab("teknisi")}
-                className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                   adminTab === "teknisi"
                     ? "bg-sky-500 text-white shadow-sm"
                     : "text-slate-200 hover:bg-white/10"
                 }`}
               >
                 Teknisi
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={adminTab === "ar"}
+                onClick={() => setAdminTab("ar")}
+                className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  adminTab === "ar"
+                    ? "bg-sky-500 text-white shadow-sm"
+                    : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                AR
               </button>
             </div>
           </div>
@@ -377,7 +466,12 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                           }`}
                         >
                           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{item.label}</span>
+                          <span className="truncate flex-1">{item.label}</span>
+                          {item.badgeKey === "ar_bad_debt" && arBadDebtCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none">
+                              {arBadDebtCount}
+                            </span>
+                          )}
                         </Link>
                       );
                     })}

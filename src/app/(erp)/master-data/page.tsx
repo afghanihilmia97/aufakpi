@@ -39,7 +39,8 @@ export default function MasterDataPage() {
     branch_ids: [] as string[],
   });
 
-  const isTechBranchRole = (role: string) => role === "TEKNISI" || role === "KEPALA_TEKNISI";
+  const isTechBranchRole = (role: string) =>
+    role === "TEKNISI" || role === "KEPALA_TEKNISI" || role === "STAFF_AR";
 
   async function loadAccounts() {
     const [accRes, brRes] = await Promise.all([
@@ -184,6 +185,8 @@ export default function MasterDataPage() {
             <option value="MANAGER_TEKNISI">Manager Teknisi</option>
             <option value="KEPALA_TEKNISI">Kepala Teknisi</option>
             <option value="TEKNISI">Teknisi</option>
+            <option value="MANAGER_AR">Manager AR</option>
+            <option value="STAFF_AR">Staff AR</option>
           </select>
           <input
             type="text"
@@ -237,13 +240,17 @@ export default function MasterDataPage() {
                 <p className="text-xs font-bold text-[#0B1F3A]">
                   {form.role === "KEPALA_TEKNISI"
                     ? `Pilih Wilayah Cabang Kepala Teknisi (${form.branch_ids.length} cabang dipilih)`
-                    : `Pilih Wilayah Cabang Teknisi (${form.branch_ids.length} cabang dipilih)`}{" "}
+                    : form.role === "STAFF_AR"
+                      ? `Pilih Wilayah Cabang Staff AR (${form.branch_ids.length} cabang dipilih)`
+                      : `Pilih Wilayah Cabang Teknisi (${form.branch_ids.length} cabang dipilih)`}{" "}
                   <span className="text-rose-600">*</span>
                 </p>
                 <p className="text-[11px] text-slate-500">
                   {form.role === "KEPALA_TEKNISI"
                     ? "Kepala Teknisi dapat membawahi lebih dari 1 cabang. Cabang pertama otomatis menjadi cabang utama."
-                    : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
+                    : form.role === "STAFF_AR"
+                      ? "Staff AR hanya dapat melihat dan mengelola kontrak, invoice, serta penagihan pada wilayah cabang yang dipilih."
+                      : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -324,13 +331,17 @@ export default function MasterDataPage() {
                   <p className="text-xs font-bold text-[#0B1F3A]">
                     {editing.role === "KEPALA_TEKNISI"
                       ? `Pilih Wilayah Cabang Kepala Teknisi (${editing.branch_ids.length} cabang dipilih)`
-                      : `Pilih Wilayah Cabang Teknisi (${editing.branch_ids.length} cabang dipilih)`}{" "}
+                      : editing.role === "STAFF_AR"
+                        ? `Pilih Wilayah Cabang Staff AR (${editing.branch_ids.length} cabang dipilih)`
+                        : `Pilih Wilayah Cabang Teknisi (${editing.branch_ids.length} cabang dipilih)`}{" "}
                     <span className="text-rose-600">*</span>
                   </p>
                   <p className="text-[11px] text-slate-500">
                     {editing.role === "KEPALA_TEKNISI"
                       ? "Kepala Teknisi dapat membawahi lebih dari 1 cabang. Cabang pertama otomatis menjadi cabang utama."
-                      : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
+                      : editing.role === "STAFF_AR"
+                        ? "Staff AR hanya dapat melihat dan mengelola kontrak, invoice, serta penagihan pada wilayah cabang yang dipilih."
+                        : "Teknisi hanya dapat melihat dan menginput data pada wilayah cabang yang dipilih. Cabang pertama otomatis menjadi cabang utama."}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">

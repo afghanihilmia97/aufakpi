@@ -6,7 +6,9 @@ export type UserRole =
   | "SALES"
   | "MANAGER_TEKNISI"
   | "KEPALA_TEKNISI"
-  | "TEKNISI";
+  | "TEKNISI"
+  | "MANAGER_AR"
+  | "STAFF_AR";
 
 export type TransactionCategory =
   | "JUAL_BARU"

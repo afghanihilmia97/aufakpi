@@ -9,7 +9,7 @@ const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
   password: z.string().min(6, "Password minimal 6 karakter"),
   full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
-  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"]),
+  role: z.enum(["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI", "MANAGER_AR", "STAFF_AR"]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
   regional_id: z.coerce.number().int().min(1).max(2).optional().default(1),
@@ -88,7 +88,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const profile = await getSessionProfile();
-  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI"])) {
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MANAGER_TEKNISI", "MANAGER_AR"])) {
     return NextResponse.json({ error: "Hanya Admin atau Manager yang dapat membuat akun." }, { status: 403 });
   }
 
@@ -110,9 +110,15 @@ export async function POST(request: Request) {
   if (profile!.role === "MANAGER_TEKNISI" && parsed.data.role !== "TEKNISI" && parsed.data.role !== "KEPALA_TEKNISI") {
     return NextResponse.json({ error: "Manager Teknisi hanya dapat membuat akun Kepala Teknisi atau Teknisi." }, { status: 403 });
   }
+  if (profile!.role === "MANAGER_AR" && parsed.data.role !== "STAFF_AR") {
+    return NextResponse.json({ error: "Manager AR hanya dapat membuat akun Staff AR." }, { status: 403 });
+  }
 
-  const isTechScopedRole = parsed.data.role === "TEKNISI" || parsed.data.role === "KEPALA_TEKNISI";
-  const resolvedBranchIds = isTechScopedRole
+  const isBranchScopedRole =
+    parsed.data.role === "TEKNISI" ||
+    parsed.data.role === "KEPALA_TEKNISI" ||
+    parsed.data.role === "STAFF_AR";
+  const resolvedBranchIds = isBranchScopedRole
     ? Array.from(
         new Set(
           Array.isArray(parsed.data.branch_ids) && parsed.data.branch_ids.length > 0
@@ -123,9 +129,9 @@ export async function POST(request: Request) {
         )
       )
     : [];
-  if (isTechScopedRole && resolvedBranchIds.length === 0) {
+  if (isBranchScopedRole && resolvedBranchIds.length === 0) {
     return NextResponse.json(
-      { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi." },
+      { error: "Pilih minimal 1 wilayah cabang untuk akun Kepala Teknisi / Teknisi / Staff AR." },
       { status: 400 }
     );
   }
@@ -198,6 +204,9 @@ export async function POST(request: Request) {
       employment_status: "Tetap",
       is_active: true,
     });
+    await syncUserBranches(admin, authCreated.user.id, resolvedBranchIds);
+  }
+  if (parsed.data.role === "STAFF_AR") {
     await syncUserBranches(admin, authCreated.user.id, resolvedBranchIds);
   }
 
@@ -284,22 +293,24 @@ export async function PATCH(request: Request) {
 
   if (resolvedBranchIds !== null) {
     const primaryBranchId = resolvedBranchIds[0] || null;
-    const { data: linkedTech } = await admin
-      .from("tech_technicians")
-      .select("id")
-      .eq("user_id", id)
-      .maybeSingle();
-    if (linkedTech?.id) {
-      await admin.from("tech_technicians").update({ branch_id: primaryBranchId }).eq("id", linkedTech.id);
-    } else {
-      const { data: uRow } = await admin.from("users").select("full_name, is_active").eq("id", id).maybeSingle();
-      await admin.from("tech_technicians").insert({
-        user_id: id,
-        name: uRow?.full_name || "Teknisi",
-        branch_id: primaryBranchId,
-        employment_status: "Tetap",
-        is_active: uRow?.is_active ?? true,
-      });
+    const { data: uRow } = await admin.from("users").select("role, full_name, is_active").eq("id", id).maybeSingle();
+    if (uRow?.role === "TEKNISI" || uRow?.role === "KEPALA_TEKNISI") {
+      const { data: linkedTech } = await admin
+        .from("tech_technicians")
+        .select("id")
+        .eq("user_id", id)
+        .maybeSingle();
+      if (linkedTech?.id) {
+        await admin.from("tech_technicians").update({ branch_id: primaryBranchId }).eq("id", linkedTech.id);
+      } else {
+        await admin.from("tech_technicians").insert({
+          user_id: id,
+          name: uRow?.full_name || "Teknisi",
+          branch_id: primaryBranchId,
+          employment_status: "Tetap",
+          is_active: uRow?.is_active ?? true,
+        });
+      }
     }
     await syncUserBranches(admin, id, resolvedBranchIds);
   }
