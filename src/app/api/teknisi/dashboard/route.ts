@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     branchDb.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
     fetchAllMachines(),
     supabase.from("tech_technicians").select("id, name, is_active, branch_id, branch:branch_id(id, name)").limit(1000),
-    supabase.from("tech_service_calls").select("id, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("created_at", { ascending: false }).limit(1000),
+    supabase.from("tech_service_calls").select("id, tanggal, client_name, issue, machine_type, technician_name, branch_name, status, created_at").order("tanggal", { ascending: false }).order("created_at", { ascending: false }).limit(1000),
     supabase.from("tech_overtime_logs").select("id, branch_name, duration_hours, total_amount, status, created_by, technician_name, overtime_date, created_at").limit(2000),
     supabase.from("tech_operational_claims").select("id, branch_name, amount, status, created_by, technician_name, claim_date, created_at").limit(2000),
     supabase.from("tech_pm_reports").select("id, branch_name, created_at").limit(2000),
@@ -120,7 +120,7 @@ export async function GET(request: Request) {
     return Boolean(recName && myName && recName === myName);
   };
   const filteredCalls = allCalls.filter(
-    (c) => matchBranch(c.branch_name) && matchesYearMonth(c.created_at, yearParam, monthParam)
+    (c) => matchBranch(c.branch_name) && matchesYearMonth(c.tanggal || c.created_at, yearParam, monthParam)
   );
   const filteredOvertimes = allOvertimes.filter(
     (o) => matchBranch(o.branch_name) && isOwnedBySelf(o) && matchesYearMonth(o.overtime_date || o.created_at, yearParam, monthParam)

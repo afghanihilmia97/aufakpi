@@ -104,6 +104,7 @@ const partReplacementsSchema = z.object({
 });
 
 const serviceCallsSchema = z.object({
+  tanggal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal wajib format YYYY-MM-DD").optional(),
   client_name: z.string().trim().min(1, "Nama Klien wajib diisi").max(200),
   issue: z.string().trim().min(1, "Keluhan / kerusakan wajib diisi").max(1500),
   machine_type: optStr(160),
@@ -225,10 +226,13 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   "service-calls": {
     table: "tech_service_calls",
     select: "*",
-    orderBy: [{ column: "created_at", ascending: false }],
+    orderBy: [
+      { column: "tanggal", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
-    dateColumns: ["created_at"],
+    dateColumns: ["tanggal", "created_at"],
     createSchema: serviceCallsSchema,
     updateSchema: serviceCallsSchema.partial(),
   },

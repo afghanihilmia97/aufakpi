@@ -17,7 +17,7 @@ const MODULE_DATE_KEYS: Record<string, string[]> = {
   "rental-machines": ["start_date", "created_at"],
   "machine-withdrawals": ["withdrawal_date", "created_at"],
   "part-replacements": ["created_at"],
-  "service-calls": ["created_at"],
+  "service-calls": ["tanggal", "created_at"],
   "service-reports": ["report_date", "created_at"],
   "pm-reports": ["created_at"],
   "overtime-logs": ["overtime_date", "created_at"],
@@ -566,7 +566,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       const val = row[f.key];
       if (f.type === "checkbox") next[f.key] = Boolean(val);
       else if (f.type === "number") next[f.key] = val ?? (f.required ? 0 : "");
-      else next[f.key] = val ?? "";
+      else if (f.type === "date") {
+        const rawDate = val ? String(val).slice(0, 10) : row.created_at ? String(row.created_at).slice(0, 10) : "";
+        next[f.key] = rawDate;
+      } else next[f.key] = val ?? "";
     }
     if (enableUserAssignment) {
       next.assigned_user_id = row.assigned_user_id ? String(row.assigned_user_id) : "";

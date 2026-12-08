@@ -128,8 +128,8 @@ export async function GET(req: NextRequest) {
     safeQuery<{ id: string; sn?: string | null; machine_type?: string | null; client_pt?: string | null; branch_name: string; withdrawal_date?: string | null; reason?: string | null; created_at?: string }>(
       admin.from("tech_machine_withdrawals").select("id, sn, machine_type, client_pt, branch_name, withdrawal_date, reason, created_at").order("withdrawal_date", { ascending: false }).limit(5000)
     ),
-    safeQuery<{ id: string; branch_name?: string | null; status?: string | null; created_at?: string }>(
-      admin.from("tech_service_calls").select("id, branch_name, status, created_at").limit(5000)
+    safeQuery<{ id: string; tanggal?: string | null; branch_name?: string | null; status?: string | null; created_at?: string }>(
+      admin.from("tech_service_calls").select("id, tanggal, branch_name, status, created_at").limit(5000)
     ),
     safeQuery<{ id: string; branch_name?: string | null; report_date?: string | null; created_at?: string }>(
       admin.from("tech_service_reports").select("id, branch_name, report_date, created_at").limit(5000)
@@ -368,7 +368,7 @@ export async function GET(req: NextRequest) {
   const tarikMesin = filteredWithdrawals.length;
 
   const filteredCalls = serviceCallsRaw.filter(
-    (c) => isRegionalBranch(c.branch_name) && matchesYearMonth(c.created_at, yearParam, monthParam)
+    (c) => isRegionalBranch(c.branch_name) && matchesYearMonth(c.tanggal || c.created_at, yearParam, monthParam)
   );
   const openServiceCalls = filteredCalls.filter(
     (c) => !["selesai", "done", "closed"].includes(String(c.status || "").trim().toLowerCase())
