@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { readSpreadsheetToObjects } from "@/lib/spreadsheet";
 import {
   Users,
   Plus,
@@ -268,10 +268,7 @@ export default function HrdKaryawanPage() {
     setError("");
     setNotice("");
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: "" });
+      const raw = await readSpreadsheetToObjects(file);
       const mapped = raw.map((item) => ({
         nip: item.nip || item.NIP || "",
         full_name: item.full_name || item.nama || item.Nama || item["Nama Lengkap"] || "",

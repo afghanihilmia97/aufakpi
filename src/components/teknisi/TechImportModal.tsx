@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import { exportSheetsToExcel, readSpreadsheetToObjects } from "@/lib/spreadsheet";
 import { Upload, Download, X, CheckCircle2, AlertCircle, FileSpreadsheet } from "lucide-react";
 import type { BranchOption, CrudField } from "@/components/teknisi/TechCrudModule";
 
@@ -53,9 +53,12 @@ function formatExcelDate(val: unknown): string {
     return `${y}-${m}-${d}`;
   }
   if (typeof val === "number" && val > 20000 && val < 80000) {
-    const parsed = XLSX.SSF.parse_date_code(val);
-    if (parsed && parsed.y && parsed.m && parsed.d) {
-      return `${String(parsed.y).padStart(4, "0")}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+    const dt = new Date(Math.round((val - 25569) * 86400 * 1000));
+    if (!Number.isNaN(dt.getTime())) {
+      const y = dt.getUTCFullYear();
+      const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+      const d = String(dt.getUTCDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
     }
   }
   const s = String(val).trim();
@@ -166,7 +169,7 @@ export function TechImportModal({
   const invalidRows = parsedRows.filter((r) => r.errors.length > 0);
   const previewRows = parsedRows.slice(0, 10);
 
-  function handleDownloadTemplate() {
+  async function handleDownloadTemplate() {
     const headers = importableFields.map((f) => f.key);
     const today = new Date().toISOString().slice(0, 10);
     const sampleRow = importableFields.map((f) => {
@@ -178,20 +181,21 @@ export function TechImportModal({
       return f.placeholder ? f.placeholder.replace(/^Contoh:\s*/i, "") : "";
     });
 
-    const wb = XLSX.utils.book_new();
-    const wsTemplate = XLSX.utils.aoa_to_sheet([headers, sampleRow]);
-    XLSX.utils.book_append_sheet(wb, wsTemplate, "Template");
+    const sheets: { name: string; rows: unknown[][] }[] = [
+      { name: "Template", rows: [headers, sampleRow] },
+    ];
 
     if (branches.length > 0) {
-      const branchSheetData = [
-        ["Nama Cabang (Valid)", "Kode Cabang"],
-        ...branches.map((b) => [b.name, b.code]),
-      ];
-      const wsBranches = XLSX.utils.aoa_to_sheet(branchSheetData);
-      XLSX.utils.book_append_sheet(wb, wsBranches, "Daftar_Cabang");
+      sheets.push({
+        name: "Daftar_Cabang",
+        rows: [
+          ["Nama Cabang (Valid)", "Kode Cabang"],
+          ...branches.map((b) => [b.name, b.code]),
+        ],
+      });
     }
 
-    XLSX.writeFile(wb, `template-${moduleSlug}.xlsx`);
+    await exportSheetsToExcel(`template-${moduleSlug}.xlsx`, sheets);
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -201,15 +205,7 @@ export function TechImportModal({
     setFileName(file.name);
 
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array", cellDates: true });
-      const firstSheetName = wb.SheetNames[0];
-      if (!firstSheetName) {
-        setErrorMsg("File tidak memiliki sheet data.");
-        return;
-      }
-      const ws = wb.Sheets[firstSheetName];
-      const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: "" });
+      const rawJson = await readSpreadsheetToObjects(file);
       if (rawJson.length === 0) {
         setErrorMsg("File kosong. Pastikan baris pertama berisi header kolom dan ada minimal 1 baris data.");
         setParsedRows([]);

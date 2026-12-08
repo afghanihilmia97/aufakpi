@@ -212,9 +212,8 @@ export default function PipelinePage() {
     }
     setImportMsg("Membaca file spreadsheet...");
     try {
-      const XLSX = await import("xlsx");
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
+      const { readSpreadsheetTo2D } = await import("@/lib/spreadsheet");
+      const sheets = await readSpreadsheetTo2D(file);
       const today = new Date().toISOString().slice(0, 10);
       const parseExcelDate = (val: unknown): string => {
         const s = String(val ?? "").trim();
@@ -250,12 +249,8 @@ export default function PipelinePage() {
       const SKIP_NAMES = new Set(["kosong", "tidak ada call", "januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"]);
       const rowsToImport: Record<string, unknown>[] = [];
 
-      for (const sn of wb.SheetNames) {
-        const matrix = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sn], {
-          header: 1,
-          defval: "",
-          raw: false,
-        });
+      for (const sn of Object.keys(sheets)) {
+        const matrix = sheets[sn] || [];
         if (matrix.length < 2) continue;
 
         const headers = (matrix[0] || []).map((h) =>

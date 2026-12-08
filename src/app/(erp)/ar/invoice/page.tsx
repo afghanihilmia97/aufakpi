@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { readSpreadsheetToObjects } from "@/lib/spreadsheet";
 import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
@@ -245,10 +245,7 @@ export default function ArInvoicePage() {
     setErrorMsg("");
     setStatusMsg("");
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+      const rawRows = await readSpreadsheetToObjects(file);
       const mapped = rawRows.map((r) => ({
         invoice_number: String(r["No Invoice"] || r["invoice_number"] || "").trim() || undefined,
         client_name: String(r["Klien"] || r["client_name"] || r["Nama Klien"] || "").trim(),

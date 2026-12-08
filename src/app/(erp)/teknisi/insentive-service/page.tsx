@@ -435,7 +435,7 @@ export default function InsentiveServicePage() {
   }
 
   async function handleExportExcel() {
-    const XLSX = await import("xlsx");
+    const { exportObjectsToExcel } = await import("@/lib/spreadsheet");
     const sheetRows = rekapPerTeknisi.map((r, idx) => ({
       No: idx + 1,
       "Nama Teknisi": r.technician_name,
@@ -446,10 +446,11 @@ export default function InsentiveServicePage() {
       "Insentif Approved": r.approved_amount,
       "Pending Approval": r.pending_amount,
     }));
-    const ws = XLSX.utils.json_to_sheet(sheetRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Rekap Insentif");
-    XLSX.writeFile(wb, `Rekap_Insentive_Service_${formatPeriodSuffix(yearFilter, monthFilter)}_${branch}.xlsx`);
+    await exportObjectsToExcel(
+      `Rekap_Insentive_Service_${formatPeriodSuffix(yearFilter, monthFilter)}_${branch}.xlsx`,
+      sheetRows,
+      "Rekap Insentif"
+    );
   }
 
   return (

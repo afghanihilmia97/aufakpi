@@ -303,11 +303,10 @@ export default function MarketingGoogleAdsPage() {
     setImportFilename(file.name);
 
     try {
-      const XLSX = await import("xlsx");
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" });
+      const { readSpreadsheetTo2D } = await import("@/lib/spreadsheet");
+      const sheets = await readSpreadsheetTo2D(file);
+      const firstSheet = Object.keys(sheets)[0];
+      const grid = firstSheet ? sheets[firstSheet] : [];
 
       // Cari baris header tabel (export Google Ads sering punya 1-2 baris metadata di atasnya)
       let headerIdx = -1;

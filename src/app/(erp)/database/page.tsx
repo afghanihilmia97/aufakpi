@@ -252,18 +252,12 @@ export default function DatabasePage() {
     setFeedback(null);
 
     try {
-      const XLSX = await import("xlsx");
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: "array" });
-      const firstSheet = workbook.SheetNames[0];
-      if (!firstSheet) {
-        setFeedback({ type: "error", text: "File tidak memiliki sheet yang dapat dibaca." });
+      const { readSpreadsheetToObjects } = await import("@/lib/spreadsheet");
+      const rawRows = await readSpreadsheetToObjects(file);
+      if (rawRows.length === 0) {
+        setFeedback({ type: "error", text: "File tidak memiliki data yang dapat dibaca." });
         return;
       }
-
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[firstSheet], {
-        defval: "",
-      });
 
       const mappedRows = rawRows
         .map((row) => {
@@ -370,7 +364,7 @@ export default function DatabasePage() {
   }
 
   async function handleDownloadTemplate() {
-    const XLSX = await import("xlsx");
+    const { exportObjectsToExcel } = await import("@/lib/spreadsheet");
     const sample = [
       {
         "Tanggal Input": new Date().toISOString().slice(0, 10),
@@ -382,10 +376,7 @@ export default function DatabasePage() {
         Catatan: "Butuh penawaran mesin fotocopy",
       },
     ];
-    const ws = XLSX.utils.json_to_sheet(sample);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Template Database");
-    XLSX.writeFile(wb, "template-database-sales.xlsx");
+    await exportObjectsToExcel("template-database-sales.xlsx", sample, "Template Database");
   }
 
   async function handleDelete(id: string) {
