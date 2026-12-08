@@ -10,7 +10,7 @@ const sourceSchema = z.object({
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("lead_sources").select("*").order("name");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ data });
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   const parsed = sourceSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("lead_sources")
     .upsert({ name: parsed.data.name, created_by: profile.id }, { onConflict: "name" })
@@ -49,7 +49,7 @@ export async function PATCH(request: Request) {
   const parsed = sourceSchema.safeParse({ name });
   if (!id || !parsed.success) return NextResponse.json({ error: "ID dan nama baru wajib valid." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("lead_sources")
     .update({ name: parsed.data.name })
@@ -75,7 +75,7 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.from("lead_sources").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

@@ -8,13 +8,13 @@ export interface TechBranchScope {
   allowedBranchNames: string[];
 }
 
-function getScopeDb() {
+async function getScopeDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, { auth: { persistSession: false } });
   }
-  return createServerSupabase();
+  return await createServerSupabase();
 }
 
 /**
@@ -28,7 +28,7 @@ export async function getTechBranchScope(profile: UserProfile): Promise<TechBran
     return { unrestricted: true, allowedBranchIds: [], allowedBranchNames: [] };
   }
 
-  const db = getScopeDb();
+  const db = await getScopeDb();
   const branchIdSet = new Set<string>();
   const branchNameSet = new Set<string>();
 

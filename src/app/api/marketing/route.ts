@@ -14,13 +14,13 @@ const marketingSchema = z.object({
   lead_sources: z.array(z.string().trim().min(1).max(120)).optional(),
 });
 
-function getAdminDb() {
+async function getAdminDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, { auth: { persistSession: false } });
   }
-  return createServerSupabase();
+  return await createServerSupabase();
 }
 
 function normalizeLeadSources(sources?: string[]): string[] {
@@ -39,7 +39,7 @@ function normalizeLeadSources(sources?: string[]): string[] {
 }
 
 async function syncAssignedSales(marketingId: string, salesIds: string[]) {
-  const db = getAdminDb();
+  const db = await getAdminDb();
   const uniqueSalesIds = Array.from(new Set(salesIds));
 
   // Hapus relasi lama di marketing_sales KHUSUS untuk marketing_id ini saja (tidak mengganggu marketing lain)
@@ -80,7 +80,7 @@ async function syncAssignedSales(marketingId: string, salesIds: string[]) {
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   const [mktRes, salesRes, msRes] = await Promise.all([
     supabase.from("marketing").select("*").order("code"),
@@ -151,7 +151,7 @@ export async function POST(request: Request) {
   const parsed = marketingSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const code = parsed.data.code || `MKT-${Date.now().toString().slice(-4)}`;
   const leadSources = normalizeLeadSources(parsed.data.lead_sources);
 
@@ -197,7 +197,7 @@ export async function PATCH(request: Request) {
   const parsed = marketingSchema.safeParse(rest);
   if (!id || !parsed.success) return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const updatePayload: Record<string, unknown> = {
     name: parsed.data.name,
     email: parsed.data.email || null,
@@ -243,11 +243,11 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const db = getAdminDb();
+  const db = await getAdminDb();
   await db.from("marketing_sales").delete().eq("marketing_id", id);
   await db.from("sales").update({ marketing_id: null }).eq("marketing_id", id);
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.from("marketing").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

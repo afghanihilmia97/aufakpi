@@ -24,7 +24,7 @@ const salesSchema = z.object({
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("sales").select("*, regional:regional_id(name), marketing:marketing_id(name)").order("sales_code");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ data });
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const parsed = salesSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const sales_code = parsed.data.sales_code || `SLS-${Date.now().toString().slice(-4)}`;
   const { data, error } = await supabase.from("sales").insert({ ...parsed.data, sales_code }).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -52,7 +52,7 @@ export async function PATCH(request: Request) {
   const parsed = salesSchema.partial().safeParse(rest);
   if (!id || !parsed.success) return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("sales").update(parsed.data).eq("id", id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -67,7 +67,7 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.from("sales").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

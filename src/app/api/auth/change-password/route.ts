@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message || "Input password tidak valid." }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Verifikasi password lama sebelum mengizinkan penggantian password
   const { error: verifyErr } = await supabase.auth.signInWithPassword({

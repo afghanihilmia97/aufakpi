@@ -26,14 +26,15 @@ function getAllowedWriteRoles(moduleSlug: string, managerOnlyWrite?: boolean): U
   return [...LEAD_ROLES];
 }
 
-export async function POST(request: Request, { params }: { params: { module: string } }) {
+export async function POST(request: Request, { params }: { params: Promise<{ module: string }> }) {
+  const { module: moduleSlug } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const mod = TECH_MODULES[params.module];
+  const mod = TECH_MODULES[moduleSlug];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
-  const allowedWriteRoles = getAllowedWriteRoles(params.module, mod.managerOnlyWrite);
+  const allowedWriteRoles = getAllowedWriteRoles(moduleSlug, mod.managerOnlyWrite);
   if (!hasRole(profile, allowedWriteRoles)) {
     return NextResponse.json({ error: "Anda tidak memiliki izin mengimpor data pada modul ini." }, { status: 403 });
   }
@@ -60,7 +61,7 @@ export async function POST(request: Request, { params }: { params: { module: str
     );
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Muat master cabang untuk normalisasi nama/kode cabang -> nama baku / UUID
   const { data: branchRows } = await supabase.from("tech_branches").select("id, code, name");
@@ -86,7 +87,7 @@ export async function POST(request: Request, { params }: { params: { module: str
         normalized[mod.branchColumn] = matched.name;
       }
     }
-    if (params.module === "technicians" && normalized.branch_id) {
+    if (moduleSlug === "technicians" && normalized.branch_id) {
       const key = String(normalized.branch_id).trim().toLowerCase();
       const matched = branchByNameOrCode.get(key);
       if (matched) {
@@ -117,7 +118,7 @@ export async function POST(request: Request, { params }: { params: { module: str
         });
         continue;
       }
-      if (params.module === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
+      if (moduleSlug === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
         errors.push({
           row: i + 1,
           error: "Cabang teknisi berada di luar wilayah akses Anda",
@@ -125,7 +126,7 @@ export async function POST(request: Request, { params }: { params: { module: str
         continue;
       }
     }
-    if (params.module === "part-replacements") {
+    if (moduleSlug === "part-replacements") {
       const cStart = payload.counter_awal;
       const cEnd = payload.counter_akhir;
       if (typeof cStart === "number" && typeof cEnd === "number" && cEnd >= cStart) {
@@ -137,7 +138,7 @@ export async function POST(request: Request, { params }: { params: { module: str
     if (mod.hasCreatedBy) {
       payload.created_by = profile.id;
     }
-    if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+    if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)) {
       payload.technician_name = profile.full_name;
       payload.status = "Pending";
     }
@@ -163,7 +164,7 @@ export async function POST(request: Request, { params }: { params: { module: str
   let skipped = 0;
 
   // Anti-duplikat spesifik per modul
-  if (params.module === "branches") {
+  if (moduleSlug === "branches") {
     const dedupMap = new Map<string, Record<string, unknown>>();
     for (const p of validPayloads) {
       dedupMap.set(String(p.code).toUpperCase(), p);
@@ -174,7 +175,7 @@ export async function POST(request: Request, { params }: { params: { module: str
     const { error } = await supabase.from("tech_branches").upsert(uniqueRows, { onConflict: "code" });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     inserted = uniqueRows.length;
-  } else if (params.module === "rental-machines") {
+  } else if (moduleSlug === "rental-machines") {
     // Anti-duplikat berdasarkan Serial Number (sn) + clamp panjang varchar sesuai skema DB
     const dedupMap = new Map<string, Record<string, unknown>>();
     for (const p of validPayloads) {
@@ -231,7 +232,7 @@ export async function POST(request: Request, { params }: { params: { module: str
         .eq("id", item.id);
       if (!error) updated++;
     }
-  } else if (params.module === "technicians") {
+  } else if (moduleSlug === "technicians") {
     // Anti-duplikat berdasarkan nama teknisi (case-insensitive)
     const dedupMap = new Map<string, Record<string, unknown>>();
     for (const p of validPayloads) {
@@ -292,7 +293,7 @@ export async function POST(request: Request, { params }: { params: { module: str
     actor: profile,
     action: "IMPORT",
     entity_type: mod.table,
-    entity_id: params.module,
+    entity_id: moduleSlug,
     new_data: { inserted, updated, skipped, failed: errors.length },
   });
 

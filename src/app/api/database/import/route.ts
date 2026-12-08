@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Identitas Sales wajib tersedia." }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const payload = parsed.data.rows.map((r) => ({
     ...r,
     sales_id: targetSalesId,

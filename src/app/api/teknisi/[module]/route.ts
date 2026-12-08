@@ -88,14 +88,15 @@ async function sendServiceCallNotification(params: {
   }
 }
 
-export async function GET(request: Request, { params }: { params: { module: string } }) {
+export async function GET(request: Request, { params }: { params: Promise<{ module: string }> }) {
+  const { module: moduleSlug } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasRole(profile, [...READ_ROLES])) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const mod = TECH_MODULES[params.module];
+  const mod = TECH_MODULES[moduleSlug];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
   const { searchParams } = new URL(request.url);
@@ -113,8 +114,8 @@ export async function GET(request: Request, { params }: { params: { module: stri
   };
 
   // Khusus daftar cabang (/api/teknisi/branches): gunakan service role agar tidak terblokir RLS untuk role TEKNISI
-  if (params.module === "branches") {
-    const adminDb = getServiceSupabase() || createServerSupabase();
+  if (moduleSlug === "branches") {
+    const adminDb = getServiceSupabase() || (await createServerSupabase());
     let bQuery = adminDb.from("tech_branches").select("*").order("name", { ascending: true });
     if (!scope.unrestricted) {
       if (scope.allowedBranchIds.length === 0) {
@@ -138,13 +139,13 @@ export async function GET(request: Request, { params }: { params: { module: stri
       return NextResponse.json({ data: [], viewer: viewerPayload });
     }
   }
-  if (!scope.unrestricted && params.module === "technicians" && branchIdParam && branchIdParam !== "ALL") {
+  if (!scope.unrestricted && moduleSlug === "technicians" && branchIdParam && branchIdParam !== "ALL") {
     if (!isBranchIdAllowed(scope, branchIdParam)) {
       return NextResponse.json({ data: [], viewer: viewerPayload });
     }
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const PAGE_SIZE = 1000;
   const MAX_ROWS = 10000;
   const allRows: unknown[] = [];
@@ -156,11 +157,11 @@ export async function GET(request: Request, { params }: { params: { module: stri
       query = query.order(ord.column, { ascending: ord.ascending });
     }
 
-    if (params.module === "branches") {
+    if (moduleSlug === "branches") {
       if (!scope.unrestricted) {
         query = query.in("id", scope.allowedBranchIds);
       }
-    } else if (params.module === "technicians") {
+    } else if (moduleSlug === "technicians") {
       if (branchIdParam && branchIdParam !== "ALL") {
         query = query.eq("branch_id", branchIdParam);
       } else if (!scope.unrestricted) {
@@ -182,7 +183,7 @@ export async function GET(request: Request, { params }: { params: { module: stri
   }
 
   const selfScopedRows =
-    profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)
+    profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)
       ? allRows.filter((row) => isOwnedByTeknisi(row as Record<string, unknown>, profile))
       : allRows;
 
@@ -199,14 +200,15 @@ export async function GET(request: Request, { params }: { params: { module: stri
   });
 }
 
-export async function POST(request: Request, { params }: { params: { module: string } }) {
+export async function POST(request: Request, { params }: { params: Promise<{ module: string }> }) {
+  const { module: moduleSlug } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const mod = TECH_MODULES[params.module];
+  const mod = TECH_MODULES[moduleSlug];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
-  const allowedWriteRoles = getAllowedWriteRoles(params.module, mod.managerOnlyWrite);
+  const allowedWriteRoles = getAllowedWriteRoles(moduleSlug, mod.managerOnlyWrite);
   if (!hasRole(profile, allowedWriteRoles)) {
     return NextResponse.json({ error: "Anda tidak memiliki izin menambah data pada modul ini." }, { status: 403 });
   }
@@ -230,7 +232,7 @@ export async function POST(request: Request, { params }: { params: { module: str
   }
 
   const payload: Record<string, unknown> = { ...parsed.data };
-  if (params.module === "part-replacements") {
+  if (moduleSlug === "part-replacements") {
     const cStart = payload.counter_awal;
     const cEnd = payload.counter_akhir;
     if (typeof cStart === "number" && typeof cEnd === "number" && cEnd >= cStart) {
@@ -251,7 +253,7 @@ export async function POST(request: Request, { params }: { params: { module: str
     if (mod.branchColumn && !isBranchNameAllowed(scope, payload[mod.branchColumn] ? String(payload[mod.branchColumn]) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin menambah data di luar cabang wilayah Anda." }, { status: 403 });
     }
-    if (params.module === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
+    if (moduleSlug === "technicians" && !isBranchIdAllowed(scope, payload.branch_id ? String(payload.branch_id) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin menambah teknisi di luar cabang wilayah Anda." }, { status: 403 });
     }
   }
@@ -261,12 +263,12 @@ export async function POST(request: Request, { params }: { params: { module: str
   }
 
   // Penguncian privasi Monitoring Lembur & Claim Operasional untuk Role TEKNISI
-  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)) {
     payload.technician_name = profile.full_name;
     payload.status = "Pending";
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from(mod.table)
     .insert(payload)
@@ -276,13 +278,13 @@ export async function POST(request: Request, { params }: { params: { module: str
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const createdRow = data as unknown as Record<string, unknown>;
-  if (params.module === "service-calls") {
+  if (moduleSlug === "service-calls") {
     await sendServiceCallNotification({ actor: profile, record: createdRow, isUpdate: false });
   }
 
   let deletedFromRental = false;
   let deletedSn: string | null = null;
-  if (params.module === "machine-withdrawals" && autoDeleteRental) {
+  if (moduleSlug === "machine-withdrawals" && autoDeleteRental) {
     const adminDb = getServiceSupabase() || supabase;
     const targetSn = String(payload.sn || "").trim();
     if (rentalMachineId) {
@@ -327,14 +329,14 @@ export async function POST(request: Request, { params }: { params: { module: str
     entity_id: String(createdRow?.id || ""),
     new_data: {
       ...payload,
-      ...(params.module === "machine-withdrawals" ? { deleted_from_rental: deletedFromRental, deleted_sn: deletedSn } : {}),
+      ...(moduleSlug === "machine-withdrawals" ? { deleted_from_rental: deletedFromRental, deleted_sn: deletedSn } : {}),
     },
   });
 
   return NextResponse.json(
     {
       data,
-      ...(params.module === "machine-withdrawals"
+      ...(moduleSlug === "machine-withdrawals"
         ? { deleted_from_rental: deletedFromRental, deleted_sn: deletedSn }
         : {}),
     },
@@ -342,14 +344,15 @@ export async function POST(request: Request, { params }: { params: { module: str
   );
 }
 
-export async function PATCH(request: Request, { params }: { params: { module: string } }) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ module: string }> }) {
+  const { module: moduleSlug } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const mod = TECH_MODULES[params.module];
+  const mod = TECH_MODULES[moduleSlug];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
-  const allowedWriteRoles = getAllowedWriteRoles(params.module, mod.managerOnlyWrite);
+  const allowedWriteRoles = getAllowedWriteRoles(moduleSlug, mod.managerOnlyWrite);
   if (!hasRole(profile, allowedWriteRoles)) {
     return NextResponse.json({ error: "Anda tidak memiliki izin mengubah data pada modul ini." }, { status: 403 });
   }
@@ -378,7 +381,7 @@ export async function PATCH(request: Request, { params }: { params: { module: st
     );
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data: existing } = await supabase.from(mod.table).select("*").eq("id", id).maybeSingle();
   if (!existing) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
 
@@ -394,19 +397,19 @@ export async function PATCH(request: Request, { params }: { params: { module: st
     if (mod.branchColumn && !isBranchNameAllowed(scope, existingRecord[mod.branchColumn] ? String(existingRecord[mod.branchColumn]) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin mengubah data di luar cabang wilayah Anda." }, { status: 403 });
     }
-    if (params.module === "technicians" && !isBranchIdAllowed(scope, existingRecord.branch_id ? String(existingRecord.branch_id) : null)) {
+    if (moduleSlug === "technicians" && !isBranchIdAllowed(scope, existingRecord.branch_id ? String(existingRecord.branch_id) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin mengubah teknisi di luar cabang wilayah Anda." }, { status: 403 });
     }
     const incomingData = parsed.data as Record<string, unknown>;
     if (mod.branchColumn && incomingData[mod.branchColumn] !== undefined && !isBranchNameAllowed(scope, incomingData[mod.branchColumn] ? String(incomingData[mod.branchColumn]) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin memindahkan data ke cabang di luar wilayah Anda." }, { status: 403 });
     }
-    if (params.module === "technicians" && incomingData.branch_id !== undefined && !isBranchIdAllowed(scope, incomingData.branch_id ? String(incomingData.branch_id) : null)) {
+    if (moduleSlug === "technicians" && incomingData.branch_id !== undefined && !isBranchIdAllowed(scope, incomingData.branch_id ? String(incomingData.branch_id) : null)) {
       return NextResponse.json({ error: "Anda tidak memiliki izin memindahkan teknisi ke cabang di luar wilayah Anda." }, { status: 403 });
     }
   }
 
-  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)) {
     if (!isOwnedByTeknisi(existing as Record<string, unknown>, profile)) {
       return NextResponse.json(
         { error: "Anda hanya dapat mengubah data lembur / claim operasional milik Anda sendiri." },
@@ -416,13 +419,13 @@ export async function PATCH(request: Request, { params }: { params: { module: st
   }
 
   const updateData: Record<string, unknown> = { ...parsed.data };
-  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(params.module)) {
+  if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)) {
     if (updateData.technician_name !== undefined) {
       updateData.technician_name = profile.full_name;
     }
     delete updateData.status;
   }
-  if (params.module === "part-replacements") {
+  if (moduleSlug === "part-replacements") {
     const existingRow = existing as Record<string, unknown>;
     const effStart =
       updateData.counter_awal !== undefined ? updateData.counter_awal : existingRow.counter_awal;
@@ -450,7 +453,7 @@ export async function PATCH(request: Request, { params }: { params: { module: st
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  if (params.module === "service-calls") {
+  if (moduleSlug === "service-calls") {
     const updatedRow = data as unknown as Record<string, unknown>;
     const existingRow = existing as Record<string, unknown>;
     const prevAssigned = String(existingRow.assigned_user_id || "");
@@ -473,21 +476,22 @@ export async function PATCH(request: Request, { params }: { params: { module: st
   return NextResponse.json({ data });
 }
 
-export async function DELETE(request: Request, { params }: { params: { module: string } }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ module: string }> }) {
+  const { module: moduleSlug } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasRole(profile, [...MANAGER_ROLES])) {
     return NextResponse.json({ error: "Hanya Admin atau Manager Teknisi yang dapat menghapus data." }, { status: 403 });
   }
 
-  const mod = TECH_MODULES[params.module];
+  const mod = TECH_MODULES[moduleSlug];
   if (!mod) return NextResponse.json({ error: "Modul tidak ditemukan." }, { status: 404 });
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data: existing } = await supabase.from(mod.table).select("*").eq("id", id).maybeSingle();
   if (!existing) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
 

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   const salesIdParam = searchParams.get("salesId");
   const platform = searchParams.get("platform");
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   let query = supabase
     .from("sales_social_media")
     .select("*, sales:sales_id(id, name, sales_code, regional_id)")
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
     created_by: profile.id,
   };
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("sales_social_media")
     .insert(payload)

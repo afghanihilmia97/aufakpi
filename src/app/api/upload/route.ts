@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   const path = `${profile.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.storage.from("transaction-proofs").upload(path, buffer, {
     contentType: mime,
     upsert: false,

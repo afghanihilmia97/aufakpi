@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const endDate = searchParams.get("endDate");
   const salesIdParam = searchParams.get("salesId");
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   let query = supabase
     .from("daily_activities")
     .select("*, sales:sales_id(id, name, sales_code, regional_id), transactions:sales_transactions(*)")
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Identitas Sales wajib diisi." }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Validasi anti-duplikat per Sales per Tanggal
   const { data: existing } = await supabase

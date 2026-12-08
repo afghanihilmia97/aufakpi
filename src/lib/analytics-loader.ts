@@ -39,7 +39,7 @@ export async function loadAnalyticsDataset(params: {
   salesId?: string | null;
   marketingId?: string | null;
 }) {
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // year === 0 -> Semua Periode; month === 0 -> Semua Bulan dalam tahun tsb; month 1..12 -> 1 bulan spesifik
   let start: string | null = null;

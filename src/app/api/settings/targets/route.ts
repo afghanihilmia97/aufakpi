@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("monthly_targets")
     .upsert({ ...parsed.data, updated_by: profile!.id }, { onConflict: "sales_id,year,month" })

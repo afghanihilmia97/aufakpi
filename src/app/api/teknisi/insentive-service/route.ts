@@ -73,7 +73,7 @@ export async function GET(request: Request) {
   const period = effectiveYear && effectiveMonth ? `${effectiveYear}-${effectiveMonth}` : effectiveYear || "ALL";
   const branch = (searchParams.get("branch") || "ALL").trim();
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   let incQuery = supabase
     .from("tech_service_incentives")
@@ -140,7 +140,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Mode 1: SYNC otomatis dari Service Call
   if (body.action === "SYNC") {
@@ -329,7 +329,7 @@ export async function PATCH(request: Request) {
   if (rest.status !== undefined) updatePayload.status = rest.status;
   if (rest.notes !== undefined) updatePayload.notes = rest.notes || null;
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("tech_service_incentives")
     .update(updatePayload)
@@ -361,7 +361,7 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.from("tech_service_incentives").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const salesIdParam = searchParams.get("salesId");
   const includeCounts = searchParams.get("includeCounts") === "1";
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   const viewer = {
     role: profile.role,
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
   const targetSalesId = profile.role === "SALES" ? profile.sales_id : parsed.data.sales_id;
   if (!targetSalesId) return NextResponse.json({ error: "Pilih 1 Sales terlebih dahulu sebelum menyimpan pipeline." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const rowId = crypto.randomUUID();
   const { data, error } = await supabase
     .from("sales_pipeline")
@@ -198,7 +198,7 @@ export async function PATCH(request: Request) {
     ...(parsed.data.proof_url === "" ? { proof_url: null } : {}),
   };
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   let query = supabase.from("sales_pipeline").update(safeFields).eq("id", id);
   if (profile.role === "SALES" && profile.sales_id) query = query.eq("sales_id", profile.sales_id);
   const { data, error } = await query.select().single();
@@ -223,7 +223,7 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const clearAll = searchParams.get("clearAll") === "true";
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   if (clearAll) {
     const targetSalesId = profile.role === "SALES" ? profile.sales_id : searchParams.get("salesId");

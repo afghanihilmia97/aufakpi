@@ -13,18 +13,19 @@ const updateSchema = z.object({
   notes: z.string().trim().max(1000).optional().nullable(),
 });
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (profile.role !== "SALES" && profile.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data: existing } = await supabase
     .from("sales_databases")
     .select("*")
-    .eq("id", params.id)
+    .eq("id", id)
     .maybeSingle();
 
   if (!existing) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -48,7 +49,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   const { data, error } = await supabase
     .from("sales_databases")
     .update(updates)
-    .eq("id", params.id)
+    .eq("id", id)
     .select("*, sales:sales_id(id, name, sales_code, regional_id)")
     .single();
 
@@ -58,7 +59,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     actor: profile,
     action: "UPDATE",
     entity_type: "sales_databases",
-    entity_id: params.id,
+    entity_id: id,
     old_data: existing,
     new_data: updates,
   });
@@ -66,18 +67,19 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   return NextResponse.json({ data });
 }
 
-export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (profile.role !== "SALES" && profile.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data: existing } = await supabase
     .from("sales_databases")
     .select("*")
-    .eq("id", params.id)
+    .eq("id", id)
     .maybeSingle();
 
   if (!existing) return NextResponse.json({ error: "Data tidak ditemukan." }, { status: 404 });
@@ -85,14 +87,14 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
     return NextResponse.json({ error: "Tidak dapat menghapus data milik Sales lain." }, { status: 403 });
   }
 
-  const { error } = await supabase.from("sales_databases").delete().eq("id", params.id);
+  const { error } = await supabase.from("sales_databases").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await logAudit({
     actor: profile,
     action: "DELETE",
     entity_type: "sales_databases",
-    entity_id: params.id,
+    entity_id: id,
     old_data: existing,
   });
 

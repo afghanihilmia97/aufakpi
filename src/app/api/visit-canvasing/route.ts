@@ -60,7 +60,7 @@ export async function GET(request: Request) {
   const salesIdParam = searchParams.get("salesId");
   const statusParam = searchParams.get("status");
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   let query = supabase
     .from("sales_visits")
     .select("*, sales:sales_id(id, name, sales_code, regional_id)")
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
     created_by: profile.id,
   };
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("sales_visits")
     .insert(payload)

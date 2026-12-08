@@ -20,7 +20,7 @@ const formulaSchema = z.object({
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("marketing_ranking_settings").select("*").eq("id", 1).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ data });
@@ -35,7 +35,7 @@ export async function PUT(request: Request) {
   const parsed = formulaSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("marketing_ranking_settings")
     .update({ ...parsed.data, updated_by: profile!.id, updated_at: new Date().toISOString() })

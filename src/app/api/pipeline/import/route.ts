@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   const targetSalesId = profile.role === "SALES" ? profile.sales_id : parsed.data.sales_id;
   if (!targetSalesId) return NextResponse.json({ error: "sales_id wajib tersedia." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Auto-upsert Sumber Lead baru yang muncul di file Excel
   const uniqueSources = Array.from(new Set(parsed.data.rows.map((r) => r.sumber_lead).filter((s) => Boolean(s) && s !== "-")));

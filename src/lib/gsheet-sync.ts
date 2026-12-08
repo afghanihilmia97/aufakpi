@@ -1,13 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 
-function getDb() {
+async function getDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, { auth: { persistSession: false } });
   }
-  return createServerSupabase();
+  return await createServerSupabase();
 }
 
 export async function pushPipelineToSheet(params: {
@@ -20,7 +20,7 @@ export async function pushPipelineToSheet(params: {
     const secret = process.env.GSHEET_SYNC_SECRET;
     if (!secret || !params.salesId || !params.syncKey) return;
 
-    const db = getDb();
+    const db = await getDb();
     const { data: sales } = await db
       .from("sales")
       .select("sheet_webhook_url")

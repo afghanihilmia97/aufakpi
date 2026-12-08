@@ -32,14 +32,14 @@ function getAdminSupabase() {
   );
 }
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasRole(profile, MANAGE_ROLES)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const id = params.id;
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
   let body: unknown;
@@ -90,14 +90,14 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   return NextResponse.json({ data });
 }
 
-export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasRole(profile, MANAGE_ROLES)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const id = params.id;
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
   const admin = getAdminSupabase();

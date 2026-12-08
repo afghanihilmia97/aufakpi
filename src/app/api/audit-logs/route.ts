@@ -7,7 +7,7 @@ export async function GET() {
   if (!hasRole(profile, ["ADMIN"])) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("audit_logs")
     .select("*")

@@ -16,11 +16,11 @@ const calcSchema = z.object({
   assigned_sales_ids: z.array(z.string().uuid()).optional(),
 });
 
-function getAdminDb() {
+async function getAdminDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && key) return createClient(url, key, { auth: { persistSession: false } });
-  return createServerSupabase();
+  return await createServerSupabase();
 }
 
 export async function GET(request: Request) {
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const year = Number(searchParams.get("year") || now.getFullYear());
   const month = Number(searchParams.get("month") || now.getMonth() + 1);
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("marketing_calculations")
     .select("*")
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const parsed = calcSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("marketing_calculations")
     .insert({ ...parsed.data, updated_by: profile!.id })
@@ -72,7 +72,7 @@ export async function PATCH(request: Request) {
   const parsed = calcSchema.partial().safeParse(rest);
   if (!id || !parsed.success) return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("marketing_calculations")
     .update({ ...parsed.data, updated_by: profile!.id })
@@ -83,7 +83,7 @@ export async function PATCH(request: Request) {
 
   // Sinkronkan penugasan sales di marketing_sales khusus untuk marketing_id ini saja (tanpa menimpa marketing lain)
   if (Array.isArray(parsed.data.assigned_sales_ids) && data.marketing_id) {
-    const db = getAdminDb();
+    const db = await getAdminDb();
     const uniqueIds = Array.from(new Set(parsed.data.assigned_sales_ids));
     await db.from("marketing_sales").delete().eq("marketing_id", data.marketing_id);
     if (uniqueIds.length > 0) {
@@ -105,7 +105,7 @@ export async function DELETE(request: Request) {
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { error } = await supabase.from("marketing_calculations").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  serverExternalPackages: ["exceljs", "unzipper", "jspdf", "jspdf-autotable"],
   images: {
+    dangerouslyAllowSVG: false,
     remotePatterns: [
       { protocol: "https", hostname: "**.supabase.co" },
     ],

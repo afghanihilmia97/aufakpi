@@ -3,7 +3,7 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import type { UserProfile, UserRole } from "@/types/database";
 
 export const getSessionProfile = cache(async (): Promise<UserProfile | null> => {
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
 
@@ -43,7 +43,7 @@ export async function logAudit(params: {
   old_data?: unknown;
   new_data?: unknown;
 }) {
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   await supabase.from("audit_logs").insert({
     actor_id: params.actor.id,
     actor_name: params.actor.full_name,

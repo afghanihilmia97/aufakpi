@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const contactId = searchParams.get("contactId");
   const salesId = searchParams.get("salesId");
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   let allowedSalesIds: string[] | null = null;
   if (profile.role === "MARKETING") {
@@ -108,7 +108,7 @@ export async function PATCH(request: Request) {
   const body = await request.json();
   if (!body.id) return NextResponse.json({ error: "ID kontak wajib diisi" }, { status: 400 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   // Cegah IDOR: role MARKETING hanya boleh mengubah kontak milik sales yang dipegangnya
   if (profile.role === "MARKETING") {

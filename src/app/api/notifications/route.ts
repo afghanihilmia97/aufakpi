@@ -6,7 +6,7 @@ export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const [listRes, countRes] = await Promise.all([
     supabase
       .from("user_notifications")
@@ -43,7 +43,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
 
   if (body.markAllRead) {
     const { error } = await supabase

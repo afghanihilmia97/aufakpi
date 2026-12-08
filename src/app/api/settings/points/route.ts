@@ -6,7 +6,7 @@ import { pointSettingUpdateSchema } from "@/lib/validation";
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("point_settings").select("*").order("category");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ data });
@@ -24,7 +24,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Validasi gagal", details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   for (const item of parsed.data.settings) {
     await supabase
       .from("point_settings")

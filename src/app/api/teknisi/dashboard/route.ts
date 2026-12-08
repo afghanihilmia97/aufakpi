@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   const monthParam = searchParams.get("month") || "";
 
   const scope = await getTechBranchScope(profile);
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const branchDb = getServiceSupabase() || supabase;
 
   const fetchAllMachines = async () => {

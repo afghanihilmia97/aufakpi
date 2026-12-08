@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   const internalEmail = `${normalizedNip}@nip.local`;
   const { data, error: authErr } = await supabase.auth.signInWithPassword({
     email: internalEmail,
