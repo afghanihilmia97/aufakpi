@@ -19,7 +19,7 @@ const MODULE_DATE_KEYS: Record<string, string[]> = {
   "part-replacements": ["created_at"],
   "service-calls": ["tanggal", "created_at"],
   "service-reports": ["report_date", "created_at"],
-  "pm-reports": ["created_at"],
+  "pm-reports": ["tanggal", "created_at"],
   "overtime-logs": ["overtime_date", "created_at"],
   "operational-claims": ["claim_date", "created_at"],
 };

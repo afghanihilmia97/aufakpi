@@ -64,6 +64,7 @@ export default function LaporanPmPage() {
       branchFilterMode="branch_name"
       enableSpareParts={true}
       fields={[
+        { key: "tanggal", label: "Tanggal PM", type: "date", required: true },
         { key: "client_pt", label: "Klien / PT", type: "text", required: true, placeholder: "Nama perusahaan / instansi" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Tipe mesin" },
         { key: "sn", label: "Serial Number", type: "text", placeholder: "SN mesin" },
@@ -85,6 +86,15 @@ export default function LaporanPmPage() {
         },
       ]}
       columns={[
+        {
+          key: "tanggal",
+          label: "Tanggal",
+          className: "font-semibold text-[#0B1F3A] whitespace-nowrap tabular-nums",
+          render: (r) => {
+            const raw = String(r.tanggal || (r.created_at ? String(r.created_at).slice(0, 10) : "")).trim();
+            return raw || "-";
+          },
+        },
         { key: "client_pt", label: "Klien / PT", className: "font-semibold text-[#0B1F3A]" },
         { key: "machine_type", label: "Tipe Mesin" },
         { key: "sn", label: "SN", className: "font-mono" },

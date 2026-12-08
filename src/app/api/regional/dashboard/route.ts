@@ -134,8 +134,8 @@ export async function GET(req: NextRequest) {
     safeQuery<{ id: string; branch_name?: string | null; report_date?: string | null; created_at?: string }>(
       admin.from("tech_service_reports").select("id, branch_name, report_date, created_at").limit(5000)
     ),
-    safeQuery<{ id: string; branch_name?: string | null; created_at?: string }>(
-      admin.from("tech_pm_reports").select("id, branch_name, created_at").limit(5000)
+    safeQuery<{ id: string; tanggal?: string | null; branch_name?: string | null; created_at?: string }>(
+      admin.from("tech_pm_reports").select("id, tanggal, branch_name, created_at").limit(5000)
     ),
     safeQuery<{ id: string; sales_id: string; tanggal_masuk?: string | null; sumber_lead?: string | null; prospektif?: string | null; nurturing?: string | null; closing_unit?: number | null; created_at?: string }>(
       admin.from("sales_pipeline").select("id, sales_id, tanggal_masuk, sumber_lead, prospektif, nurturing, closing_unit, created_at").limit(10000)
@@ -377,7 +377,7 @@ export async function GET(req: NextRequest) {
     (r) => isRegionalBranch(r.branch_name) && matchesYearMonth(r.report_date || r.created_at, yearParam, monthParam)
   );
   const filteredPmReports = pmReportsRaw.filter(
-    (p) => isRegionalBranch(p.branch_name) && matchesYearMonth(p.created_at, yearParam, monthParam)
+    (p) => isRegionalBranch(p.branch_name) && matchesYearMonth(p.tanggal || p.created_at, yearParam, monthParam)
   );
 
   const branchMap = new Map<string, { branch: string; code: string; total: number; bw: number; color: number }>();

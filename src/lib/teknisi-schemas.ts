@@ -132,6 +132,7 @@ const serviceReportsSchema = z.object({
 });
 
 const pmReportsSchema = z.object({
+  tanggal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal PM wajib format YYYY-MM-DD").optional(),
   client_pt: z.string().trim().min(1, "Nama Klien / PT wajib diisi").max(200),
   machine_type: optStr(160),
   sn: optStr(120),
@@ -252,10 +253,13 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   "pm-reports": {
     table: "tech_pm_reports",
     select: "*",
-    orderBy: [{ column: "created_at", ascending: false }],
+    orderBy: [
+      { column: "tanggal", ascending: false },
+      { column: "created_at", ascending: false },
+    ],
     hasCreatedBy: true,
     branchColumn: "branch_name",
-    dateColumns: ["created_at"],
+    dateColumns: ["tanggal", "created_at"],
     createSchema: pmReportsSchema,
     updateSchema: pmReportsSchema.partial(),
   },
