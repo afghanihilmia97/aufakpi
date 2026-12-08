@@ -128,6 +128,7 @@ export default function MasterDataPage() {
     const payload: Record<string, unknown> = {
       id: editing.id,
       nip: editing.nip,
+      role: editing.role,
       ...(editing.password.trim() ? { password: editing.password } : {}),
       ...(isTechBranchRole(editing.role)
         ? { branch_id: editing.branch_ids[0] || null, branch_ids: editing.branch_ids }
@@ -197,6 +198,8 @@ export default function MasterDataPage() {
             <option value="REGIONAL_1">Regional 1</option>
             <option value="REGIONAL_2">Regional 2</option>
             <option value="HRD">HRD</option>
+            <option value="SEKRETARIS_OWNER">Personal Asisten Owner</option>
+            <option value="OWNER">Owner</option>
           </select>
           <input
             type="text"
@@ -322,6 +325,33 @@ export default function MasterDataPage() {
               onChange={(e) => setEditing({ ...editing, nip: e.target.value })}
               className="px-3 py-1.5 rounded-lg border bg-white text-xs font-mono uppercase"
             />
+            {editing.role !== "ADMIN" && (
+              <select
+                aria-label="Edit Role"
+                value={editing.role}
+                onChange={(e) => setEditing({ ...editing, role: e.target.value })}
+                className="px-3 py-1.5 rounded-lg border bg-white text-xs font-semibold cursor-pointer"
+              >
+                <option value="SALES">Sales</option>
+                <option value="MARKETING">Marketing</option>
+                <option value="MANAGER_SALES">Manager Sales</option>
+                <option value="MANAGER_MARKETING">Manager Marketing</option>
+                <option value="MANAGER_TEKNISI">Manager Teknisi</option>
+                <option value="KEPALA_TEKNISI">Kepala Teknisi</option>
+                <option value="TEKNISI">Teknisi</option>
+                <option value="MANAGER_AR">Manager AR</option>
+                <option value="STAFF_AR">Staff AR</option>
+                <option value="MANAGER_FINANCE">Manager Finance</option>
+                <option value="STAFF_FINANCE">Staff Finance</option>
+                <option value="ADMINISTRASI">Administrasi</option>
+                <option value="TAX">Tax (Pajak)</option>
+                <option value="REGIONAL_1">Regional 1</option>
+                <option value="REGIONAL_2">Regional 2</option>
+                <option value="HRD">HRD</option>
+                <option value="SEKRETARIS_OWNER">Personal Asisten Owner</option>
+                <option value="OWNER">Owner</option>
+              </select>
+            )}
             <input
               type="password"
               minLength={6}
@@ -422,7 +452,13 @@ export default function MasterDataPage() {
                 <tr key={a.id} className="border-b hover:bg-slate-50/70">
                   <td className="p-2.5 font-mono font-bold">{a.nip}</td>
                   <td className="p-2.5 font-semibold">{a.full_name}</td>
-                  <td className="p-2.5">{a.role}</td>
+                  <td className="p-2.5">
+                    {a.role === "SEKRETARIS_OWNER"
+                      ? "Personal Asisten Owner"
+                      : a.role === "OWNER"
+                        ? "Owner"
+                        : a.role}
+                  </td>
                   <td className="p-2.5 max-w-[260px]">
                     {a.role === "REGIONAL_1" ? (
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-200 text-sky-900 text-[10px] font-bold">

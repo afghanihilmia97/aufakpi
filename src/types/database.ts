@@ -15,7 +15,9 @@ export type UserRole =
   | "TAX"
   | "REGIONAL_1"
   | "REGIONAL_2"
-  | "HRD";
+  | "HRD"
+  | "OWNER"
+  | "SEKRETARIS_OWNER";
 
 export type TransactionCategory =
   | "JUAL_BARU"

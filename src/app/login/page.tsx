@@ -27,8 +27,10 @@ export default function LoginPage() {
       return;
     }
     const target =
-      json.role === "HRD"
-        ? "/hrd/dashboard"
+      json.role === "SEKRETARIS_OWNER" || json.role === "OWNER"
+        ? "/owner-assistant"
+        : json.role === "HRD"
+          ? "/hrd/dashboard"
         : json.role === "REGIONAL_1"
           ? "/regional?reg=1"
           : json.role === "REGIONAL_2"

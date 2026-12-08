@@ -65,6 +65,10 @@ import {
   FileBadge2,
   Banknote,
   Star,
+  Crown,
+  ListChecks,
+  Contact,
+  FileClock,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -378,6 +382,33 @@ const HRD_GROUPS: NavGroup[] = [
   },
 ];
 
+const OWNER_ASSISTANT_ROLES = ["ADMIN", "OWNER", "SEKRETARIS_OWNER"];
+
+const OWNER_GROUPS: NavGroup[] = [
+  {
+    id: "owner-utama",
+    title: "Personal Asisten Owner",
+    items: [
+      { href: "/owner-assistant", label: "Dashboard Owner", icon: Crown, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=agenda", label: "Agenda Owner", icon: CalendarCheck, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=instruksi", label: "Instruksi Owner", icon: ClipboardCheck, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=followup", label: "Follow-up Tugas", icon: FileClock, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=komunikasi", label: "Komunikasi Penting", icon: MessageSquare, roles: OWNER_ASSISTANT_ROLES },
+    ],
+  },
+  {
+    id: "owner-administrasi",
+    title: "Relasi, Arsip & Laporan",
+    items: [
+      { href: "/owner-assistant?tab=kontak", label: "Kontak Penting", icon: Contact, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=dokumen", label: "Dokumen & Arsip", icon: FolderArchive, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=laporan", label: "Laporan Harian & Mingguan", icon: FileBarChart2, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/owner-assistant?tab=checklist", label: "Checklist Rutin", icon: ListChecks, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: OWNER_ASSISTANT_ROLES },
+    ],
+  },
+];
+
 function isItemActive(path: string, href: string): boolean {
   const cleanHref = href.split("?")[0];
   if (cleanHref === "/marketing" || cleanHref === "/regional") return path === cleanHref;
@@ -404,26 +435,29 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   const isRegional2Role = profile.role === "REGIONAL_2";
   const isRegionalOnlyRole = isRegional1Role || isRegional2Role;
   const isHrdOnlyRole = profile.role === "HRD";
+  const isOwnerOnlyRole = profile.role === "OWNER" || profile.role === "SEKRETARIS_OWNER";
   const canAccessAr = isAdmin || isArOnlyRole;
   const canAccessHrd = isAdmin || isHrdOnlyRole;
 
   const [arBadDebtCount, setArBadDebtCount] = useState<number>(0);
   const [hrdPendingLeaves, setHrdPendingLeaves] = useState<number>(0);
 
-  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance" | "adm" | "tax" | "hrd">(() =>
-    pathname.startsWith("/hrd")
-      ? "hrd"
-      : pathname.startsWith("/tax")
-        ? "tax"
-        : pathname.startsWith("/administrasi")
-          ? "adm"
-          : pathname.startsWith("/finance")
-            ? "finance"
-            : pathname.startsWith("/ar")
-              ? "ar"
-              : pathname.startsWith("/teknisi")
-                ? "teknisi"
-                : "sales"
+  const [adminTab, setAdminTab] = useState<"sales" | "teknisi" | "ar" | "finance" | "adm" | "tax" | "hrd" | "owner">(() =>
+    pathname.startsWith("/owner-assistant")
+      ? "owner"
+      : pathname.startsWith("/hrd")
+        ? "hrd"
+        : pathname.startsWith("/tax")
+          ? "tax"
+          : pathname.startsWith("/administrasi")
+            ? "adm"
+            : pathname.startsWith("/finance")
+              ? "finance"
+              : pathname.startsWith("/ar")
+                ? "ar"
+                : pathname.startsWith("/teknisi")
+                  ? "teknisi"
+                  : "sales"
   );
 
   const [finTab, setFinTab] = useState<"finance" | "tax">(() =>
@@ -435,19 +469,21 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     setPendingHref(null);
     if (isAdmin) {
       setAdminTab(
-        pathname.startsWith("/hrd")
-          ? "hrd"
-          : pathname.startsWith("/tax")
-            ? "tax"
-            : pathname.startsWith("/administrasi")
-              ? "adm"
-              : pathname.startsWith("/finance")
-                ? "finance"
-                : pathname.startsWith("/ar")
-                  ? "ar"
-                  : pathname.startsWith("/teknisi")
-                    ? "teknisi"
-                    : "sales"
+        pathname.startsWith("/owner-assistant")
+          ? "owner"
+          : pathname.startsWith("/hrd")
+            ? "hrd"
+            : pathname.startsWith("/tax")
+              ? "tax"
+              : pathname.startsWith("/administrasi")
+                ? "adm"
+                : pathname.startsWith("/finance")
+                  ? "finance"
+                  : pathname.startsWith("/ar")
+                    ? "ar"
+                    : pathname.startsWith("/teknisi")
+                      ? "teknisi"
+                      : "sales"
       );
     } else if (isManagerFinance) {
       setFinTab(pathname.startsWith("/tax") ? "tax" : "finance");
@@ -560,7 +596,17 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     [profile.role]
   );
 
+  const visibleOwnerGroups = useMemo(
+    () =>
+      OWNER_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((m) => m.roles.includes(profile.role)),
+      })).filter((g) => g.items.length > 0),
+    [profile.role]
+  );
+
   const activeGroups = useMemo(() => {
+    if (isOwnerOnlyRole) return visibleOwnerGroups;
     if (isHrdOnlyRole) return visibleHrdGroups;
     if (isRegionalOnlyRole) return visibleRegionalGroups;
     if (isTaxOnlyRole) return visibleTaxGroups;
@@ -570,6 +616,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
     if (isArOnlyRole) return visibleArGroups;
     if (isTechOnlyRole) return visibleTechGroups;
     if (isAdmin) {
+      if (adminTab === "owner") return visibleOwnerGroups;
       if (adminTab === "hrd") return visibleHrdGroups;
       if (adminTab === "tax") return visibleTaxGroups;
       if (adminTab === "adm") return visibleAdmGroups;
@@ -579,11 +626,11 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
       return visibleSalesGroups;
     }
     return visibleSalesGroups;
-  }, [isHrdOnlyRole, isRegionalOnlyRole, isTaxOnlyRole, isAdmOnlyRole, isManagerFinance, finTab, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleHrdGroups, visibleRegionalGroups, visibleTaxGroups, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
+  }, [isOwnerOnlyRole, isHrdOnlyRole, isRegionalOnlyRole, isTaxOnlyRole, isAdmOnlyRole, isManagerFinance, finTab, isFinOnlyRole, isArOnlyRole, isTechOnlyRole, isAdmin, adminTab, visibleOwnerGroups, visibleHrdGroups, visibleRegionalGroups, visibleTaxGroups, visibleAdmGroups, visibleFinGroups, visibleArGroups, visibleTechGroups, visibleSalesGroups]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
-    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS, ...TAX_GROUPS, ...REGIONAL_GROUPS, ...HRD_GROUPS];
+    const allGroups = [...SALES_MKT_GROUPS, ...TECH_GROUPS, ...AR_GROUPS, ...FIN_GROUPS, ...ADM_GROUPS, ...TAX_GROUPS, ...REGIONAL_GROUPS, ...HRD_GROUPS, ...OWNER_GROUPS];
     for (const g of allGroups) {
       if (g.items.some((it) => isItemActive(pathname, it.href))) {
         initial[g.id] = true;
@@ -610,12 +657,14 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
   }, [pathname, activeGroups]);
 
   const allAllowedItems = useMemo(() => {
-    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups, ...visibleTaxGroups, ...visibleRegionalGroups, ...visibleHrdGroups].flatMap((g) => g.items);
+    const combined = [...visibleSalesGroups, ...visibleTechGroups, ...visibleArGroups, ...visibleFinGroups, ...visibleAdmGroups, ...visibleTaxGroups, ...visibleRegionalGroups, ...visibleHrdGroups, ...visibleOwnerGroups].flatMap((g) => g.items);
     return combined;
-  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups, visibleTaxGroups, visibleRegionalGroups, visibleHrdGroups]);
+  }, [visibleSalesGroups, visibleTechGroups, visibleArGroups, visibleFinGroups, visibleAdmGroups, visibleTaxGroups, visibleRegionalGroups, visibleHrdGroups, visibleOwnerGroups]);
 
-  const defaultHome = isHrdOnlyRole
-    ? "/hrd/dashboard"
+  const defaultHome = isOwnerOnlyRole
+    ? "/owner-assistant"
+    : isHrdOnlyRole
+      ? "/hrd/dashboard"
     : isRegional1Role
       ? "/regional?reg=1"
       : isRegional2Role
@@ -671,8 +720,10 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
             <div className="min-w-0">
               <p className="font-bold text-base tracking-tight leading-tight truncate">Aufa Jaya</p>
               <p className="text-[11px] text-sky-300 leading-tight truncate">
-                {isHrdOnlyRole || (isAdmin && adminTab === "hrd")
-                  ? "HRD & SDM"
+                {isOwnerOnlyRole || (isAdmin && adminTab === "owner")
+                  ? "Personal Asisten Owner"
+                  : isHrdOnlyRole || (isAdmin && adminTab === "hrd")
+                    ? "HRD & SDM"
                   : isRegional1Role
                     ? "Executive Regional 1"
                     : isRegional2Role
@@ -717,13 +768,14 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                 { key: "adm", label: "Admin" },
                 { key: "tax", label: "Tax" },
                 { key: "hrd", label: "HRD" },
+                { key: "owner", label: "Owner PA" },
               ].map((t) => (
                 <button
                   key={t.key}
                   type="button"
                   role="tab"
                   aria-selected={adminTab === t.key}
-                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm" | "tax" | "hrd")}
+                  onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm" | "tax" | "hrd" | "owner")}
                   className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
                     adminTab === t.key
                       ? "bg-sky-500 text-white shadow-sm"
@@ -840,7 +892,9 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
         <div className="p-2.5 border-t border-white/10 shrink-0">
           <div className="px-3 py-2 mb-1.5 rounded-xl bg-white/5">
             <p className="text-xs font-semibold truncate">{profile.full_name}</p>
-            <p className="text-[11px] text-sky-300">{profile.role}</p>
+            <p className="text-[11px] text-sky-300">
+              {profile.role === "SEKRETARIS_OWNER" ? "Personal Asisten Owner" : profile.role}
+            </p>
             {profile.role === "MARKETING" && profile.is_acoid_manager && (
               <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold">
                 &#9733; Pengelola Web Acoid
@@ -883,7 +937,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
               </span>
             )}
             <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-sky-100 text-[#0B1F3A]">
-              Role: {profile.role}
+              Role: {profile.role === "SEKRETARIS_OWNER" ? "Personal Asisten Owner" : profile.role}
             </span>
           </div>
         </header>

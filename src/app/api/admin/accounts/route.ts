@@ -26,6 +26,8 @@ const createAccountSchema = z.object({
     "REGIONAL_1",
     "REGIONAL_2",
     "HRD",
+    "OWNER",
+    "SEKRETARIS_OWNER",
   ]),
   sales_id: z.string().uuid().optional().nullable(),
   marketing_id: z.string().uuid().optional().nullable(),
