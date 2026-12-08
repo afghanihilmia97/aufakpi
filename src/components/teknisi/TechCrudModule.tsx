@@ -198,7 +198,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [spareParts, setSpareParts] = useState<{ part_name: string; qty: number; notes: string }[]>([]);
+  const [spareParts, setSpareParts] = useState<{ part_name: string; qty: string; notes: string }[]>([]);
 
   const buildEmptyForm = (branchList: BranchOption[], selfTechName?: string) => {
     const obj: Record<string, unknown> = {};
@@ -436,7 +436,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         if (f.type === "computed") continue;
         const val = form[f.key];
         if (f.type === "number") {
-          payload[f.key] = val === "" || val == null ? (f.required ? 0 : null) : Number(val);
+          if (f.key === "qty") {
+            payload[f.key] = Math.max(1, parseInt(String(val ?? ""), 10) || 1);
+          } else {
+            payload[f.key] = val === "" || val == null ? (f.required ? 0 : null) : Number(val);
+          }
         } else if (f.type === "checkbox") {
           payload[f.key] = Boolean(val);
         } else {
@@ -482,7 +486,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   machine_type: machineVal,
                   sn: snVal,
                   part_name: sp.part_name.trim(),
-                  qty: Math.max(1, Number(sp.qty || 1)),
+                  qty: Math.max(1, parseInt(String(sp.qty || ""), 10) || 1),
                   damage_desc: sp.notes.trim() || null,
                   status: "Selesai",
                   branch_name: branchVal,
@@ -905,6 +909,50 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                       />
                       <p className="mt-1 text-[10px] text-slate-500">Terkunci otomatis sesuai akun Anda.</p>
                     </div>
+                  ) : f.key === "qty" && f.type === "number" ? (
+                    <div className="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-[#0B1F3A]/20 focus-within:border-[#0B1F3A]">
+                      <button
+                        type="button"
+                        aria-label="Kurangi Qty"
+                        onClick={() => {
+                          const cur = parseInt(String(form[f.key] ?? ""), 10) || 1;
+                          setForm((prev) => ({ ...prev, [f.key]: String(Math.max(1, cur - 1)) }));
+                        }}
+                        className="w-9 h-[34px] shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 font-bold text-sm border-r border-slate-200 cursor-pointer select-none"
+                      >
+                        −
+                      </button>
+                      <input
+                        id={id}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        placeholder="1"
+                        value={String(form[f.key] ?? "")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (/^\d*$/.test(v)) {
+                            setForm({ ...form, [f.key]: v });
+                          }
+                        }}
+                        onBlur={() => {
+                          const normalized = Math.max(1, parseInt(String(form[f.key] ?? ""), 10) || 1);
+                          setForm((prev) => ({ ...prev, [f.key]: String(normalized) }));
+                        }}
+                        className="w-full min-w-0 px-2 py-2 text-center text-xs font-semibold tabular-nums bg-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tambah Qty"
+                        onClick={() => {
+                          const cur = parseInt(String(form[f.key] ?? ""), 10) || 0;
+                          setForm((prev) => ({ ...prev, [f.key]: String(Math.max(1, cur + 1)) }));
+                        }}
+                        className="w-9 h-[34px] shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 font-bold text-sm border-l border-slate-200 cursor-pointer select-none"
+                      >
+                        +
+                      </button>
+                    </div>
                   ) : (
                     <input
                       id={id}
@@ -1005,7 +1053,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSpareParts((prev) => [...prev, { part_name: "", qty: 1, notes: "" }])}
+                  onClick={() => setSpareParts((prev) => [...prev, { part_name: "", qty: "1", notes: "" }])}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold hover:bg-teal-800 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" aria-hidden="true" /> Tambah Item Part
@@ -1016,7 +1064,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 <div className="space-y-2">
                   {spareParts.map((sp, idx) => (
                     <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-white p-2.5 rounded-xl border border-teal-200/80">
-                      <div className="sm:col-span-5">
+                      <div className="sm:col-span-4">
                         <label htmlFor={`sp-name-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Nama Spare Part
                         </label>
@@ -1034,23 +1082,70 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                           className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white"
                         />
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3">
                         <label htmlFor={`sp-qty-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Qty
                         </label>
-                        <input
-                          id={`sp-qty-${idx}`}
-                          type="number"
-                          min={1}
-                          required
-                          value={sp.qty}
-                          onChange={(e) =>
-                            setSpareParts((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, qty: Number(e.target.value) || 1 } : row))
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white"
-                        />
+                        <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-teal-600/20 focus-within:border-teal-600">
+                          <button
+                            type="button"
+                            aria-label="Kurangi Qty spare part"
+                            onClick={() =>
+                              setSpareParts((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== idx) return row;
+                                  const cur = parseInt(row.qty, 10) || 1;
+                                  return { ...row, qty: String(Math.max(1, cur - 1)) };
+                                })
+                              )
+                            }
+                            className="w-9 h-[30px] sm:w-8 shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 font-bold text-sm border-r border-slate-200 cursor-pointer select-none"
+                          >
+                            −
+                          </button>
+                          <input
+                            id={`sp-qty-${idx}`}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            placeholder="1"
+                            value={sp.qty}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (/^\d*$/.test(v)) {
+                                setSpareParts((prev) =>
+                                  prev.map((row, i) => (i === idx ? { ...row, qty: v } : row))
+                                );
+                              }
+                            }}
+                            onBlur={() =>
+                              setSpareParts((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== idx) return row;
+                                  const normalized = Math.max(1, parseInt(row.qty, 10) || 1);
+                                  return { ...row, qty: String(normalized) };
+                                })
+                              )
+                            }
+                            className="w-full min-w-0 px-2 py-1.5 text-center text-xs font-semibold tabular-nums bg-white outline-none"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Tambah Qty spare part"
+                            onClick={() =>
+                              setSpareParts((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== idx) return row;
+                                  const cur = parseInt(row.qty, 10) || 0;
+                                  return { ...row, qty: String(Math.max(1, cur + 1)) };
+                                })
+                              )
+                            }
+                            className="w-9 h-[30px] sm:w-8 shrink-0 flex items-center justify-center bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 font-bold text-sm border-l border-slate-200 cursor-pointer select-none"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                       <div className="sm:col-span-4">
                         <label htmlFor={`sp-notes-${idx}`} className="block text-[11px] font-semibold text-slate-600 mb-1">
