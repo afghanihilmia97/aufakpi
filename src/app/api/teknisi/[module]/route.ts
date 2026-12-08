@@ -269,13 +269,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ mod
   }
 
   const supabase = await createServerSupabase();
-  const { data, error } = await supabase
+  const writeDb = getServiceSupabase() || supabase;
+  const { data, error } = await writeDb
     .from(mod.table)
     .insert(payload)
     .select(mod.select)
-    .single();
+    .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki izin menambahkan data pada modul ini." },
+      { status: 403 }
+    );
+  }
 
   const createdRow = data as unknown as Record<string, unknown>;
   if (moduleSlug === "service-calls") {
@@ -444,14 +451,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ mo
     }
   }
 
-  const { data, error } = await supabase
+  const writeDb = getServiceSupabase() || supabase;
+  const { data, error } = await writeDb
     .from(mod.table)
     .update(updateData)
     .eq("id", id)
     .select(mod.select)
-    .single();
+    .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki izin mengubah tiket atau data tersebut." },
+      { status: 403 }
+    );
+  }
 
   if (moduleSlug === "service-calls") {
     const updatedRow = data as unknown as Record<string, unknown>;
