@@ -7,7 +7,7 @@ export default function LaporanServicePage() {
   return (
     <TechCrudModule
       moduleSlug="service-reports"
-      title="Laporan Service"
+      title="Laporan Service (Sewa)"
       subtitle="Rekap berita acara pengerjaan perbaikan mesin oleh teknisi lapangan."
       csvFilename="laporan-service"
       branchFilterMode="branch_name"
@@ -37,7 +37,7 @@ export default function LaporanServicePage() {
         { key: "signature_url", label: "TTD" },
       ]}
       computeSummary={(rows) => [
-        { label: "Total Laporan Service", value: rows.length, accent: "navy" },
+        { label: "Total Laporan Service (Sewa)", value: rows.length, accent: "navy" },
       ]}
     />
   );

@@ -265,7 +265,7 @@ export default function TeknisiDashboardPage() {
 
         <div className="bg-white rounded-2xl border border-amber-200 p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-800">Service Call Aktif</span>
+            <span className="text-xs font-semibold text-amber-800">Service Call (Copy Service) Aktif</span>
             <PhoneCall className="w-5 h-5 text-amber-600" aria-hidden="true" />
           </div>
           <div className="text-3xl font-extrabold text-amber-800 mt-2">
@@ -279,7 +279,7 @@ export default function TeknisiDashboardPage() {
 
         <div className="bg-white rounded-2xl border border-indigo-200 p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-indigo-800">Laporan Service &amp; PM</span>
+            <span className="text-xs font-semibold text-indigo-800">Laporan Service (Sewa) &amp; PM</span>
             <ClipboardCheck className="w-5 h-5 text-indigo-600" aria-hidden="true" />
           </div>
           <div className="text-3xl font-extrabold text-indigo-800 mt-2">
@@ -413,7 +413,7 @@ export default function TeknisiDashboardPage() {
           <div className="space-y-2.5 text-xs">
             <Link href="/teknisi/laporan-service" className="flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition">
               <span className="inline-flex items-center gap-2 font-semibold text-[#0B1F3A]">
-                <ClipboardCheck className="w-4 h-4 text-sky-600" aria-hidden="true" /> Laporan Service
+                <ClipboardCheck className="w-4 h-4 text-sky-600" aria-hidden="true" /> Laporan Service (Sewa)
               </span>
               <span className="font-bold text-[#0B1F3A]">{kpi?.totalServiceReports ?? 0}</span>
             </Link>
@@ -444,9 +444,9 @@ export default function TeknisiDashboardPage() {
 
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-[#0B1F3A]">Service Call Terbaru</h2>
+            <h2 className="text-sm font-bold text-[#0B1F3A]">Service Call (Copy Service) Terbaru</h2>
             <Link href="/teknisi/service-call" className="text-xs font-semibold text-sky-700 hover:underline">
-              Kelola Service Call
+              Kelola Service Call (Copy Service)
             </Link>
           </div>
           <div className="overflow-x-auto">

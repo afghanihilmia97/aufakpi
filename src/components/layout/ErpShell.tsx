@@ -176,8 +176,8 @@ const TECH_GROUPS: NavGroup[] = [
     id: "tech-layanan",
     title: "Layanan & Teknisi",
     items: [
-      { href: "/teknisi/service-call", label: "Service Call", icon: PhoneCall, roles: TECH_ALL_ROLES },
-      { href: "/teknisi/laporan-service", label: "Laporan Service", icon: ClipboardCheck, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/service-call", label: "Service Call (Copy Service)", icon: PhoneCall, roles: TECH_ALL_ROLES },
+      { href: "/teknisi/laporan-service", label: "Laporan Service (Sewa)", icon: ClipboardCheck, roles: TECH_ALL_ROLES },
       { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ALL_ROLES },
       { href: "/teknisi/visit-customer", label: "Visit Customer Existing", icon: UserCheck, roles: TECH_LEAD_ROLES },
       { href: "/teknisi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: TECH_ALL_ROLES },
@@ -867,7 +867,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                           }`}
                         >
                           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span className="truncate flex-1">{item.label}</span>
+                          <span className="flex-1 text-[12.5px] leading-snug break-words">{item.label}</span>
                           {item.badgeKey === "ar_bad_debt" && arBadDebtCount > 0 && (
                             <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none">
                               {arBadDebtCount}

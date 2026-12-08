@@ -7,7 +7,7 @@ export default function ServiceCallPage() {
   return (
     <TechCrudModule
       moduleSlug="service-calls"
-      title="Service Call"
+      title="Service Call (Copy Service)"
       subtitle="Antrian tiket komplain & penugasan teknisi lapangan lintas cabang."
       csvFilename="service-call"
       branchFilterMode="branch_name"
@@ -62,7 +62,7 @@ export default function ServiceCallPage() {
         const open = rows.filter((r) => r.status !== "Selesai").length;
         const done = rows.filter((r) => r.status === "Selesai").length;
         return [
-          { label: "Total Service Call", value: rows.length, accent: "navy" },
+          { label: "Total Service Call (Copy Service)", value: rows.length, accent: "navy" },
           { label: "Aktif / Antrian", value: open, accent: "amber" },
           { label: "Selesai", value: done, accent: "emerald" },
         ];
