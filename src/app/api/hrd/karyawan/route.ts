@@ -1,8 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { matchesAnyYearMonth } from "@/lib/month-filter";
 import type { UserRole } from "@/types/database";
+
+const optStr = (max = 200) =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+const optDate = z.preprocess(
+  (v) => (v === "" ? null : v),
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal wajib YYYY-MM-DD").nullable().optional()
+);
+
+const employeeCreateSchema = z.object({
+  nip: optStr(40),
+  full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(160),
+  division: z.string().trim().min(2).max(60).default("Teknisi"),
+  position: optStr(120),
+  branch_name: z.string().trim().min(2).max(80).default("Pusat"),
+  employment_type: z.enum(["PKWT", "PKWTT", "MAGANG"]).default("PKWT"),
+  join_date: optDate,
+  contract_end_date: optDate,
+  birth_date: optDate,
+  phone: optStr(40),
+  base_salary: z.coerce.number().min(0).max(1_000_000_000).default(0),
+  status: z.enum(["AKTIF", "RESIGN", "NONAKTIF"]).default("AKTIF"),
+  notes: optStr(2000),
+});
+
+const employeePatchSchema = employeeCreateSchema.partial().extend({
+  id: z.string().uuid("ID karyawan tidak valid"),
+});
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "HRD"];
 
@@ -174,25 +202,16 @@ export async function POST(req: NextRequest) {
   }
 
   // Tambah 1 karyawan
-  const fullName = String(body.full_name || "").trim();
-  if (!fullName) return NextResponse.json({ error: "Nama lengkap wajib diisi" }, { status: 400 });
+  const parsed = employeeCreateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi karyawan gagal" }, { status: 400 });
+  }
 
   const { data, error } = await admin
     .from("hrd_employees")
     .insert({
-      nip: String(body.nip || "").trim().toUpperCase() || null,
-      full_name: fullName,
-      division: String(body.division || "Teknisi").trim(),
-      position: String(body.position || "").trim() || null,
-      branch_name: String(body.branch_name || "Pusat").trim(),
-      employment_type: body.employment_type || "PKWT",
-      join_date: body.join_date || null,
-      contract_end_date: body.contract_end_date || null,
-      birth_date: body.birth_date || null,
-      phone: String(body.phone || "").trim() || null,
-      base_salary: Math.max(0, Number(body.base_salary || 0)),
-      status: body.status || "AKTIF",
-      notes: String(body.notes || "").trim() || null,
+      ...parsed.data,
+      nip: parsed.data.nip ? parsed.data.nip.toUpperCase() : null,
     })
     .select("*")
     .single();
@@ -209,21 +228,14 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const id = String(body.id || "").trim();
-  if (!id) return NextResponse.json({ error: "ID wajib diisi" }, { status: 400 });
-
-  const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  const fields = [
-    "nip", "full_name", "division", "position", "branch_name",
-    "employment_type", "join_date", "contract_end_date", "birth_date",
-    "phone", "status", "notes",
-  ];
-  for (const f of fields) {
-    if (body[f] !== undefined) {
-      updates[f] = body[f] === "" ? null : body[f];
-    }
+  const parsed = employeePatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi update gagal" }, { status: 400 });
   }
-  if (body.base_salary !== undefined) updates.base_salary = Math.max(0, Number(body.base_salary || 0));
+
+  const { id, ...rest } = parsed.data;
+  const updates: Record<string, unknown> = { ...rest, updated_at: new Date().toISOString() };
+  if (typeof rest.nip === "string") updates.nip = rest.nip.toUpperCase();
 
   const admin = getAdminSupabase();
   const { data, error } = await admin.from("hrd_employees").update(updates).eq("id", id).select("*").single();

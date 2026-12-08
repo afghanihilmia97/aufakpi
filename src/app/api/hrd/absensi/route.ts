@@ -1,8 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserRole } from "@/types/database";
+
+const optStr = (max = 200) =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+const optUuid = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable().optional());
+
+const attendanceCreateSchema = z.object({
+  employee_id: optUuid,
+  employee_name: z.string().trim().min(2, "Karyawan wajib dipilih").max(160),
+  division: optStr(60),
+  branch_name: z.string().trim().min(2).max(80).default("Pusat"),
+  attendance_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(() => new Date().toISOString().slice(0, 10)),
+  check_in: optStr(20),
+  check_out: optStr(20),
+  status: z.enum(["HADIR", "IZIN", "SAKIT", "CUTI", "ALPHA", "DINAS_LUAR"]).default("HADIR"),
+  notes: optStr(1000),
+});
+
+const attendancePatchSchema = z.object({
+  id: z.string().uuid("ID absensi tidak valid"),
+  attendance_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  check_in: optStr(20),
+  check_out: optStr(20),
+  status: z.enum(["HADIR", "IZIN", "SAKIT", "CUTI", "ALPHA", "DINAS_LUAR"]).optional(),
+  notes: optStr(1000),
+});
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "HRD"];
 
@@ -56,22 +82,16 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const employeeName = String(body.employee_name || "").trim();
-  if (!employeeName) return NextResponse.json({ error: "Karyawan wajib dipilih" }, { status: 400 });
+  const parsed = attendanceCreateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi absensi gagal" }, { status: 400 });
+  }
 
   const admin = getAdminSupabase();
   const { data, error } = await admin
     .from("hrd_attendance")
     .insert({
-      employee_id: body.employee_id || null,
-      employee_name: employeeName,
-      division: body.division || null,
-      branch_name: body.branch_name || "Pusat",
-      attendance_date: body.attendance_date || new Date().toISOString().slice(0, 10),
-      check_in: body.check_in || null,
-      check_out: body.check_out || null,
-      status: body.status || "HADIR",
-      notes: body.notes || null,
+      ...parsed.data,
       created_by: profile.id,
     })
     .select("*")
@@ -89,14 +109,12 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const id = String(body.id || "").trim();
-  if (!id) return NextResponse.json({ error: "ID wajib diisi" }, { status: 400 });
-
-  const updates: Record<string, unknown> = {};
-  for (const k of ["attendance_date", "check_in", "check_out", "status", "notes"]) {
-    if (body[k] !== undefined) updates[k] = body[k] === "" ? null : body[k];
+  const parsed = attendancePatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi update gagal" }, { status: 400 });
   }
 
+  const { id, ...updates } = parsed.data;
   const admin = getAdminSupabase();
   const { data, error } = await admin.from("hrd_attendance").update(updates).eq("id", id).select("*").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

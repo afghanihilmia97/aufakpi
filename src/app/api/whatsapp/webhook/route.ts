@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import crypto from "crypto";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+function safeSecretEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function getAdminSupabase() {
   return createClient(
@@ -127,8 +135,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "WHATSAPP_WEBHOOK_SECRET belum dikonfigurasi di server." }, { status: 503 });
     }
     const url = new URL(request.url);
-    const tokenParam = url.searchParams.get("token") || request.headers.get("x-webhook-secret");
-    if (tokenParam !== secret) {
+    const tokenParam = request.headers.get("x-webhook-secret") || url.searchParams.get("token") || "";
+    if (!tokenParam || !safeSecretEqual(tokenParam, secret)) {
       return NextResponse.json({ error: "Invalid webhook token" }, { status: 403 });
     }
 

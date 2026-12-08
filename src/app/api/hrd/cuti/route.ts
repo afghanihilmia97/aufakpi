@@ -1,8 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserRole } from "@/types/database";
+
+const optStr = (max = 1000) =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+const optUuid = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable().optional());
+
+const leaveCreateSchema = z.object({
+  employee_id: optUuid,
+  employee_name: z.string().trim().min(2, "Karyawan wajib dipilih").max(160),
+  division: optStr(60),
+  branch_name: z.string().trim().min(2).max(80).default("Pusat"),
+  leave_type: z.enum(["CUTI_TAHUNAN", "IZIN", "SAKIT", "CUTI_KHUSUS"]).default("CUTI_TAHUNAN"),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal mulai tidak valid"),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal selesai tidak valid").optional(),
+  total_days: z.coerce.number().int().min(1).max(365).optional(),
+  reason: optStr(1500),
+  attachment_url: optStr(1000),
+});
+
+const leavePatchSchema = z.object({
+  id: z.string().uuid("ID pengajuan tidak valid"),
+  status: z.enum(["MENUNGGU", "DISETUJUI", "DITOLAK"]).optional(),
+  reason: optStr(1500),
+  attachment_url: optStr(1000),
+});
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "HRD"];
 
@@ -63,30 +88,29 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const employeeName = String(body.employee_name || "").trim();
-  const startDate = String(body.start_date || "").trim();
-  const endDate = String(body.end_date || startDate).trim();
-  if (!employeeName || !startDate) {
-    return NextResponse.json({ error: "Karyawan dan tanggal mulai wajib diisi" }, { status: 400 });
+  const parsed = leaveCreateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi pengajuan cuti gagal" }, { status: 400 });
   }
 
-  const totalDays = Number(body.total_days || 0) > 0 ? Number(body.total_days) : calcDays(startDate, endDate);
+  const endDate = parsed.data.end_date || parsed.data.start_date;
+  const totalDays = parsed.data.total_days || calcDays(parsed.data.start_date, endDate);
 
   const admin = getAdminSupabase();
   const { data, error } = await admin
     .from("hrd_leave_requests")
     .insert({
-      employee_id: body.employee_id || null,
-      employee_name: employeeName,
-      division: body.division || null,
-      branch_name: body.branch_name || "Pusat",
-      leave_type: body.leave_type || "CUTI_TAHUNAN",
-      start_date: startDate,
+      employee_id: parsed.data.employee_id || null,
+      employee_name: parsed.data.employee_name,
+      division: parsed.data.division || null,
+      branch_name: parsed.data.branch_name,
+      leave_type: parsed.data.leave_type,
+      start_date: parsed.data.start_date,
       end_date: endDate,
       total_days: totalDays,
-      reason: body.reason || null,
+      reason: parsed.data.reason || null,
       status: "MENUNGGU",
-      attachment_url: body.attachment_url || null,
+      attachment_url: parsed.data.attachment_url || null,
     })
     .select("*")
     .single();
@@ -103,22 +127,24 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const id = String(body.id || "").trim();
-  if (!id) return NextResponse.json({ error: "ID wajib diisi" }, { status: 400 });
+  const parsed = leavePatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi update gagal" }, { status: 400 });
+  }
 
   const updates: Record<string, unknown> = {};
-  if (body.status) {
-    updates.status = body.status;
-    if (body.status === "DISETUJUI" || body.status === "DITOLAK") {
+  if (parsed.data.status) {
+    updates.status = parsed.data.status;
+    if (parsed.data.status === "DISETUJUI" || parsed.data.status === "DITOLAK") {
       updates.approved_by = profile.id;
       updates.approved_at = new Date().toISOString();
     }
   }
-  if (body.reason !== undefined) updates.reason = body.reason;
-  if (body.attachment_url !== undefined) updates.attachment_url = body.attachment_url || null;
+  if (parsed.data.reason !== undefined) updates.reason = parsed.data.reason;
+  if (parsed.data.attachment_url !== undefined) updates.attachment_url = parsed.data.attachment_url;
 
   const admin = getAdminSupabase();
-  const { data, error } = await admin.from("hrd_leave_requests").update(updates).eq("id", id).select("*").single();
+  const { data, error } = await admin.from("hrd_leave_requests").update(updates).eq("id", parsed.data.id).select("*").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ data });
 }

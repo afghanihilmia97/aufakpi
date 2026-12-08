@@ -1,5 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import crypto from "crypto";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+function safeSecretEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function getServiceSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -127,6 +136,14 @@ const SKIP_NAMES = new Set([
 ]);
 
 export async function POST(request: Request) {
+  const rl = await checkRateLimit({ key: `gsheet-sync:${getClientIp(request)}`, limit: 120, windowSeconds: 60 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   let body: {
     secret?: string;
     action?: string;
@@ -142,7 +159,8 @@ export async function POST(request: Request) {
   }
 
   const expectedSecret = process.env.GSHEET_SYNC_SECRET;
-  if (!expectedSecret || !body.secret || body.secret !== expectedSecret) {
+  const providedSecret = request.headers.get("x-sync-secret") || String(body.secret || "");
+  if (!expectedSecret || !providedSecret || !safeSecretEqual(providedSecret, expectedSecret)) {
     return NextResponse.json({ error: "Forbidden: invalid sync secret." }, { status: 403 });
   }
 

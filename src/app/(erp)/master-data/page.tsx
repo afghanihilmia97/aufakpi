@@ -239,8 +239,8 @@ export default function MasterDataPage() {
           <input
             type="password"
             required
-            minLength={6}
-            placeholder="Password (min 6)"
+            minLength={8}
+            placeholder="Password (min 8)"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             className="px-3 py-2 rounded-xl border text-xs"
@@ -354,8 +354,8 @@ export default function MasterDataPage() {
             )}
             <input
               type="password"
-              minLength={6}
-              placeholder="Password baru (opsional)"
+              minLength={8}
+              placeholder="Password baru min 8 (opsional)"
               value={editing.password}
               onChange={(e) => setEditing({ ...editing, password: e.target.value })}
               className="px-3 py-1.5 rounded-lg border bg-white text-xs"

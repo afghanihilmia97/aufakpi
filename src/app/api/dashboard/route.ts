@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
-import { getSessionProfile } from "@/lib/auth-server";
+import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { loadAnalyticsDataset } from "@/lib/analytics-loader";
 
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"])) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const { searchParams } = new URL(request.url);
   const year = searchParams.has("year") ? Number(searchParams.get("year")) : 0;

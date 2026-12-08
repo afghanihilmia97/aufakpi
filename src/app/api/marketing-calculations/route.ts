@@ -26,6 +26,9 @@ async function getAdminDb() {
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRole(profile, ["ADMIN", "MANAGER_MARKETING", "MARKETING"])) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const { searchParams } = new URL(request.url);
   const now = new Date();
   const year = Number(searchParams.get("year") || now.getFullYear());

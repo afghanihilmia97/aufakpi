@@ -80,6 +80,9 @@ async function syncAssignedSales(marketingId: string, salesIds: string[]) {
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"])) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const supabase = await createServerSupabase();
 
   const [mktRes, salesRes, msRes] = await Promise.all([

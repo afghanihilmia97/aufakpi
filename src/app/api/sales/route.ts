@@ -24,6 +24,9 @@ const salesSchema = z.object({
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRole(profile, ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"])) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const supabase = await createServerSupabase();
   const { data, error } = await supabase.from("sales").select("*, regional:regional_id(name), marketing:marketing_id(name)").order("sales_code");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

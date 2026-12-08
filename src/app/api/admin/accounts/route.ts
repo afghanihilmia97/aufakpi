@@ -7,7 +7,7 @@ const optUuid = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nul
 
 const createAccountSchema = z.object({
   nip: z.string().trim().min(3, "NIP minimal 3 karakter").max(40),
-  password: z.string().min(6, "Password minimal 6 karakter"),
+  password: z.string().min(8, "Password minimal 8 karakter").max(128),
   full_name: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
   role: z.enum([
     "SALES",
@@ -297,7 +297,10 @@ export async function PATCH(request: Request) {
     userUpdates.username = nipUpper.toLowerCase();
     userUpdates.email = authUpdates.email;
   }
-  if (password && String(password).length >= 6) {
+  if (password !== undefined && String(password).trim() !== "") {
+    if (String(password).length < 8 || String(password).length > 128) {
+      return NextResponse.json({ error: "Password baru minimal 8 karakter." }, { status: 400 });
+    }
     authUpdates.password = String(password);
   }
   if (typeof is_active === "boolean") {

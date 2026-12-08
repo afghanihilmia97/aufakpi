@@ -1,8 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserRole } from "@/types/database";
+
+const optStr = (max = 1000) =>
+  z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+const optUuid = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable().optional());
+
+const evalCreateSchema = z.object({
+  employee_id: optUuid,
+  employee_name: z.string().trim().min(2, "Karyawan wajib dipilih").max(160),
+  division: optStr(60),
+  branch_name: z.string().trim().min(2).max(80).default("Pusat"),
+  eval_period: z.string().regex(/^\d{4}-\d{2}$/, "Periode evaluasi wajib format YYYY-MM"),
+  attendance_score: z.coerce.number().int().min(0).max(100),
+  performance_score: z.coerce.number().int().min(0).max(100),
+  attitude_score: z.coerce.number().int().min(0).max(100),
+  notes: optStr(1500),
+  evaluator_name: optStr(120),
+});
+
+const evalPatchSchema = z.object({
+  id: z.string().uuid("ID evaluasi tidak valid"),
+  attendance_score: z.coerce.number().int().min(0).max(100),
+  performance_score: z.coerce.number().int().min(0).max(100),
+  attitude_score: z.coerce.number().int().min(0).max(100),
+  notes: optStr(1500),
+});
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "HRD"];
 
@@ -61,15 +87,12 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const employeeName = String(body.employee_name || "").trim();
-  const evalPeriod = String(body.eval_period || "").trim();
-  if (!employeeName || !evalPeriod) {
-    return NextResponse.json({ error: "Karyawan dan periode evaluasi wajib diisi" }, { status: 400 });
+  const parsed = evalCreateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi evaluasi gagal" }, { status: 400 });
   }
 
-  const att = Math.max(0, Math.min(100, Number(body.attendance_score || 0)));
-  const perf = Math.max(0, Math.min(100, Number(body.performance_score || 0)));
-  const attit = Math.max(0, Math.min(100, Number(body.attitude_score || 0)));
+  const { attendance_score: att, performance_score: perf, attitude_score: attit } = parsed.data;
   const totalScore = Math.round(((att + perf + attit) / 3) * 100) / 100;
   const grade = computeGrade(totalScore);
 
@@ -77,18 +100,18 @@ export async function POST(req: NextRequest) {
   const { data, error } = await admin
     .from("hrd_kpi_evaluations")
     .insert({
-      employee_id: body.employee_id || null,
-      employee_name: employeeName,
-      division: body.division || null,
-      branch_name: body.branch_name || "Pusat",
-      eval_period: evalPeriod,
+      employee_id: parsed.data.employee_id || null,
+      employee_name: parsed.data.employee_name,
+      division: parsed.data.division || null,
+      branch_name: parsed.data.branch_name,
+      eval_period: parsed.data.eval_period,
       attendance_score: att,
       performance_score: perf,
       attitude_score: attit,
       total_score: totalScore,
       grade,
-      notes: body.notes || null,
-      evaluator_name: body.evaluator_name || profile.full_name || "HRD",
+      notes: parsed.data.notes || null,
+      evaluator_name: parsed.data.evaluator_name || profile.full_name || "HRD",
     })
     .select("*")
     .single();
@@ -105,12 +128,12 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const id = String(body.id || "").trim();
-  if (!id) return NextResponse.json({ error: "ID wajib diisi" }, { status: 400 });
+  const parsed = evalPatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Validasi update evaluasi gagal" }, { status: 400 });
+  }
 
-  const att = Math.max(0, Math.min(100, Number(body.attendance_score || 0)));
-  const perf = Math.max(0, Math.min(100, Number(body.performance_score || 0)));
-  const attit = Math.max(0, Math.min(100, Number(body.attitude_score || 0)));
+  const { id, attendance_score: att, performance_score: perf, attitude_score: attit, notes } = parsed.data;
   const totalScore = Math.round(((att + perf + attit) / 3) * 100) / 100;
   const grade = computeGrade(totalScore);
 
@@ -123,7 +146,7 @@ export async function PATCH(req: NextRequest) {
       attitude_score: attit,
       total_score: totalScore,
       grade,
-      notes: body.notes ?? null,
+      notes: notes ?? null,
     })
     .eq("id", id)
     .select("*")
