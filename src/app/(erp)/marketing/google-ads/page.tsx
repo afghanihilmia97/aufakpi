@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -594,7 +596,7 @@ export default function MarketingGoogleAdsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sisa Budget Saat Ini (Rp, opsional)</label>
-              <input type="number" min={0} value={importDefaults.remaining_budget} onChange={(e) => setImportDefaults({ ...importDefaults, remaining_budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={importDefaults.remaining_budget} onValueChange={(v) => setImportDefaults({ ...importDefaults, remaining_budget: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Lokasi Iklan (Massal, opsional)</label>
@@ -657,11 +659,11 @@ export default function MarketingGoogleAdsPage() {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Budget per Hari (Rp)</label>
-              <input type="number" min={0} value={form.daily_budget} onChange={(e) => setForm({ ...form, daily_budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.daily_budget} onValueChange={(v) => setForm({ ...form, daily_budget: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Sisa Budget (Rp)</label>
-              <input type="number" min={0} value={form.remaining_budget} onChange={(e) => setForm({ ...form, remaining_budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.remaining_budget} onValueChange={(v) => setForm({ ...form, remaining_budget: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Lokasi Iklan (pisahkan koma)</label>
@@ -670,21 +672,21 @@ export default function MarketingGoogleAdsPage() {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Impresi</label>
-              <input type="number" min={0} value={form.impressions} onChange={(e) => setForm({ ...form, impressions: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.impressions} onValueChange={(v) => setForm({ ...form, impressions: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Klik</label>
-              <input type="number" min={0} value={form.clicks} onChange={(e) => setForm({ ...form, clicks: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.clicks} onValueChange={(v) => setForm({ ...form, clicks: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Biaya / Cost (Rp)</label>
-              <input type="number" min={0} value={form.cost} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.cost} onValueChange={(v) => setForm({ ...form, cost: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 CPC (Rp) <span className="text-emerald-700 font-normal">Auto: {formatRp(previewAutoCpc)}</span>
               </label>
-              <input type="number" min={0} value={form.cpc} onChange={(e) => setForm({ ...form, cpc: Number(e.target.value) })} placeholder="0 = hitung otomatis" className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput min={0} value={form.cpc} onValueChange={(v) => setForm({ ...form, cpc: v })} placeholder="0 = hitung otomatis" className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
           </div>
 

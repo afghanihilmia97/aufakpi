@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 import { HandCoins, CheckCircle2, X, Calendar } from "lucide-react";
 import { formatRupiahFin } from "@/lib/finance-helpers";
@@ -228,7 +230,7 @@ export default function FinancePencairanPage() {
               <option value="">Pilih Rekening Sumber *</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({formatRupiahFin(a.current_balance)})</option>)}
             </select>
-            <input type="number" required min={1} value={payrollModal.amount} onChange={(e) => setPayrollModal({ ...payrollModal, amount: Number(e.target.value) })} className="px-3 py-2 rounded-xl border bg-white text-xs" />
+            <NumericInput required min={1} value={payrollModal.amount} onValueChange={(v) => setPayrollModal({ ...payrollModal, amount: v })} className="px-3 py-2 rounded-xl border bg-white text-xs tabular-nums" />
             <input type="text" required placeholder="Keterangan pembayaran *" value={payrollForm.description} onChange={(e) => setPayrollForm({ ...payrollForm, description: e.target.value })} className="px-3 py-2 rounded-xl border bg-white text-xs" />
             <input type="file" accept="image/jpeg,image/png,image/webp,.pdf" onChange={(e) => handleUpload(e, "PAYROLL")} className="text-xs bg-white rounded-xl border p-1.5" />
           </div>

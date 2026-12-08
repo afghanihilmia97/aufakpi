@@ -310,7 +310,7 @@ export default function ArDashboardPage() {
               <div key={b.name} className="rounded-xl bg-slate-50 p-2">
                 <div className="flex items-center gap-1.5 text-slate-600 font-semibold">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
-                  <span className="truncate">{b.name.split(" ")[0]}</span>
+                  <span className="truncate">{(b.name || "").split(" ")[0]}</span>
                 </div>
                 <div className="font-bold text-[#0B1F3A] mt-0.5 truncate">{formatRupiahAr(b.value)}</div>
                 <div className="text-[10px] text-slate-500">{b.count} inv</div>

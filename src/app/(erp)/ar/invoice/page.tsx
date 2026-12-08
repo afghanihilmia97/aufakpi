@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { readSpreadsheetToObjects } from "@/lib/spreadsheet";
 import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle } from "lucide-react";
@@ -405,7 +407,7 @@ export default function ArInvoicePage() {
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Subtotal (Rp) *</label>
-              <input type="number" required min={0} value={form.subtotal} onChange={(e) => setForm({ ...form, subtotal: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput required min={0} value={form.subtotal} onValueChange={(v) => setForm({ ...form, subtotal: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div className="flex items-center pt-4">
               <label className="flex items-center gap-2 text-xs font-semibold text-[#0B1F3A] cursor-pointer">
@@ -519,7 +521,7 @@ export default function ArInvoicePage() {
                             client_name: inv.client_name,
                             branch_name: inv.branch_name,
                             category: inv.category,
-                            billing_period: inv.billing_period || inv.issue_date.slice(0, 7),
+                            billing_period: inv.billing_period || (inv.issue_date || "").slice(0, 7),
                             issue_date: inv.issue_date,
                             due_date: inv.due_date,
                             subtotal: inv.subtotal,

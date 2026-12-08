@@ -112,9 +112,9 @@ export default function HrdAbsensiPage() {
     if (!q) return rows;
     return rows.filter(
       (r) =>
-        r.employee_name.toLowerCase().includes(q) ||
+        String(r.employee_name || "").toLowerCase().includes(q) ||
         String(r.division || "").toLowerCase().includes(q) ||
-        r.branch_name.toLowerCase().includes(q) ||
+        String(r.branch_name || "").toLowerCase().includes(q) ||
         String(r.notes || "").toLowerCase().includes(q)
     );
   }, [rows, search]);

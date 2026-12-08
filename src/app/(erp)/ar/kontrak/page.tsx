@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { FileSignature, Plus, Search, X, Calculator, CheckCircle2, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
@@ -228,7 +230,7 @@ export default function ArKontrakPage() {
     try {
       const todayIso = new Date().toISOString().slice(0, 10);
       const dueDate = addDaysIso(todayIso, row.top_days || 30);
-      const notes = `Billing PM ${pmMonth}: Counter ${row.counter_start.toLocaleString("id-ID")} -> ${row.counter_end.toLocaleString("id-ID")} (${row.usage_copy.toLocaleString("id-ID")} copy, Free ${row.free_copy.toLocaleString("id-ID")}, Over-Copy ${row.over_copy.toLocaleString("id-ID")} x ${formatRupiahAr(row.over_copy_rate)})`;
+      const notes = `Billing PM ${pmMonth}: Counter ${Number(row.counter_start || 0).toLocaleString("id-ID")} -> ${Number(row.counter_end || 0).toLocaleString("id-ID")} (${Number(row.usage_copy || 0).toLocaleString("id-ID")} copy, Free ${Number(row.free_copy || 0).toLocaleString("id-ID")}, Over-Copy ${Number(row.over_copy || 0).toLocaleString("id-ID")} x ${formatRupiahAr(row.over_copy_rate)})`;
       const res = await fetch("/api/ar/invoices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -432,20 +434,20 @@ export default function ArKontrakPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Biaya Sewa / Bulan (Rp)</label>
-                  <input type="number" min={0} value={form.monthly_fee} onChange={(e) => setForm({ ...form, monthly_fee: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+                  <NumericInput min={0} value={form.monthly_fee} onValueChange={(v) => setForm({ ...form, monthly_fee: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Free Copy / Bulan</label>
-                  <input type="number" min={0} value={form.free_copy} onChange={(e) => setForm({ ...form, free_copy: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+                  <NumericInput min={0} value={form.free_copy} onValueChange={(v) => setForm({ ...form, free_copy: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tarif Over-Copy (Rp/copy)</label>
-                  <input type="number" min={0} value={form.over_copy_rate} onChange={(e) => setForm({ ...form, over_copy_rate: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+                  <NumericInput min={0} value={form.over_copy_rate} onValueChange={(v) => setForm({ ...form, over_copy_rate: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Term of Payment (Hari)</label>
-                  <input type="number" min={0} value={form.top_days} onChange={(e) => setForm({ ...form, top_days: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+                  <NumericInput min={0} value={form.top_days} onValueChange={(v) => setForm({ ...form, top_days: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">PIC Finance Klien</label>
@@ -644,13 +646,13 @@ export default function ArKontrakPage() {
                         <div className="text-[10px] font-mono text-slate-500">{r.sn || "-"} | {r.pm_date}</div>
                       </td>
                       <td className="p-2.5">{r.branch_name}</td>
-                      <td className="p-2.5 text-right">{r.counter_start.toLocaleString("id-ID")}</td>
+                      <td className="p-2.5 text-right">{Number(r.counter_start || 0).toLocaleString("id-ID")}</td>
                       <td className="p-2.5 text-right">
-                        <div className="font-semibold">{r.counter_end.toLocaleString("id-ID")}</div>
-                        <div className="text-[10px] font-semibold text-emerald-700">+{r.usage_copy.toLocaleString("id-ID")} copy</div>
+                        <div className="font-semibold">{Number(r.counter_end || 0).toLocaleString("id-ID")}</div>
+                        <div className="text-[10px] font-semibold text-emerald-700">+{Number(r.usage_copy || 0).toLocaleString("id-ID")} copy</div>
                       </td>
                       <td className="p-2.5 text-right">
-                        <div>{r.over_copy.toLocaleString("id-ID")} copy</div>
+                        <div>{Number(r.over_copy || 0).toLocaleString("id-ID")} copy</div>
                         <div className="text-[10px] text-slate-500">{formatRupiahAr(r.over_copy_charge)}</div>
                       </td>
                       <td className="p-2.5 text-right font-semibold">{formatRupiahAr(r.subtotal)}</td>

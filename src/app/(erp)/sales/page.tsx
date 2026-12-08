@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
@@ -57,8 +59,8 @@ export default function SalesPage() {
     e.preventDefault();
     setStatusMsg("");
     const wantsAccount = !editingHasAccount && password !== "";
-    if (wantsAccount && (form.username.trim().length < 3 || password.length < 6)) {
-      setStatusMsg("Untuk membuat akun login: NIP minimal 3 karakter dan password minimal 6 karakter.");
+    if (wantsAccount && (form.username.trim().length < 3 || password.length < 8)) {
+      setStatusMsg("Untuk membuat akun login: NIP minimal 3 karakter dan password minimal 8 karakter.");
       return;
     }
     const payload = {
@@ -121,7 +123,7 @@ export default function SalesPage() {
           <option value="">-- Pilih Marketing --</option>
           {marketings.map((m) => <option key={m.id} value={m.id}>{m.name} (R{m.regional_id})</option>)}
         </select>
-        <input type="number" min={1} required value={form.default_monthly_target} onChange={(e) => setForm({ ...form, default_monthly_target: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" placeholder="Target" />
+        <NumericInput min={1} required value={form.default_monthly_target} onValueChange={(v) => setForm({ ...form, default_monthly_target: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" placeholder="Target" />
         {editingHasAccount ? (
           <div className="px-3 py-2 text-[11px] text-slate-500">Sudah punya akun login</div>
         ) : (

@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 
 interface PointSetting {
@@ -39,17 +41,16 @@ export default function PerhitunganSalesPage() {
           {settings.map((p, idx) => (
             <div key={p.setting_key} className="p-3 rounded-xl bg-[#F4F8FC] border">
               <label className="block text-xs font-semibold text-slate-600 mb-1">{p.label}</label>
-              <input
-                type="number"
-                step="0.25"
+              <NumericInput
+                allowDecimal
                 min={0}
                 value={p.point_value}
-                onChange={(e) => {
+                onValueChange={(v) => {
                   const copy = [...settings];
-                  copy[idx].point_value = Number(e.target.value);
+                  copy[idx].point_value = v;
                   setSettings(copy);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-lg border bg-white text-right font-bold text-sm"
+                className="w-full px-2.5 py-1.5 rounded-lg border bg-white text-right font-bold text-sm tabular-nums"
               />
             </div>
           ))}

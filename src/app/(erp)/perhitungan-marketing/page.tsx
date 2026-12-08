@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 
 interface CalcRow {
@@ -78,8 +80,8 @@ export default function PerhitunganMarketingPage() {
           <option value={1}>Regional 1</option>
           <option value={2}>Regional 2</option>
         </select>
-        <input type="number" min={0} required placeholder="Call Prospek" value={form.call_prospek} onChange={(e) => setForm({ ...form, call_prospek: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" />
-        <input type="number" min={1} required placeholder="Jumlah Sales" value={form.sales_count} onChange={(e) => setForm({ ...form, sales_count: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" />
+        <NumericInput min={0} required placeholder="Call Prospek" value={form.call_prospek} onValueChange={(v) => setForm({ ...form, call_prospek: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" />
+        <NumericInput min={1} required placeholder="Jumlah Sales" value={form.sales_count} onValueChange={(v) => setForm({ ...form, sales_count: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" />
         <button type="submit" className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold">
           {editingId ? "Simpan Edit" : "+ Tambah"}
         </button>

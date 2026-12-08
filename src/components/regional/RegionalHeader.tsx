@@ -163,3 +163,4 @@ export function formatRupiahRegional(n: number) {
     maximumFractionDigits: 0,
   }).format(n || 0);
 }
+

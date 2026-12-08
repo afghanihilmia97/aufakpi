@@ -121,10 +121,10 @@ export default function HrdKontrakPage() {
       .filter((r) => {
         if (!q) return true;
         return (
-          r.full_name.toLowerCase().includes(q) ||
+          String(r.full_name || "").toLowerCase().includes(q) ||
           String(r.nip || "").toLowerCase().includes(q) ||
-          r.division.toLowerCase().includes(q) ||
-          r.branch_name.toLowerCase().includes(q)
+          String(r.division || "").toLowerCase().includes(q) ||
+          String(r.branch_name || "").toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {

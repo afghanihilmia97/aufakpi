@@ -84,10 +84,10 @@ export default function HrdPayrollLemburPage() {
     if (!q) return rows;
     return rows.filter(
       (r) =>
-        r.full_name.toLowerCase().includes(q) ||
-        r.nip.toLowerCase().includes(q) ||
-        r.division.toLowerCase().includes(q) ||
-        r.branch_name.toLowerCase().includes(q)
+        String(r.full_name || "").toLowerCase().includes(q) ||
+        String(r.nip || "").toLowerCase().includes(q) ||
+        String(r.division || "").toLowerCase().includes(q) ||
+        String(r.branch_name || "").toLowerCase().includes(q)
     );
   }, [rows, search]);
 

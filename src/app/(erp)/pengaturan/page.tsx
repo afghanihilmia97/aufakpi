@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 
 interface SalesRow { id: string; name: string; regional_id: number; default_monthly_target: number; }
@@ -53,7 +55,7 @@ export default function PengaturanPage() {
             <div key={s.id} className="p-3 rounded-xl bg-[#F4F8FC] flex items-center justify-between gap-2">
               <div><div className="text-xs font-bold text-[#0B1F3A]">{s.name}</div><div className="text-[11px] text-slate-500">Regional {s.regional_id}</div></div>
               <div className="flex gap-1.5">
-                <input type="number" min={1} value={s.default_monthly_target} onChange={(e) => { const c = [...sales]; c[idx].default_monthly_target = Number(e.target.value); setSales(c); }} className="w-20 px-2 py-1 rounded-lg border bg-white text-right text-xs font-bold" />
+                <NumericInput min={1} value={s.default_monthly_target} onValueChange={(v) => { const c = [...sales]; c[idx].default_monthly_target = v; setSales(c); }} className="w-20 px-2 py-1 rounded-lg border bg-white text-right text-xs font-bold tabular-nums" />
                 <button type="button" onClick={() => saveTarget(s)} className="px-2.5 py-1 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold">Simpan</button>
               </div>
             </div>

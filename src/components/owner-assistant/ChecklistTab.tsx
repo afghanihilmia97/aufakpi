@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RotateCcw, Pencil, Trash2, X, ListChecks } from "lucide-react";
 import {
@@ -362,10 +364,10 @@ export function ChecklistTab({ notify }: { notify: NotifyFn }) {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Urutan</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min={0}
                     value={form.urutan}
-                    onChange={(e) => setForm({ ...form, urutan: Number(e.target.value) })}
+                    onValueChange={(v) => setForm({ ...form, urutan: v })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums"
                   />
                 </div>

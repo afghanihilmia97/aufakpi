@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 import { Landmark, Plus, X, Image as ImageIcon, Calendar } from "lucide-react";
 import { FIN_CATEGORY_LABELS, formatRupiahFin } from "@/lib/finance-helpers";
@@ -243,7 +245,7 @@ export default function FinanceKasBankPage() {
               <option value="Pusat">Pusat</option>
               {branches.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
             </select>
-            <input type="number" placeholder="Saldo Awal (Rp)" value={accForm.opening_balance} onChange={(e) => setAccForm({ ...accForm, opening_balance: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" />
+            <NumericInput allowNegative placeholder="Saldo Awal (Rp)" value={accForm.opening_balance} onValueChange={(v) => setAccForm({ ...accForm, opening_balance: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" />
           </div>
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold cursor-pointer">Simpan Rekening</button>
@@ -290,7 +292,7 @@ export default function FinanceKasBankPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nominal (Rp) *</label>
-              <input type="number" required min={1} value={txForm.amount} onChange={(e) => setTxForm({ ...txForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <NumericInput required min={1} value={txForm.amount} onValueChange={(v) => setTxForm({ ...txForm, amount: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
             </div>
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Keterangan *</label>

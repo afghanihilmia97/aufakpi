@@ -173,9 +173,9 @@ export default function HrdDashboardPage() {
     if (!q) return list;
     return list.filter(
       (l) =>
-        l.employee_name.toLowerCase().includes(q) ||
+        String(l.employee_name || "").toLowerCase().includes(q) ||
         String(l.division || "").toLowerCase().includes(q) ||
-        l.branch_name.toLowerCase().includes(q) ||
+        String(l.branch_name || "").toLowerCase().includes(q) ||
         String(l.reason || "").toLowerCase().includes(q)
     );
   }, [data?.pendingLeaves, search]);

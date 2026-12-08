@@ -341,12 +341,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (!enableUserAssignment) return [];
     const selectedBranch = String(form.branch_name || "").trim().toLowerCase();
     return [...assignableUsers].sort((a, b) => {
-      const aBranches = (a.branches || (a.branch ? [a.branch] : [])).map((x) => x.name.toLowerCase());
-      const bBranches = (b.branches || (b.branch ? [b.branch] : [])).map((x) => x.name.toLowerCase());
+      const aBranches = (a.branches || (a.branch ? [a.branch] : [])).map((x) => (x?.name || "").toLowerCase());
+      const bBranches = (b.branches || (b.branch ? [b.branch] : [])).map((x) => (x?.name || "").toLowerCase());
       const aMatch = selectedBranch && aBranches.includes(selectedBranch) ? 1 : 0;
       const bMatch = selectedBranch && bBranches.includes(selectedBranch) ? 1 : 0;
       if (bMatch !== aMatch) return bMatch - aMatch;
-      return a.full_name.localeCompare(b.full_name);
+      return (a.full_name || "").localeCompare(b.full_name || "");
     });
   }, [assignableUsers, enableUserAssignment, form.branch_name]);
 

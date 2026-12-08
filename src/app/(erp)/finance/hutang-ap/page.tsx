@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 import { CreditCard, Plus, X, CheckCircle2 } from "lucide-react";
 import { formatRupiahFin } from "@/lib/finance-helpers";
@@ -188,7 +190,7 @@ export default function FinanceHutangApPage() {
             </select>
             <input type="date" required value={form.bill_date} onChange={(e) => setForm({ ...form, bill_date: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="date" required value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
-            <input type="number" required min={0} placeholder="Subtotal (Rp)" value={form.subtotal} onChange={(e) => setForm({ ...form, subtotal: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" />
+            <NumericInput required min={0} placeholder="Subtotal (Rp)" value={form.subtotal} onValueChange={(v) => setForm({ ...form, subtotal: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" />
             <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
               <input type="checkbox" checked={form.include_ppn} onChange={(e) => setForm({ ...form, include_ppn: e.target.checked })} className="w-4 h-4 accent-sky-600" />
               <span>PPN Masukan 11%</span>
@@ -218,7 +220,7 @@ export default function FinanceHutangApPage() {
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({formatRupiahFin(a.current_balance)})</option>)}
             </select>
             <input type="date" required value={payForm.payment_date} onChange={(e) => setPayForm({ ...payForm, payment_date: e.target.value })} className="px-3 py-2 rounded-xl border bg-white text-xs" />
-            <input type="number" required min={1} value={payForm.pay_amount} onChange={(e) => setPayForm({ ...payForm, pay_amount: Number(e.target.value) })} className="px-3 py-2 rounded-xl border bg-white text-xs" />
+            <NumericInput required min={1} value={payForm.pay_amount} onValueChange={(v) => setPayForm({ ...payForm, pay_amount: v })} className="px-3 py-2 rounded-xl border bg-white text-xs tabular-nums" />
             <input type="text" placeholder="Catatan / No. Ref Transfer" value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} className="px-3 py-2 rounded-xl border bg-white text-xs" />
           </div>
           <div className="flex gap-2">

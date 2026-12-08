@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
@@ -600,7 +602,7 @@ export default function PipelinePage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-emerald-900 mb-1">Jumlah Unit Closing</label>
-                <input type="number" min={1} value={form.closing_unit} onChange={(e) => setForm({ ...form, closing_unit: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border bg-white text-xs font-bold" />
+                <NumericInput min={1} value={form.closing_unit} onValueChange={(v) => setForm({ ...form, closing_unit: v })} className="w-full px-3 py-2 rounded-xl border bg-white text-xs font-bold tabular-nums" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-emerald-900 mb-1">Upload Bukti Transaksi (Foto/PDF)</label>

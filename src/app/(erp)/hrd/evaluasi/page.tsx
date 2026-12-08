@@ -117,11 +117,11 @@ export default function HrdEvaluasiPage() {
     if (!q) return rows;
     return rows.filter(
       (r) =>
-        r.employee_name.toLowerCase().includes(q) ||
+        String(r.employee_name || "").toLowerCase().includes(q) ||
         String(r.division || "").toLowerCase().includes(q) ||
-        r.branch_name.toLowerCase().includes(q) ||
-        r.eval_period.toLowerCase().includes(q) ||
-        r.grade.toLowerCase().includes(q)
+        String(r.branch_name || "").toLowerCase().includes(q) ||
+        String(r.eval_period || "").toLowerCase().includes(q) ||
+        String(r.grade || "").toLowerCase().includes(q)
     );
   }, [rows, search]);
 

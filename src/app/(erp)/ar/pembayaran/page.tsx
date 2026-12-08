@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { Wallet, Plus, Search, X, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
@@ -281,12 +283,12 @@ export default function ArPembayaranPage() {
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nominal Transfer (Rp) *</label>
-            <input type="number" required min={0} value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+            <NumericInput required min={0} value={form.amount} onValueChange={(v) => setForm({ ...form, amount: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
           </div>
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Potongan PPh 23 (Rp)</label>
-            <input type="number" min={0} value={form.pph23_deducted} onChange={(e) => setForm({ ...form, pph23_deducted: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+            <NumericInput min={0} value={form.pph23_deducted} onValueChange={(v) => setForm({ ...form, pph23_deducted: v })} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
           </div>
 
           <div>

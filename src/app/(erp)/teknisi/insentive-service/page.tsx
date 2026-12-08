@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BadgeDollarSign,
@@ -555,14 +557,12 @@ export default function InsentiveServicePage() {
               <label htmlFor="ins-rate" className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                 Tarif / Call (Rp)
               </label>
-              <input
+              <NumericInput
                 id="ins-rate"
-                type="number"
                 min={0}
-                step={5000}
                 value={ratePerCall}
-                onChange={(e) => setRatePerCall(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#0B1F3A]"
+                onValueChange={(v) => setRatePerCall(Math.max(0, v))}
+                className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#0B1F3A] tabular-nums"
               />
             </div>
           </div>
@@ -1025,15 +1025,13 @@ export default function InsentiveServicePage() {
                     <label htmlFor="modal-base-rate" className="block text-xs font-semibold text-slate-700 mb-1">
                       Tarif Dasar Insentif (Rp)
                     </label>
-                    <input
+                    <NumericInput
                       id="modal-base-rate"
-                      type="number"
                       min={0}
-                      step={5000}
                       required
                       value={form.base_rate}
-                      onChange={(e) => setForm({ ...form, base_rate: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      onValueChange={(v) => setForm({ ...form, base_rate: Math.max(0, v) })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs tabular-nums"
                     />
                   </div>
                 </div>
@@ -1043,14 +1041,12 @@ export default function InsentiveServicePage() {
                     <label htmlFor="modal-bonus" className="block text-xs font-semibold text-slate-700 mb-1">
                       Bonus Tambahan / Luar Kota (Rp)
                     </label>
-                    <input
+                    <NumericInput
                       id="modal-bonus"
-                      type="number"
                       min={0}
-                      step={5000}
                       value={form.bonus_amount}
-                      onChange={(e) => setForm({ ...form, bonus_amount: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs"
+                      onValueChange={(v) => setForm({ ...form, bonus_amount: Math.max(0, v) })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs tabular-nums"
                     />
                   </div>
                   <div>

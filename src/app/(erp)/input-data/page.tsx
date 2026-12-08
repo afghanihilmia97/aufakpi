@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useState } from "react";
 import { Save, RotateCcw, Plus, Trash2 } from "lucide-react";
 import type { TransactionCategory } from "@/types/database";
@@ -82,11 +84,11 @@ export default function InputDataPage() {
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Call Prospek</label>
-            <input type="number" min={0} required value={callProspek} onChange={(e) => setCallProspek(Number(e.target.value))} className="w-full px-3 py-2 rounded-xl border text-sm" />
+            <NumericInput min={0} required value={callProspek} onValueChange={setCallProspek} className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Call Non Prospek</label>
-            <input type="number" min={0} required value={callNonProspek} onChange={(e) => setCallNonProspek(Number(e.target.value))} className="w-full px-3 py-2 rounded-xl border text-sm" />
+            <NumericInput min={0} required value={callNonProspek} onValueChange={setCallNonProspek} className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
           </div>
         </div>
 
@@ -117,16 +119,15 @@ export default function InputDataPage() {
                 >
                   {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.group} — {c.label}</option>)}
                 </select>
-                <input
-                  type="number"
+                <NumericInput
                   min={1}
                   value={tx.unit_count}
-                  onChange={(e) => {
+                  onValueChange={(v) => {
                     const copy = [...transactions];
-                    copy[idx].unit_count = Number(e.target.value);
+                    copy[idx].unit_count = v;
                     setTransactions(copy);
                   }}
-                  className="sm:col-span-2 px-2.5 py-2 rounded-lg border bg-white text-sm"
+                  className="sm:col-span-2 px-2.5 py-2 rounded-lg border bg-white text-sm tabular-nums"
                   placeholder="Unit"
                 />
                 <input

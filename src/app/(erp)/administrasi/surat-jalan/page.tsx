@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useEffect, useState } from "react";
 import { Truck, Plus, X, Printer, Image as ImageIcon } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
@@ -271,7 +273,7 @@ export default function AdministrasiSuratJalanPage() {
             </select>
             <input type="text" placeholder="Tipe Mesin" value={form.machine_type} onChange={(e) => setForm({ ...form, machine_type: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="text" placeholder="Serial Number (SN)" value={form.sn} onChange={(e) => setForm({ ...form, sn: e.target.value })} className="px-3 py-2 rounded-xl border text-xs font-mono" />
-            <input type="number" min={1} value={form.qty} onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-xs" />
+            <NumericInput min={1} value={form.qty} onValueChange={(v) => setForm({ ...form, qty: v })} className="px-3 py-2 rounded-xl border text-xs tabular-nums" />
             <input type="date" value={form.issue_date} onChange={(e) => setForm({ ...form, issue_date: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as DeliveryOrder["status"] })} className="px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer">
               <option value="PROSES">Proses</option>

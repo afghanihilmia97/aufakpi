@@ -1,5 +1,7 @@
 "use client";
 
+import { NumericInput } from "@/components/ui/NumericInput";
+
 import React, { useCallback, useEffect, useState } from "react";
 import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink } from "lucide-react";
 import type { TransactionCategory } from "@/types/database";
@@ -223,7 +225,7 @@ export default function ClosingMesinPage() {
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Unit</label>
-            <input type="number" min={1} required value={unitCount} onChange={(e) => setUnitCount(Number(e.target.value))} className="w-full px-3 py-2 rounded-xl border text-sm" />
+            <NumericInput min={1} required value={unitCount} onValueChange={setUnitCount} className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Keterangan / No. PO</label>
@@ -407,7 +409,7 @@ export default function ClosingMesinPage() {
               </button>
             </div>
             <div className="p-5 overflow-auto flex-1 flex items-center justify-center bg-slate-50 min-h-[260px]">
-              {previewRow.proof_url.toLowerCase().includes(".pdf") ? (
+              {(previewRow.proof_url || "").toLowerCase().includes(".pdf") ? (
                 <iframe src={previewRow.proof_url} className="w-full h-[68vh] rounded-xl border bg-white" title="Bukti Closing PDF" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
