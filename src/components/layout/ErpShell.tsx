@@ -855,7 +855,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                         <Link
                           key={`${group.id}-${item.href}`}
                           href={item.href}
-                          prefetch={true}
+                          prefetch={false}
                           onClick={() => {
                             setOpen(false);
                             if (item.href !== pathname) setPendingHref(item.href);

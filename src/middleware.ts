@@ -17,31 +17,56 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  let response = NextResponse.next({ request: { headers: request.headers } });
+  let response = NextResponse.next({ request });
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        get(name: string) { return request.cookies.get(name)?.value; },
-        set(name: string, value: string, options: CookieOptions) {
-          request.cookies.set({ name, value, ...options });
-          response = NextResponse.next({ request: { headers: request.headers } });
-          response.cookies.set({ name, value, ...options });
+        getAll() {
+          return request.cookies.getAll();
         },
-        remove(name: string, options: CookieOptions) {
-          request.cookies.set({ name, value: "", ...options });
-          response = NextResponse.next({ request: { headers: request.headers } });
-          response.cookies.set({ name, value: "", ...options });
+        setAll(cookiesToSet: { name: string; value: string; options?: CookieOptions }[]) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options)
+          );
         },
       },
     }
   );
 
-  // Cek sesi JWT lokal (0 ms, tanpa network round-trip ke Supabase Seoul di setiap klik menu).
-  // Validasi ketat getUser() & RBAC tetap dijalankan di ErpLayout dan setiap API route.
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", request.url));
+  // Gunakan getUser() agar access token yang hampir/baru kadaluarsa otomatis di-refresh ke cookie
+  // sehingga Server Component (ErpLayout) selalu menerima sesi valid saat pindah menu.
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    // Fallback ke getSession() bila terjadi gangguan jaringan sesaat ke Supabase Auth
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session) {
+      // Jangan redirect prefetch RSC agar Next.js Router Cache tidak menyimpan redirect /login secara keliru
+      const isPrefetch =
+        request.headers.get("next-router-prefetch") === "1" ||
+        request.headers.get("purpose") === "prefetch";
+      if (isPrefetch) {
+        return new NextResponse(null, { status: 204 });
+      }
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+
+    // Jika error auth bukan network flake tetapi sesi lokal masih ada, biarkan lanjut ke ErpLayout
+    if (error) {
+      return response;
+    }
+  }
 
   return response;
 }

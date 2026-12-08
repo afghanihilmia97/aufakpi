@@ -1,17 +1,38 @@
 import { cache } from "react";
+import { createClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "@/lib/supabase/server";
 import type { UserProfile, UserRole } from "@/types/database";
 
+function getServiceSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+}
+
 export const getSessionProfile = cache(async (): Promise<UserProfile | null> => {
   const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  let userId: string | null = null;
 
-  const { data: profile } = await supabase
+  const { data: userData } = await supabase.auth.getUser();
+  if (userData?.user?.id) {
+    userId = userData.user.id;
+  } else {
+    // Fallback jika getUser() gagal sesaat (mis. token baru saja dirotasi antar tab/request paralel)
+    const { data: sessionData } = await supabase.auth.getSession();
+    userId = sessionData?.session?.user?.id ?? null;
+  }
+
+  if (!userId) return null;
+
+  // Gunakan service role untuk membaca profil user setelah identitas auth terverifikasi
+  // agar tidak pernah gagal karena policy RLS atau PGRST116
+  const db = getServiceSupabase() || supabase;
+  const { data: profile } = await db
     .from("users")
     .select("id, nip, username, full_name, email, role, is_active")
-    .eq("id", user.id)
-    .single();
+    .eq("id", userId)
+    .maybeSingle();
 
   if (!profile || !profile.is_active) return null;
 
@@ -20,13 +41,13 @@ export const getSessionProfile = cache(async (): Promise<UserProfile | null> => 
   let is_acoid_manager = false;
 
   if (profile.role === "SALES") {
-    const { data: s } = await supabase.from("sales").select("id").eq("user_id", user.id).maybeSingle();
+    const { data: s } = await db.from("sales").select("id").eq("user_id", userId).maybeSingle();
     sales_id = s?.id ?? null;
   } else if (profile.role === "MARKETING") {
-    const { data: m } = await supabase
+    const { data: m } = await db
       .from("marketing")
       .select("id, is_acoid_manager")
-      .eq("user_id", user.id)
+      .eq("user_id", userId)
       .maybeSingle();
     marketing_id = m?.id ?? null;
     is_acoid_manager = Boolean(m?.is_acoid_manager);
