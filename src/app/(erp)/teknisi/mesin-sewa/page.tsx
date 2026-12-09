@@ -30,7 +30,9 @@ export default function MesinSewaPage() {
         { key: "branch_name", label: "Cabang", type: "branch_name", required: true },
         { key: "client_pt", label: "Nama Klien / PT", type: "text", required: true, placeholder: "Contoh: PT Maju Bersama" },
         { key: "start_date", label: "Tanggal Mulai Sewa", type: "date" },
-        { key: "address", label: "Alamat Pemasangan", type: "text", colSpan: 2, placeholder: "Alamat lengkap lokasi mesin" },
+        { key: "no_bukti", label: "No Bukti (Opsional)", type: "text", placeholder: "Contoh: AJI-2026-001 (Header Kartu Pelanggan)" },
+        { key: "address", label: "Alamat Pemasangan", type: "text", placeholder: "Alamat lengkap lokasi mesin" },
+        { key: "keterangan", label: "Keterangan", type: "textarea", colSpan: 2, placeholder: "Keterangan tambahan unit sewa..." },
       ]}
       columns={[
         { key: "sn", label: "Serial Number", className: "font-mono font-bold text-[#0B1F3A]" },
@@ -53,7 +55,13 @@ export default function MesinSewaPage() {
         { key: "client_pt", label: "Klien / PT", className: "font-semibold text-[#0B1F3A]" },
         { key: "branch_name", label: "Cabang" },
         { key: "start_date", label: "Mulai Sewa" },
-        { key: "address", label: "Alamat", className: "max-w-[260px] whitespace-normal" },
+        { key: "address", label: "Alamat", className: "max-w-[240px] whitespace-normal" },
+        {
+          key: "keterangan",
+          label: "Keterangan",
+          className: "max-w-[220px] whitespace-normal text-slate-600",
+          render: (r) => (r.keterangan ? String(r.keterangan) : "-"),
+        },
       ]}
       computeSummary={(rows) => {
         const bw = rows.filter((r) => r.category !== "Sewa Color").length;

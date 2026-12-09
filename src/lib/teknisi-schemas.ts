@@ -75,6 +75,8 @@ const rentalMachinesSchema = z.object({
   address: optStr(1500),
   branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
   start_date: optStr(40),
+  no_bukti: optStr(120),
+  keterangan: optStr(1500),
 });
 
 const machineWithdrawalsSchema = z.object({
@@ -114,6 +116,8 @@ const serviceCallsSchema = z.object({
   technician_wa: optStr(40),
   branch_name: optStr(120),
   status: z.string().trim().min(1).max(60).default("Menunggu antrian"),
+  pembayaran_service: optStr(300),
+  keterangan: optStr(1500),
   assigned_user_id: optUuid(),
   notify_assigned_user: z.boolean().optional().default(true),
 });

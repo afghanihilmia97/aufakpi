@@ -80,6 +80,18 @@ interface DashboardResponse {
     status: string;
     created_at: string;
   }[];
+  withdrawalsConsol?: {
+    year: string;
+    total: number;
+    monthly: { label: string; count: number }[];
+    byBranch: { branch: string; code: string; count: number }[];
+  };
+  additionsConsol?: {
+    year: string;
+    total: number;
+    monthly: { label: string; count: number }[];
+    byBranch: { branch: string; code: string; count: number }[];
+  };
 }
 
 const DONUT_COLORS = ["#0B1F3A", "#0284C7"];
@@ -91,6 +103,8 @@ export default function TeknisiDashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [withdrawalView, setWithdrawalView] = useState<"monthly" | "branch">("monthly");
+  const [additionView, setAdditionView] = useState<"monthly" | "branch">("monthly");
 
   useEffect(() => {
     let active = true;
@@ -484,6 +498,141 @@ export default function TeknisiDashboardPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+
+      {/* 2 Grafik Konsolidasi: Tarik Mesin Consol & Penambahan Sewa Consol */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Grafik Tarik Mesin Consol */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-[#0F1C2E]">Grafik Tarik Mesin Consol</h2>
+                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold tabular-nums">
+                  {loading ? "..." : `${(data?.withdrawalsConsol?.total ?? 0).toLocaleString("id-ID")} Unit`}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Konsolidasi penarikan unit mesin sewa tahun {data?.withdrawalsConsol?.year || year || new Date().getFullYear()}
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setWithdrawalView("monthly")}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  withdrawalView === "monthly" ? "bg-[#0F1C2E] text-white" : "text-slate-600 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Per Bulan
+              </button>
+              <button
+                type="button"
+                onClick={() => setWithdrawalView("branch")}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  withdrawalView === "branch" ? "bg-[#0F1C2E] text-white" : "text-slate-600 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Per Cabang
+              </button>
+            </div>
+          </div>
+
+          <div className="h-64 w-full">
+            {loading ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-500">Memuat grafik...</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={
+                    withdrawalView === "monthly"
+                      ? data?.withdrawalsConsol?.monthly || []
+                      : data?.withdrawalsConsol?.byBranch || []
+                  }
+                  margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey={withdrawalView === "monthly" ? "label" : "branch"}
+                    tick={{ fontSize: 11, fill: "#334155" }}
+                    angle={withdrawalView === "branch" ? -25 : 0}
+                    textAnchor={withdrawalView === "branch" ? "end" : "middle"}
+                    interval={0}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#334155" }} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Unit Ditarik" fill="#E11D48" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Grafik Penambahan Sewa Consol */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-[#0F1C2E]">Grafik Penambahan Sewa Consol</h2>
+                <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-bold tabular-nums">
+                  {loading ? "..." : `${(data?.additionsConsol?.total ?? 0).toLocaleString("id-ID")} Unit`}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Konsolidasi penambahan mesin sewa baru tahun {data?.additionsConsol?.year || year || new Date().getFullYear()}
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setAdditionView("monthly")}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  additionView === "monthly" ? "bg-[#0F1C2E] text-white" : "text-slate-600 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Per Bulan
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdditionView("branch")}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  additionView === "branch" ? "bg-[#0F1C2E] text-white" : "text-slate-600 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Per Cabang
+              </button>
+            </div>
+          </div>
+
+          <div className="h-64 w-full">
+            {loading ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-500">Memuat grafik...</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={
+                    additionView === "monthly"
+                      ? data?.additionsConsol?.monthly || []
+                      : data?.additionsConsol?.byBranch || []
+                  }
+                  margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey={additionView === "monthly" ? "label" : "branch"}
+                    tick={{ fontSize: 11, fill: "#334155" }}
+                    angle={additionView === "branch" ? -25 : 0}
+                    textAnchor={additionView === "branch" ? "end" : "middle"}
+                    interval={0}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#334155" }} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Unit Sewa Baru" fill="#00A8E8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>

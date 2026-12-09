@@ -53,6 +53,7 @@ export async function GET(request: Request) {
     serviceReportsRes,
     partReplacementsRes,
     distributionsRes,
+    withdrawalsRes,
   ] = await Promise.all([
     branchDb.from("tech_branches").select("id, code, name, pic, is_active").order("name", { ascending: true }),
     fetchAllMachines(),
@@ -64,6 +65,7 @@ export async function GET(request: Request) {
     supabase.from("tech_service_reports").select("id, branch_name, report_date, created_at").limit(2000),
     supabase.from("tech_part_replacements").select("id, branch_name, qty, created_at").limit(5000),
     branchDb.from("tech_invoice_distributions").select("id, branch_name, status, assigned_date, billing_period, created_at").limit(5000),
+    supabase.from("tech_machine_withdrawals").select("id, branch_name, withdrawal_date, created_at").limit(5000),
   ]);
 
   const rawBranches = branchesRes.data || [];
@@ -78,6 +80,7 @@ export async function GET(request: Request) {
   const allServiceReports = serviceReportsRes.data || [];
   const allPartReplacements = partReplacementsRes.data || [];
   const allDistributions = distributionsRes.data || [];
+  const allWithdrawals = withdrawalsRes.data || [];
 
   const isFiltered = branchParam !== "ALL";
   const matchBranch = (b?: string | null) => {
@@ -89,6 +92,12 @@ export async function GET(request: Request) {
   for (const m of allMachines) {
     const y1 = extractYearAndMonth(m.start_date).year;
     const y2 = extractYearAndMonth(m.created_at).year;
+    if (y1) availableYearsSet.add(y1);
+    else if (y2) availableYearsSet.add(y2);
+  }
+  for (const w of allWithdrawals) {
+    const y1 = extractYearAndMonth(w.withdrawal_date).year;
+    const y2 = extractYearAndMonth(w.created_at).year;
     if (y1) availableYearsSet.add(y1);
     else if (y2) availableYearsSet.add(y2);
   }
@@ -219,6 +228,57 @@ export async function GET(request: Request) {
     isFiltered ? row.branch.toLowerCase() === branchParam.toLowerCase() : true
   );
 
+  // Konsolidasi Tarik Mesin & Penambahan Sewa (Per Bulan Jan-Des & Per Cabang)
+  const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const consolYear = yearParam || String(new Date().getFullYear());
+
+  const buildConsol = <T extends { branch_name?: string | null }>(
+    items: T[],
+    getDate: (item: T) => { year: string; month: string }
+  ) => {
+    const monthly = MONTH_LABELS.map((label) => ({ label, count: 0 }));
+    const perBranchMap = new Map<string, { branch: string; code: string; count: number }>();
+    for (const b of branches) {
+      perBranchMap.set(b.name.toLowerCase(), { branch: b.name, code: b.code, count: 0 });
+    }
+
+    let total = 0;
+    for (const item of items) {
+      if (!matchBranch(item.branch_name)) continue;
+      const { year: iy, month: im } = getDate(item);
+      if (iy !== consolYear) continue;
+      total++;
+      const mIdx = Number(im) - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        monthly[mIdx].count++;
+      }
+      const key = (item.branch_name || "Lainnya").toLowerCase();
+      const existing = perBranchMap.get(key) || {
+        branch: item.branch_name || "Lainnya",
+        code: (item.branch_name || "OTH").slice(0, 3).toUpperCase(),
+        count: 0,
+      };
+      existing.count++;
+      perBranchMap.set(key, existing);
+    }
+
+    const byBranch = Array.from(perBranchMap.values()).filter((row) =>
+      isFiltered ? row.branch.toLowerCase() === branchParam.toLowerCase() : true
+    );
+
+    return { year: consolYear, total, monthly, byBranch };
+  };
+
+  const withdrawalsConsol = buildConsol(allWithdrawals, (w) => {
+    const d1 = extractYearAndMonth(w.withdrawal_date);
+    return d1.year ? d1 : extractYearAndMonth(w.created_at);
+  });
+
+  const additionsConsol = buildConsol(allMachines, (m) => {
+    const d1 = extractYearAndMonth(m.start_date);
+    return d1.year ? d1 : extractYearAndMonth(m.created_at);
+  });
+
   return NextResponse.json({
     viewer: {
       role: profile.role,
@@ -254,5 +314,7 @@ export async function GET(request: Request) {
       { name: "Sewa Color", value: colorMachines },
     ],
     recentServiceCalls: filteredCalls.slice(0, 8),
+    withdrawalsConsol,
+    additionsConsol,
   });
 }

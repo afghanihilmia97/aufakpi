@@ -35,7 +35,9 @@ export default function ServiceCallPage() {
         { key: "technician_name", label: "Teknisi Ditugaskan", type: "text", placeholder: "Nama teknisi" },
         { key: "technician_wa", label: "WA Teknisi", type: "text", placeholder: "0812..." },
         { key: "address", label: "Alamat Klien", type: "text", placeholder: "Lokasi pengerjaan" },
+        { key: "pembayaran_service", label: "Pembayaran Service", type: "text", placeholder: "Contoh: Rp 150.000 / Lunas / Transfer" },
         { key: "issue", label: "Keluhan / Kerusakan", type: "textarea", required: true, colSpan: 2, placeholder: "Contoh: Paper jam, hasil bergaris, error E000" },
+        { key: "keterangan", label: "Keterangan", type: "textarea", colSpan: 2, placeholder: "Keterangan tambahan..." },
       ]}
       columns={[
         {
@@ -53,6 +55,18 @@ export default function ServiceCallPage() {
         { key: "branch_name", label: "Cabang" },
         { key: "technician_name", label: "Teknisi", className: "font-semibold" },
         { key: "contact", label: "Kontak Klien" },
+        {
+          key: "pembayaran_service",
+          label: "Pembayaran Service",
+          className: "font-semibold text-emerald-800 whitespace-normal max-w-[180px]",
+          render: (r) => (r.pembayaran_service ? String(r.pembayaran_service) : "-"),
+        },
+        {
+          key: "keterangan",
+          label: "Keterangan",
+          className: "max-w-[220px] whitespace-normal text-slate-600",
+          render: (r) => (r.keterangan ? String(r.keterangan) : "-"),
+        },
         {
           key: "status",
           label: "Status",
