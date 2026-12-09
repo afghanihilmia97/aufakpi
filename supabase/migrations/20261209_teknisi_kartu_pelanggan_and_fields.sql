@@ -2,7 +2,7 @@
 -- Migrasi Idempotent:
 -- 1. tech_service_calls: tambah kolom pembayaran_service & keterangan
 -- 2. tech_rental_machines: tambah kolom keterangan & no_bukti
--- 3. tech_customer_card_entries: tabel baru untuk entri manual Data Kartu Pelanggan
+-- 3. tech_customer_card_entries: buat / lengkapi kolom tabel Data Kartu Pelanggan
 -- ============================================================================
 
 ALTER TABLE public.tech_service_calls
@@ -16,9 +16,9 @@ ALTER TABLE public.tech_rental_machines
 CREATE TABLE IF NOT EXISTS public.tech_customer_card_entries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   rental_machine_id UUID REFERENCES public.tech_rental_machines(id) ON DELETE CASCADE,
-  sn TEXT NOT NULL,
+  sn TEXT NOT NULL DEFAULT '',
   client_pt TEXT,
-  branch_name TEXT NOT NULL,
+  branch_name TEXT NOT NULL DEFAULT '',
   entry_date DATE NOT NULL DEFAULT CURRENT_DATE,
   time_in TEXT,
   time_out TEXT,
@@ -33,6 +33,26 @@ CREATE TABLE IF NOT EXISTS public.tech_customer_card_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Pastikan semua kolom tersedia meskipun tabel tech_customer_card_entries sudah pernah dibuat sebelumnya
+ALTER TABLE public.tech_customer_card_entries
+  ADD COLUMN IF NOT EXISTS rental_machine_id UUID REFERENCES public.tech_rental_machines(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS sn TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS client_pt TEXT,
+  ADD COLUMN IF NOT EXISTS branch_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS entry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  ADD COLUMN IF NOT EXISTS time_in TEXT,
+  ADD COLUMN IF NOT EXISTS time_out TEXT,
+  ADD COLUMN IF NOT EXISTS kerusakan TEXT,
+  ADD COLUMN IF NOT EXISTS perbaikan TEXT,
+  ADD COLUMN IF NOT EXISTS suku_cadang TEXT,
+  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'PM',
+  ADD COLUMN IF NOT EXISTS counter_1 INTEGER,
+  ADD COLUMN IF NOT EXISTS counter_2 INTEGER,
+  ADD COLUMN IF NOT EXISTS technician_name TEXT,
+  ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES public.users(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 CREATE INDEX IF NOT EXISTS idx_tech_card_entries_machine
   ON public.tech_customer_card_entries (rental_machine_id, entry_date DESC);
