@@ -47,6 +47,7 @@ interface DistributionRow {
   assigned_user_id: string | null;
   courier_name: string | null;
   recipient_name: string | null;
+  pic_penerima?: string | null;
   status: "MENUNGGU_ANTAR" | "DIANTAR" | "DITERIMA_KLIEN" | "GAGAL_ANTAR";
   proof_photo_url: string | null;
   notes: string | null;
@@ -69,6 +70,7 @@ export default function TeknisiDistribusiInvoicePage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [arInvoices, setArInvoices] = useState<ArInvoiceOption[]>([]);
   const [couriers, setCouriers] = useState<CourierOption[]>([]);
+  const [technicianSuggestions, setTechnicianSuggestions] = useState<string[]>([]);
   const [viewer, setViewer] = useState<{ id: string; role: string; full_name: string; canDelete: boolean } | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -99,6 +101,7 @@ export default function TeknisiDistribusiInvoicePage() {
     assigned_date: todayIso,
     assigned_user_id: "",
     courier_name: "",
+    pic_penerima: "",
     status: "MENUNGGU_ANTAR" as DistributionRow["status"],
     notes: "",
   });
@@ -131,6 +134,7 @@ export default function TeknisiDistribusiInvoicePage() {
         setBranches(br);
         setArInvoices(json.arInvoices || []);
         setCouriers(json.couriers || []);
+        setTechnicianSuggestions(json.technicianSuggestions || []);
         if (json.viewer) {
           setViewer(json.viewer);
           setForm((prev) => ({
@@ -158,15 +162,26 @@ export default function TeknisiDistribusiInvoicePage() {
     viewer?.role === "TEKNISI" || viewer?.role === "KEPALA_TEKNISI" || viewer?.role === "STAFF_AR";
   const hasNoBranch = !loading && isScopedRole && branches.length === 0;
 
+  const resolveCourierDisplay = (r: DistributionRow) => {
+    if (r.courier_name && r.courier_name.trim()) return r.courier_name.trim();
+    if (r.assigned_user_id) {
+      const matched = couriers.find((c) => c.id === r.assigned_user_id);
+      if (matched?.full_name) return matched.full_name;
+    }
+    return "";
+  };
+
+  const resolvePicPenerima = (r: DistributionRow) => (r.pic_penerima ?? r.recipient_name ?? "").trim();
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) =>
-      `${r.invoice_number} ${r.client_name} ${r.branch_name} ${r.location || ""} ${r.courier_name || ""} ${r.recipient_name || ""}`
+      `${r.invoice_number} ${r.client_name} ${r.branch_name} ${r.location || ""} ${resolveCourierDisplay(r)} ${resolvePicPenerima(r)}`
         .toLowerCase()
         .includes(q)
     );
-  }, [rows, search]);
+  }, [rows, search, couriers]);
 
   const kpi = useMemo(() => {
     const total = filtered.length;
@@ -191,6 +206,7 @@ export default function TeknisiDistribusiInvoicePage() {
       assigned_date: todayIso,
       assigned_user_id: viewer?.role === "TEKNISI" ? viewer.id : "",
       courier_name: viewer?.role === "TEKNISI" ? viewer.full_name : "",
+      pic_penerima: "",
       status: "MENUNGGU_ANTAR",
       notes: "",
     });
@@ -204,12 +220,19 @@ export default function TeknisiDistribusiInvoicePage() {
     try {
       const url = editingId ? `/api/teknisi/distribusi-invoice/${editingId}` : "/api/teknisi/distribusi-invoice";
       const method = editingId ? "PATCH" : "POST";
+      const cleanCourier = form.courier_name.trim();
+      const matchedCourier = cleanCourier
+        ? couriers.find((c) => c.full_name.trim().toLowerCase() === cleanCourier.toLowerCase())
+        : null;
+      const cleanPic = form.pic_penerima.trim();
       const payload = {
         ...form,
         invoice_id: form.invoice_id || null,
-        assigned_user_id: form.assigned_user_id || null,
+        assigned_user_id: matchedCourier ? matchedCourier.id : null,
         location: form.location || null,
-        courier_name: form.courier_name || null,
+        courier_name: cleanCourier || null,
+        pic_penerima: cleanPic || null,
+        recipient_name: cleanPic || null,
         notes: form.notes || null,
       };
       const res = await fetch(url, {
@@ -268,6 +291,7 @@ export default function TeknisiDistribusiInvoicePage() {
         body: JSON.stringify({
           status: "DITERIMA_KLIEN",
           delivered_date: handoverForm.delivered_date,
+          pic_penerima: handoverForm.recipient_name,
           recipient_name: handoverForm.recipient_name,
           proof_photo_url: handoverForm.proof_photo_url || null,
           notes: handoverForm.notes || handoverRow.notes || null,
@@ -301,7 +325,7 @@ export default function TeknisiDistribusiInvoicePage() {
   }
 
   function handleExportCsv() {
-    const headers = ["No", "Tgl Tugas", "No Invoice", "Klien / PT", "Cabang", "Lokasi", "Periode", "Teknisi Pengantar", "Status", "Penerima", "Tgl Terima", "Catatan"];
+    const headers = ["No", "Tgl Tugas", "No Invoice", "Klien / PT", "Cabang", "Lokasi", "Periode", "Teknisi Pengantar", "Status", "PIC Penerima", "Tgl Terima", "Catatan"];
     const lines = [
       headers.join(","),
       ...filtered.map((r, idx) =>
@@ -313,9 +337,9 @@ export default function TeknisiDistribusiInvoicePage() {
           r.branch_name,
           `"${String(r.location || "").replace(/"/g, '""')}"`,
           r.billing_period || "",
-          `"${String(r.courier_name || "").replace(/"/g, '""')}"`,
+          `"${String(resolveCourierDisplay(r)).replace(/"/g, '""')}"`,
           r.status,
-          `"${String(r.recipient_name || "").replace(/"/g, '""')}"`,
+          `"${String(resolvePicPenerima(r)).replace(/"/g, '""')}"`,
           r.delivered_date || "",
           `"${String(r.notes || "").replace(/"/g, '""')}"`,
         ].join(",")
@@ -504,23 +528,33 @@ export default function TeknisiDistribusiInvoicePage() {
               <input type="date" required value={form.assigned_date} onChange={(e) => setForm({ ...form, assigned_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs" />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Teknisi Pengantar</label>
-              <select
-                value={form.assigned_user_id}
+              <label htmlFor="dist-courier-input" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Teknisi Pengantar
+              </label>
+              <input
+                id="dist-courier-input"
+                type="text"
+                list="dist-courier-suggestions"
+                value={form.courier_name}
                 onChange={(e) => {
-                  const uid = e.target.value;
-                  const picked = couriers.find((c) => c.id === uid);
-                  setForm((p) => ({ ...p, assigned_user_id: uid, courier_name: picked ? picked.full_name : p.courier_name }));
+                  const text = e.target.value;
+                  const matched = couriers.find(
+                    (c) => c.full_name.trim().toLowerCase() === text.trim().toLowerCase()
+                  );
+                  setForm((p) => ({
+                    ...p,
+                    courier_name: text,
+                    assigned_user_id: matched ? matched.id : "",
+                  }));
                 }}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-              >
-                <option value="">-- Pilih Teknisi Pengantar --</option>
-                {couriers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.role === "KEPALA_TEKNISI" ? "Kepala Teknisi" : "Teknisi"})
-                  </option>
+                placeholder="Ketik nama teknisi pengantar atau pilih..."
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+              />
+              <datalist id="dist-courier-suggestions">
+                {technicianSuggestions.map((name) => (
+                  <option key={name} value={name} />
                 ))}
-              </select>
+              </datalist>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Status</label>
@@ -532,7 +566,21 @@ export default function TeknisiDistribusiInvoicePage() {
               </select>
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-4">
+            <div>
+              <label htmlFor="dist-pic-penerima" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                PIC Penerima
+              </label>
+              <input
+                id="dist-pic-penerima"
+                type="text"
+                value={form.pic_penerima}
+                onChange={(e) => setForm({ ...form, pic_penerima: e.target.value })}
+                placeholder="Nama penerima / bagian finance / resepsionis"
+                className="w-full px-3 py-2 rounded-xl border text-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-1 lg:col-span-3">
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Catatan</label>
               <input type="text" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Contoh: Titip ke resepsionis / serahkan langsung ke bagian finance" className="w-full px-3 py-2 rounded-xl border text-xs" />
             </div>
@@ -588,7 +636,7 @@ export default function TeknisiDistribusiInvoicePage() {
                 <th className="p-2.5">Cabang &amp; Lokasi</th>
                 <th className="p-2.5">Teknisi Pengantar</th>
                 <th className="p-2.5 text-center">Status</th>
-                <th className="p-2.5">Penerima &amp; Tgl Terima</th>
+                <th className="p-2.5">PIC Penerima</th>
                 <th className="p-2.5 text-center">Bukti Foto</th>
                 <th className="p-2.5 text-center">Aksi</th>
               </tr>
@@ -614,16 +662,16 @@ export default function TeknisiDistribusiInvoicePage() {
                         <div className="font-semibold">{r.branch_name}</div>
                         {r.location && <div className="text-[10px] text-slate-500">{r.location}</div>}
                       </td>
-                      <td className="p-2.5">{r.courier_name || "-"}</td>
+                      <td className="p-2.5">{resolveCourierDisplay(r) || "-"}</td>
                       <td className="p-2.5 text-center">
                         <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.cls}`}>
                           {badge.label}
                         </span>
                       </td>
                       <td className="p-2.5">
-                        {r.recipient_name ? (
+                        {resolvePicPenerima(r) ? (
                           <div>
-                            <div className="font-semibold text-emerald-800">{r.recipient_name}</div>
+                            <div className="font-semibold text-emerald-800">{resolvePicPenerima(r)}</div>
                             {r.delivered_date && <div className="text-[10px] text-slate-500">{r.delivered_date}</div>}
                           </div>
                         ) : (
@@ -648,7 +696,7 @@ export default function TeknisiDistribusiInvoicePage() {
                                 setHandoverRow(r);
                                 setHandoverForm({
                                   delivered_date: todayIso,
-                                  recipient_name: r.recipient_name || "",
+                                  recipient_name: resolvePicPenerima(r),
                                   proof_photo_url: r.proof_photo_url || "",
                                   notes: r.notes || "",
                                 });
@@ -671,7 +719,8 @@ export default function TeknisiDistribusiInvoicePage() {
                                 billing_period: r.billing_period || todayIso.slice(0, 7),
                                 assigned_date: r.assigned_date,
                                 assigned_user_id: r.assigned_user_id || "",
-                                courier_name: r.courier_name || "",
+                                courier_name: resolveCourierDisplay(r),
+                                pic_penerima: resolvePicPenerima(r),
                                 status: r.status,
                                 notes: r.notes || "",
                               });
@@ -730,8 +779,8 @@ export default function TeknisiDistribusiInvoicePage() {
                 <input type="date" required value={handoverForm.delivered_date} onChange={(e) => setHandoverForm({ ...handoverForm, delivered_date: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border text-xs" />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nama Penerima di Klien *</label>
-                <input type="text" required minLength={2} value={handoverForm.recipient_name} onChange={(e) => setHandoverForm({ ...handoverForm, recipient_name: e.target.value })} placeholder="Contoh: Ibu Rina (Resepsionis / Finance)" className="w-full px-3 py-2.5 rounded-xl border text-xs" />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">PIC Penerima *</label>
+                <input type="text" required minLength={2} value={handoverForm.recipient_name} onChange={(e) => setHandoverForm({ ...handoverForm, recipient_name: e.target.value })} placeholder="Nama penerima / bagian finance / resepsionis" className="w-full px-3 py-2.5 rounded-xl border text-xs" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Foto Bukti Tanda Terima / Stempel</label>

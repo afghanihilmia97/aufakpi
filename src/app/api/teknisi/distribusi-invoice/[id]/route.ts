@@ -36,6 +36,7 @@ const patchDistSchema = z.object({
   assigned_user_id: optUuid,
   courier_name: optStr(160),
   recipient_name: optStr(160),
+  pic_penerima: optStr(160),
   status: z.enum(["MENUNGGU_ANTAR", "DIANTAR", "DITERIMA_KLIEN", "GAGAL_ANTAR"]).optional(),
   proof_photo_url: optStr(1000),
   notes: optStr(1500),
@@ -109,10 +110,33 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  const { pic_penerima, ...restData } = parsed.data;
   const updates: Record<string, unknown> = {
-    ...parsed.data,
+    ...restData,
     updated_at: new Date().toISOString(),
   };
+
+  if (pic_penerima !== undefined) {
+    updates.recipient_name = pic_penerima || null;
+  }
+
+  // Jika courier_name diubah manual tanpa assigned_user_id, cocokkan otomatis ke users atau simpan NULL
+  if (parsed.data.courier_name !== undefined && parsed.data.assigned_user_id === undefined) {
+    const cleanCourier = parsed.data.courier_name ? parsed.data.courier_name.trim() : "";
+    if (!cleanCourier) {
+      updates.assigned_user_id = null;
+    } else {
+      const { data: matchedUser } = await admin
+        .from("users")
+        .select("id")
+        .in("role", ["TEKNISI", "KEPALA_TEKNISI"])
+        .eq("is_active", true)
+        .ilike("full_name", cleanCourier)
+        .limit(1)
+        .maybeSingle();
+      updates.assigned_user_id = matchedUser?.id || null;
+    }
+  }
 
   if (parsed.data.status === "DITERIMA_KLIEN" && !parsed.data.delivered_date && !existing.delivered_date) {
     updates.delivered_date = new Date().toISOString().slice(0, 10);

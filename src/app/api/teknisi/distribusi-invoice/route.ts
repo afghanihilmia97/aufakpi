@@ -38,6 +38,7 @@ const createDistSchema = z.object({
   assigned_user_id: optUuid,
   courier_name: optStr(160),
   recipient_name: optStr(160),
+  pic_penerima: optStr(160),
   status: z.enum(["MENUNGGU_ANTAR", "DIANTAR", "DITERIMA_KLIEN", "GAGAL_ANTAR"]).default("MENUNGGU_ANTAR"),
   proof_photo_url: optStr(1000),
   notes: optStr(1500),
@@ -109,7 +110,7 @@ export async function GET(request: Request) {
     distQuery = distQuery.eq("status", statusParam);
   }
 
-  const [branchesRes, distRes, arInvRes, techUsersRes, ubRes] = await Promise.all([
+  const [branchesRes, distRes, arInvRes, techUsersRes, ubRes, techMasterRes] = await Promise.all([
     admin.from("tech_branches").select("id, code, name, is_active").eq("is_active", true).order("name", { ascending: true }),
     distQuery,
     admin
@@ -124,6 +125,11 @@ export async function GET(request: Request) {
       .eq("is_active", true)
       .order("full_name", { ascending: true }),
     admin.from("tech_user_branches").select("user_id, branch_id, branch:branch_id(name)"),
+    admin
+      .from("tech_technicians")
+      .select("id, name, branch_id, branch:branch_id(name)")
+      .eq("is_active", true)
+      .order("name", { ascending: true }),
   ]);
 
   if (distRes.error) return NextResponse.json({ error: distRes.error.message }, { status: 500 });
@@ -168,6 +174,11 @@ export async function GET(request: Request) {
     }
   }
 
+  const userNameById = new Map<string, string>();
+  for (const u of techUsersRes.data || []) {
+    if (u.id && u.full_name) userNameById.set(u.id, u.full_name);
+  }
+
   const couriers = (techUsersRes.data || [])
     .map((u) => ({
       id: u.id,
@@ -181,6 +192,33 @@ export async function GET(request: Request) {
       return u.branches.some((bn) => checkBranchAllowed(scope, bn));
     });
 
+  // Gabungkan saran nama teknisi dari daftar akun & master data teknisi (deduplikasi)
+  const suggestionSet = new Set<string>();
+  const technicianSuggestions: string[] = [];
+  for (const c of couriers) {
+    const nm = String(c.full_name || "").trim();
+    if (nm && !suggestionSet.has(nm.toLowerCase())) {
+      suggestionSet.add(nm.toLowerCase());
+      technicianSuggestions.push(nm);
+    }
+  }
+  for (const t of techMasterRes.data || []) {
+    const rel = t.branch as unknown as { name?: string } | { name?: string }[] | null;
+    const bObj = Array.isArray(rel) ? rel[0] : rel;
+    if (!scope.unrestricted && bObj?.name && !checkBranchAllowed(scope, bObj.name)) continue;
+    const nm = String(t.name || "").trim();
+    if (nm && !suggestionSet.has(nm.toLowerCase())) {
+      suggestionSet.add(nm.toLowerCase());
+      technicianSuggestions.push(nm);
+    }
+  }
+
+  const enrichedRows = rows.map((r) => ({
+    ...r,
+    courier_name: r.courier_name || (r.assigned_user_id ? userNameById.get(r.assigned_user_id) || null : null),
+    pic_penerima: r.recipient_name || null,
+  }));
+
   return NextResponse.json({
     viewer: {
       id: profile.id,
@@ -191,7 +229,8 @@ export async function GET(request: Request) {
     branches,
     arInvoices,
     couriers,
-    data: rows,
+    technicianSuggestions,
+    data: enrichedRows,
   });
 }
 
@@ -236,10 +275,26 @@ export async function POST(request: Request) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const admin = getAdminSupabase();
 
-  const assignedUserId =
-    parsed.data.assigned_user_id || (profile.role === "TEKNISI" ? profile.id : null);
-  const courierName =
-    parsed.data.courier_name || (profile.role === "TEKNISI" ? profile.full_name : null);
+  const rawCourierName = parsed.data.courier_name ? parsed.data.courier_name.trim() : "";
+  const courierName = rawCourierName || (profile.role === "TEKNISI" ? profile.full_name : null);
+
+  let assignedUserId: string | null = parsed.data.assigned_user_id || null;
+  if (!assignedUserId && courierName) {
+    // Cocokkan otomatis dengan akun user (TEKNISI / KEPALA_TEKNISI) jika nama sama persis; jika manual -> NULL
+    const { data: matchedUser } = await admin
+      .from("users")
+      .select("id")
+      .in("role", ["TEKNISI", "KEPALA_TEKNISI"])
+      .eq("is_active", true)
+      .ilike("full_name", courierName)
+      .limit(1)
+      .maybeSingle();
+    assignedUserId = matchedUser?.id || null;
+  } else if (!assignedUserId && !rawCourierName && profile.role === "TEKNISI") {
+    assignedUserId = profile.id;
+  }
+
+  const picPenerima = parsed.data.pic_penerima ?? parsed.data.recipient_name ?? null;
 
   const payload = {
     invoice_id: parsed.data.invoice_id || null,
@@ -252,7 +307,7 @@ export async function POST(request: Request) {
     delivered_date: parsed.data.delivered_date || (parsed.data.status === "DITERIMA_KLIEN" ? todayIso : null),
     assigned_user_id: assignedUserId,
     courier_name: courierName,
-    recipient_name: parsed.data.recipient_name || null,
+    recipient_name: picPenerima,
     status: parsed.data.status,
     proof_photo_url: parsed.data.proof_photo_url || null,
     notes: parsed.data.notes || null,
