@@ -66,7 +66,7 @@ export function generateObjectionReplies(params: {
           id: "harga-1",
           optionNumber: 1,
           approachLabel: "Fokus Layanan & SLA Teknisi",
-          text: `Selamat siang ${name}, terima kasih masukannya untuk penawaran ${unit}.\n\nDi PT Aufa Jaya Indonesia, paket sewa kami sudah termasuk perawatan rutin (PM), gratis sparepart, gratis toner, serta dukungan teknisi resmi di 12 cabang sehingga tidak ada biaya perbaikan mendadak di kemudian hari.${noteLine}\n\nJika dibandingkan total biaya operasional bulanan tanpa risiko downtime, paket ini jauh lebih aman dan hemat untuk operasional kantor. Boleh kami jelaskan rincian manfaatnya sebentar?`,
+          text: `Selamat siang ${name}, terima kasih masukannya untuk penawaran ${unit}.\n\nDi PT Aufa Jaya Indonesia, paket sewa kami sudah termasuk perawatan rutin (PM), gratis sparepart, gratis toner, serta dukungan teknisi resmi di 11 cabang sehingga tidak ada biaya perbaikan mendadak di kemudian hari.${noteLine}\n\nJika dibandingkan total biaya operasional bulanan tanpa risiko downtime, paket ini jauh lebih aman dan hemat untuk operasional kantor. Boleh kami jelaskan rincian manfaatnya sebentar?`,
         },
         {
           id: "harga-2",
@@ -78,7 +78,7 @@ export function generateObjectionReplies(params: {
           id: "harga-3",
           optionNumber: 3,
           approachLabel: "Soft Follow-Up & Edukasi Benefit",
-          text: `Terima kasih atas waktunya ${name}. Kami mengerti penawaran ${unit} perlu dipertimbangkan matang.\n\nSebagai bahan perbandingan, di PT Aufa Jaya Indonesia seluruh komponen habis pakai (toner & sparepart) plus kunjungan teknisi berkala sudah kami tanggung penuh selama masa sewa, dengan tim teknisi siap siaga di 12 cabang.${noteLine}\n\nApabila ada poin di penawaran yang ingin disesuaikan atau didiskusikan kembali, silakan kabari saya kapan saja ya ${name}.`,
+          text: `Terima kasih atas waktunya ${name}. Kami mengerti penawaran ${unit} perlu dipertimbangkan matang.\n\nSebagai bahan perbandingan, di PT Aufa Jaya Indonesia seluruh komponen habis pakai (toner & sparepart) plus kunjungan teknisi berkala sudah kami tanggung penuh selama masa sewa, dengan tim teknisi siap siaga di 11 cabang.${noteLine}\n\nApabila ada poin di penawaran yang ingin disesuaikan atau didiskusikan kembali, silakan kabari saya kapan saja ya ${name}.`,
         },
       ];
 
@@ -88,7 +88,7 @@ export function generateObjectionReplies(params: {
           id: "atasan-1",
           optionNumber: 1,
           approachLabel: "Bantu Ringkasan untuk Atasan",
-          text: `Siap ${name}, silakan didiskusikan dulu bersama pimpinan terkait kebutuhan ${unit}.\n\nAgar memudahkan saat presentasi ke atasan, apakah perlu saya buatkan ringkasan perbandingan 1 halaman (harga paket, gratis toner & sparepart, jadwal PM rutin, serta jaminan layanan teknisi 12 cabang PT Aufa Jaya Indonesia)?${noteLine}\n\nKabar saja jika ada data tambahan seperti profil perusahaan atau contoh SLA yang dibutuhkan.`,
+          text: `Siap ${name}, silakan didiskusikan dulu bersama pimpinan terkait kebutuhan ${unit}.\n\nAgar memudahkan saat presentasi ke atasan, apakah perlu saya buatkan ringkasan perbandingan 1 halaman (harga paket, gratis toner & sparepart, jadwal PM rutin, serta jaminan layanan teknisi 11 cabang PT Aufa Jaya Indonesia)?${noteLine}\n\nKabar saja jika ada data tambahan seperti profil perusahaan atau contoh SLA yang dibutuhkan.`,
         },
         {
           id: "atasan-2",
@@ -110,7 +110,7 @@ export function generateObjectionReplies(params: {
           id: "vendor-1",
           optionNumber: 1,
           approachLabel: "Posisi Sebagai Backup / Pembanding",
-          text: `Terima kasih keterbukaannya ${name}, senang mendengar kebutuhan ${unit} di kantor saat ini sudah berjalan.\n\nKami dari PT Aufa Jaya Indonesia tidak bermaksud mengganggu kerja sama yang sedang berjalan, namun izin menitipkan penawaran sebagai bahan pembanding saat perpanjangan kontrak nanti atau jika butuh unit tambahan di divisi lain.${noteLine}\n\nKeunggulan kami ada di respon teknisi cepat di 12 cabang, jadwal PM rutin, dan paket sewa all-in (gratis sparepart & toner). Boleh saya kirimkan company profile singkat untuk arsip?`,
+          text: `Terima kasih keterbukaannya ${name}, senang mendengar kebutuhan ${unit} di kantor saat ini sudah berjalan.\n\nKami dari PT Aufa Jaya Indonesia tidak bermaksud mengganggu kerja sama yang sedang berjalan, namun izin menitipkan penawaran sebagai bahan pembanding saat perpanjangan kontrak nanti atau jika butuh unit tambahan di divisi lain.${noteLine}\n\nKeunggulan kami ada di respon teknisi cepat di 11 cabang, jadwal PM rutin, dan paket sewa all-in (gratis sparepart & toner). Boleh saya kirimkan company profile singkat untuk arsip?`,
         },
         {
           id: "vendor-2",
@@ -122,7 +122,7 @@ export function generateObjectionReplies(params: {
           id: "vendor-3",
           optionNumber: 3,
           approachLabel: "Jaga Relasi Jangka Panjang",
-          text: `Siap ${name}, terima kasih sudah berkenan merespon. Saya catat dulu untuk kebutuhan ${unit} di kantor ${name}.${noteLine}\n\nJika sewaktu-waktu ada kebutuhan unit mendadak, penambahan cabang, atau evaluasi vendor di akhir periode kontrak, PT Aufa Jaya Indonesia siap membantu dengan dukungan 12 cabang teknisi. Boleh saya simpan kontak ini untuk update promo berkala?`,
+          text: `Siap ${name}, terima kasih sudah berkenan merespon. Saya catat dulu untuk kebutuhan ${unit} di kantor ${name}.${noteLine}\n\nJika sewaktu-waktu ada kebutuhan unit mendadak, penambahan cabang, atau evaluasi vendor di akhir periode kontrak, PT Aufa Jaya Indonesia siap membantu dengan dukungan 11 cabang teknisi. Boleh saya simpan kontak ini untuk update promo berkala?`,
         },
       ];
 
@@ -138,7 +138,7 @@ export function generateObjectionReplies(params: {
           id: "budget-2",
           optionNumber: 2,
           approachLabel: "Tawarkan Opsi Unit Ekonomis",
-          text: `Baik ${name}, terima kasih sudah menyampaikan kondisinya dengan terbuka.\n\nKami memiliki beberapa pilihan paket ekonomis untuk ${unit} (termasuk mesin rekondisi berkualitas tinggi dengan garansi teknisi penuh dari 12 cabang PT Aufa Jaya Indonesia) yang biayanya jauh lebih ringan.${noteLine}\n\nKira-kira rencana pengadaan kembali terbuka di kuartal atau bulan apa ya ${name}, supaya saya bantu kirim estimasi untuk keperluan pengajuan RAB?`,
+          text: `Baik ${name}, terima kasih sudah menyampaikan kondisinya dengan terbuka.\n\nKami memiliki beberapa pilihan paket ekonomis untuk ${unit} (termasuk mesin rekondisi berkualitas tinggi dengan garansi teknisi penuh dari 11 cabang PT Aufa Jaya Indonesia) yang biayanya jauh lebih ringan.${noteLine}\n\nKira-kira rencana pengadaan kembali terbuka di kuartal atau bulan apa ya ${name}, supaya saya bantu kirim estimasi untuk keperluan pengajuan RAB?`,
         },
         {
           id: "budget-3",
@@ -176,7 +176,7 @@ export function generateObjectionReplies(params: {
           id: "diskon-1",
           optionNumber: 1,
           approachLabel: "Diskon Berbasis Komitmen Kontrak",
-          text: `Terima kasih antusiasmenya ${name} untuk penawaran ${unit}.\n\nHarga yang kami ajukan sudah sangat kompetitif karena mencakup paket all-in (gratis sparepart, toner, dan perawatan PM rutin dari 12 cabang teknisi PT Aufa Jaya Indonesia). Namun, untuk membantu proses deal, saya bisa bantu ajukan penyesuaian harga khusus ke manajemen jika kontrak diambil untuk durasi minimal 12 atau 24 bulan (atau lebih dari 1 unit).${noteLine}\n\nKalau saya bantu ajukan di skema tersebut, apakah kita bisa proses minggu ini ${name}?`,
+          text: `Terima kasih antusiasmenya ${name} untuk penawaran ${unit}.\n\nHarga yang kami ajukan sudah sangat kompetitif karena mencakup paket all-in (gratis sparepart, toner, dan perawatan PM rutin dari 11 cabang teknisi PT Aufa Jaya Indonesia). Namun, untuk membantu proses deal, saya bisa bantu ajukan penyesuaian harga khusus ke manajemen jika kontrak diambil untuk durasi minimal 12 atau 24 bulan (atau lebih dari 1 unit).${noteLine}\n\nKalau saya bantu ajukan di skema tersebut, apakah kita bisa proses minggu ini ${name}?`,
         },
         {
           id: "diskon-2",
@@ -204,7 +204,7 @@ export function generateObjectionReplies(params: {
           id: "tipe-2",
           optionNumber: 2,
           approachLabel: "Perbandingan Fitur & Dukungan Teknis",
-          text: `Baik ${name}, dengan senang hati saya bantu bandingkan opsi tipe untuk ${unit}.\n\nDi PT Aufa Jaya Indonesia, seluruh tipe mesin yang kami tawarkan (baik BW maupun Color) sudah kami pastikan ketersediaan sparepart-nya dan didukung penuh oleh teknisi di 12 cabang beserta jadwal PM rutin.${noteLine}\n\nBoleh infokan 2 atau 3 tipe yang sedang dibandingkan beserta fitur wajibnya (misal scan bolak-balik/DADF, A3, atau print jaringan), nanti saya kirimkan tabel perbandingannya.`,
+          text: `Baik ${name}, dengan senang hati saya bantu bandingkan opsi tipe untuk ${unit}.\n\nDi PT Aufa Jaya Indonesia, seluruh tipe mesin yang kami tawarkan (baik BW maupun Color) sudah kami pastikan ketersediaan sparepart-nya dan didukung penuh oleh teknisi di 11 cabang beserta jadwal PM rutin.${noteLine}\n\nBoleh infokan 2 atau 3 tipe yang sedang dibandingkan beserta fitur wajibnya (misal scan bolak-balik/DADF, A3, atau print jaringan), nanti saya kirimkan tabel perbandingannya.`,
         },
         {
           id: "tipe-3",

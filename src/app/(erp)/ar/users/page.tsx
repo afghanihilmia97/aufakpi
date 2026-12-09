@@ -242,7 +242,7 @@ export default function ArUsersAksesPage() {
             <input type="text" required minLength={2} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="Nama lengkap" className="w-full px-3 py-2 rounded-xl border text-xs" />
           </div>
           <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
-            {form.role === "MANAGER_AR" ? "Akses: Semua 12 Cabang" : `Wilayah: ${form.branch_ids.length} cabang dipilih`}
+            {form.role === "MANAGER_AR" ? "Akses: Semua 11 Cabang" : `Wilayah: ${form.branch_ids.length} cabang dipilih`}
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">NIP (min 3)</label>
@@ -313,7 +313,7 @@ export default function ArUsersAksesPage() {
               <input type="password" minLength={8} placeholder="Min 8 karakter" value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} className="w-full px-3 py-1.5 rounded-lg border bg-white text-xs" />
             </div>
             <div className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-amber-900">
-              {editing.role === "MANAGER_AR" ? "Semua 12 Cabang" : `${editing.branch_ids.length} cabang dipilih`}
+              {editing.role === "MANAGER_AR" ? "Semua 11 Cabang" : `${editing.branch_ids.length} cabang dipilih`}
             </div>
             <div className="flex gap-1.5">
               <button type="submit" disabled={saving} className="flex-1 px-3 py-1.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold cursor-pointer">Simpan</button>
@@ -387,7 +387,7 @@ export default function ArUsersAksesPage() {
                       <td className="p-2.5 whitespace-normal max-w-[260px]">
                         {a.role === "MANAGER_AR" ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-semibold">
-                            Semua 12 Cabang
+                            Semua 11 Cabang
                           </span>
                         ) : a.branches.length === 0 ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">

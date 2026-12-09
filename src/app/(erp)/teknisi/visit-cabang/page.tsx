@@ -295,7 +295,7 @@ export default function TeknisiVisitCabangPage() {
             <CalendarCheck className="w-6 h-6 text-sky-600" aria-hidden="true" /> Jadwal Visit Cabang
           </h1>
           <p className="text-sm text-slate-600">
-            Rencana kunjungan kerja Manager Teknisi ke 12 cabang lengkap dengan agenda, notifikasi Kepala Teknisi, dan hasil tindak lanjut.
+            Rencana kunjungan kerja Manager Teknisi ke 11 cabang lengkap dengan agenda, notifikasi Kepala Teknisi, dan hasil tindak lanjut.
           </p>
         </div>
 

@@ -286,7 +286,7 @@ export function TechImportModal({
             } else {
               const matched = branchLookup.get(strVal.toLowerCase());
               if (!matched) {
-                rowErrors.push(`Cabang "${strVal}" tidak ada di daftar 12 cabang`);
+                rowErrors.push(`Cabang "${strVal}" tidak ada di daftar 11 cabang`);
                 data[f.key] = strVal;
               } else {
                 data[f.key] = f.type === "branch_id" ? matched.id : matched.name;
@@ -399,7 +399,7 @@ export function TechImportModal({
             <div>
               <h2 className="text-sm font-bold text-[#0B1F3A]">Import Excel / CSV: {title}</h2>
               <p className="text-xs text-slate-600">
-                Mendukung format .xlsx, .xls, dan .csv dengan validasi otomatis 12 cabang &amp; anti-duplikat.
+                Mendukung format .xlsx, .xls, dan .csv dengan validasi otomatis 11 cabang &amp; anti-duplikat.
               </p>
             </div>
           </div>
@@ -420,7 +420,7 @@ export function TechImportModal({
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
               <div className="text-xs font-bold text-[#0B1F3A]">1. Unduh Template Resmi</div>
               <p className="text-[11px] text-slate-600">
-                Template berisi nama kolom yang sesuai database serta sheet daftar 12 cabang yang valid.
+                Template berisi nama kolom yang sesuai database serta sheet daftar 11 cabang yang valid.
               </p>
               <button
                 type="button"

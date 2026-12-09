@@ -65,7 +65,7 @@ export default function AdministrasiDashboardPage() {
           <FolderArchive className="w-6 h-6 text-sky-600" aria-hidden="true" /> Dashboard Administrasi &amp; GA
         </h1>
         <p className="text-sm text-slate-600">
-          Pantau antrean PO dari Closing Mesin Sales, status pengembalian BAST, arsip kontrak, serta pengingat STNK &amp; sewa ruko 12 cabang.
+          Pantau antrean PO dari Closing Mesin Sales, status pengembalian BAST, arsip kontrak, serta pengingat STNK &amp; sewa ruko 11 cabang.
         </p>
       </div>
 

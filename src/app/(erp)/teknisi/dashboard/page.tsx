@@ -140,7 +140,7 @@ export default function TeknisiDashboardPage() {
             <Wrench className="w-6 h-6 text-sky-600" aria-hidden="true" /> Dashboard Technical Operations
           </h1>
           <p className="text-sm text-slate-600">
-            Ringkasan armada mesin sewa, teknisi aktif, antrian service call, dan payroll lembur lintas 12 cabang.
+            Ringkasan armada mesin sewa, teknisi aktif, antrian service call, dan payroll lembur lintas 11 cabang.
           </p>
         </div>
 

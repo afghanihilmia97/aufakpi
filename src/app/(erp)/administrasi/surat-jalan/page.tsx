@@ -411,7 +411,7 @@ export default function AdministrasiSuratJalanPage() {
                 <img src="/logo-aufa.png" alt="PT Aufa Jaya Indonesia" className="w-12 h-12 object-contain" />
                 <div>
                   <h2 className="text-lg font-extrabold text-[#0B1F3A]">PT AUFA JAYA INDONESIA</h2>
-                  <p className="text-xs text-slate-600">Rental &amp; Penjualan Mesin Fotocopy | 12 Cabang Nasional</p>
+                  <p className="text-xs text-slate-600">Rental &amp; Penjualan Mesin Fotocopy | 11 Cabang Nasional</p>
                   <p className="text-[11px] text-slate-500">Divisi Administrasi &amp; General Affairs ({printDoc.branch_name})</p>
                 </div>
               </div>

@@ -356,7 +356,7 @@ export default function HrdKaryawanPage() {
             Master Karyawan
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Data seluruh karyawan lintas divisi dan 12 cabang, lengkap dengan masa kerja, usia, dan sinkronisasi otomatis.
+            Data seluruh karyawan lintas divisi dan 11 cabang, lengkap dengan masa kerja, usia, dan sinkronisasi otomatis.
           </p>
         </div>
 

@@ -56,7 +56,7 @@ const HERO_STATS = [
     subtitle: "Terintegrasi End-to-End",
   },
   {
-    value: "12 Cabang",
+    value: "11 Cabang",
     subtitle: "Operasional Nasional",
   },
   {

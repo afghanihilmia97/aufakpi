@@ -122,9 +122,9 @@ export default function AdministrasiAsetGaPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#0B1F3A] flex items-center gap-2">
-            <Car className="w-6 h-6 text-sky-600" aria-hidden="true" /> Aset &amp; Kendaraan GA (12 Cabang)
+            <Car className="w-6 h-6 text-sky-600" aria-hidden="true" /> Aset &amp; Kendaraan GA (11 Cabang)
           </h1>
-          <p className="text-sm text-slate-600">Pantau STNK/KIR kendaraan operasional, masa sewa ruko 12 cabang, inventaris, dan legalitas.</p>
+          <p className="text-sm text-slate-600">Pantau STNK/KIR kendaraan operasional, masa sewa ruko 11 cabang, inventaris, dan legalitas.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={handleExportCsv} disabled={assets.length === 0} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold cursor-pointer">
