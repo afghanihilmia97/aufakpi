@@ -1,12 +1,24 @@
 "use client";
 
 import React, { Suspense, useMemo, useState } from "react";
-import { Building2, Users, HardHat, Briefcase, Search } from "lucide-react";
+import { Building2, Users, HardHat, Briefcase, Search, Plus, Pencil, Trash2, X } from "lucide-react";
 import { formatPeriodSuffix, formatYearMonthLabel } from "@/components/teknisi/MonthPeriodFilter";
 import { RegionalHeader } from "@/components/regional/RegionalHeader";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import { useRegionalDashboard } from "@/hooks/useRegionalDashboard";
+
+const DIVISION_OPTIONS = [
+  "Teknisi",
+  "Sales",
+  "Marketing",
+  "AR",
+  "Finance",
+  "Administrasi",
+  "Tax",
+  "HRD",
+  "Umum",
+];
 
 function RegionalCabangKaryawanContent() {
   const {
@@ -25,8 +37,36 @@ function RegionalCabangKaryawanContent() {
 
   const [search, setSearch] = useState("");
   const [branchFilter, setBranchFilter] = useState("ALL");
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Modal Tambah/Edit Cabang
+  const [branchModalOpen, setBranchModalOpen] = useState(false);
+  const [branchForm, setBranchForm] = useState({
+    id: "",
+    code: "",
+    name: "",
+    pic: "",
+    address: "",
+    is_active: true,
+  });
+
+  // Modal Tambah/Edit Karyawan
+  const [empModalOpen, setEmpModalOpen] = useState(false);
+  const [empForm, setEmpForm] = useState({
+    id: "",
+    full_name: "",
+    division: "Teknisi",
+    position: "",
+    branch_name: "",
+    phone: "",
+    is_active: true,
+  });
+
   const kpi = data?.kpi;
   const periodLabel = formatYearMonthLabel(year, month);
+  const regionalBranches = data?.branches || [];
 
   const branchSummary = data?.branchSummary || [];
   const branchPagination = useTablePagination(branchSummary, 20);
@@ -42,6 +82,138 @@ function RegionalCabangKaryawanContent() {
     });
   }, [data?.employees, search, branchFilter]);
   const empPagination = useTablePagination(filteredEmployees, 20);
+
+  function openAddBranch() {
+    setBranchForm({ id: "", code: "", name: "", pic: "", address: "", is_active: true });
+    setActionError("");
+    setBranchModalOpen(true);
+  }
+
+  function openEditBranch(b: { id: string; code: string; name: string; pic: string; is_active: boolean; address?: string }) {
+    setBranchForm({
+      id: b.id,
+      code: b.code,
+      name: b.name,
+      pic: b.pic === "-" ? "" : b.pic,
+      address: b.address || "",
+      is_active: b.is_active,
+    });
+    setActionError("");
+    setBranchModalOpen(true);
+  }
+
+  async function handleSaveBranch(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const method = branchForm.id ? "PATCH" : "POST";
+      const res = await fetch("/api/regional/branches", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...branchForm,
+          regional: activeRegional,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menyimpan data cabang.");
+      setBranchModalOpen(false);
+      setNotice(branchForm.id ? `Cabang ${branchForm.name} berhasil diperbarui.` : `Cabang ${branchForm.name} berhasil ditambahkan ke ${activeRegional}.`);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Gagal menyimpan cabang.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteBranch(b: { id: string; name: string; code: string }) {
+    if (!window.confirm(`Hapus cabang ${b.name} (${b.code}) secara permanen?`)) return;
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/regional/branches?id=${encodeURIComponent(b.id)}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus cabang.");
+      setNotice(`Cabang ${b.name} berhasil dihapus.`);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Gagal menghapus cabang.");
+    }
+  }
+
+  function openAddEmployee() {
+    setEmpForm({
+      id: "",
+      full_name: "",
+      division: "Teknisi",
+      position: "",
+      branch_name: regionalBranches[0]?.name || "",
+      phone: "",
+      is_active: true,
+    });
+    setActionError("");
+    setEmpModalOpen(true);
+  }
+
+  function openEditEmployee(e: { id: string; name: string; roleLabel: string; division: string; branch_name: string; is_active: boolean }) {
+    const matchedBranch =
+      regionalBranches.find((b) => e.branch_name.toLowerCase().includes(b.name.toLowerCase()))?.name ||
+      regionalBranches[0]?.name ||
+      "";
+    setEmpForm({
+      id: e.id,
+      full_name: e.name,
+      division: e.division || "Umum",
+      position: e.roleLabel || "",
+      branch_name: matchedBranch,
+      phone: "",
+      is_active: e.is_active,
+    });
+    setActionError("");
+    setEmpModalOpen(true);
+  }
+
+  async function handleSaveEmployee(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const method = empForm.id ? "PATCH" : "POST";
+      const res = await fetch("/api/regional/employees", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(empForm),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menyimpan data karyawan.");
+      setEmpModalOpen(false);
+      setNotice(empForm.id ? `Data karyawan ${empForm.full_name} berhasil diperbarui.` : `Karyawan ${empForm.full_name} berhasil ditambahkan.`);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Gagal menyimpan karyawan.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteEmployee(e: { id: string; name: string }) {
+    if (!window.confirm(`Hapus / nonaktifkan karyawan "${e.name}"?`)) return;
+    setActionError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/regional/employees?id=${encodeURIComponent(e.id)}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus karyawan.");
+      setNotice(`Data karyawan ${e.name} berhasil dihapus/dinonaktifkan.`);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Gagal menghapus karyawan.");
+    }
+  }
 
   function handleExportCsv() {
     const header = ["No", "Nama Karyawan", "Role / Jabatan", "Divisi", "Cabang / Wilayah", "Status"];
@@ -64,7 +236,7 @@ function RegionalCabangKaryawanContent() {
     <div className="space-y-6">
       <RegionalHeader
         title={`Cabang & Karyawan — ${activeRegional}`}
-        subtitle={`Daftar cabang aktif dan direktori seluruh karyawan pada wilayah ${activeRegional} (${periodLabel}).`}
+        subtitle={`Kelola cabang aktif dan direktori seluruh karyawan pada wilayah ${activeRegional} (${periodLabel}).`}
         activeRegional={activeRegional}
         canSwitch={canSwitch}
         onSwitchRegional={setRegional}
@@ -79,7 +251,24 @@ function RegionalCabangKaryawanContent() {
         canExport={filteredEmployees.length > 0}
       />
 
-      {error && <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{error}</div>}
+      {(error || actionError) && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{actionError || error}</span>
+          {actionError && (
+            <button type="button" onClick={() => setActionError("")} className="cursor-pointer">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+      {notice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} className="cursor-pointer">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 4 Kartu KPI */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -133,12 +322,22 @@ function RegionalCabangKaryawanContent() {
       {/* Daftar Cabang di Regional */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[#0B1F3A]">Daftar Cabang {activeRegional} ({branchSummary.length})</h2>
-          <PageSizeSelect id="reg-cabang-pagesize" value={branchPagination.pageSize} onChange={branchPagination.setPageSize} />
+          <h2 className="text-sm font-bold text-[#0F1C2E]">Daftar Cabang {activeRegional} ({branchSummary.length})</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openAddBranch}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#00A8E8]" />
+              Tambah Cabang
+            </button>
+            <PageSizeSelect id="reg-cabang-pagesize" value={branchPagination.pageSize} onChange={branchPagination.setPageSize} />
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left whitespace-nowrap">
-            <thead className="bg-[#0B1F3A] text-white">
+            <thead className="bg-[#0F1C2E] text-white">
               <tr>
                 <th className="p-2.5">No</th>
                 <th className="p-2.5">Kode</th>
@@ -147,11 +346,12 @@ function RegionalCabangKaryawanContent() {
                 <th className="p-2.5 text-right">Mesin Sewa</th>
                 <th className="p-2.5 text-right">Karyawan Cabang</th>
                 <th className="p-2.5 text-center">Status</th>
+                <th className="p-2.5 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7} className="p-6 text-center text-slate-500">Memuat daftar cabang...</td></tr>
+                <tr><td colSpan={8} className="p-6 text-center text-slate-500">Memuat daftar cabang...</td></tr>
               ) : branchPagination.paginatedItems.map((b, idx) => (
                 <tr key={b.id} className="border-b hover:bg-slate-50/70">
                   <td className="p-2.5">{branchPagination.startIndex + idx + 1}</td>
@@ -164,6 +364,24 @@ function RegionalCabangKaryawanContent() {
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${b.is_active ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
                       {b.is_active ? "Aktif" : "Nonaktif"}
                     </span>
+                  </td>
+                  <td className="p-2.5 text-center">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditBranch(b as { id: string; code: string; name: string; pic: string; is_active: boolean; address?: string })}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F1C2E] font-semibold cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBranch(b)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Hapus
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -198,6 +416,14 @@ function RegionalCabangKaryawanContent() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openAddEmployee}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#00A8E8]" />
+              Tambah Karyawan
+            </button>
             <select
               aria-label="Filter cabang karyawan"
               value={branchFilter}
@@ -205,7 +431,7 @@ function RegionalCabangKaryawanContent() {
               className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
             >
               <option value="ALL">Semua Cabang / Wilayah</option>
-              {(data?.branches || []).map((b) => (
+              {regionalBranches.map((b) => (
                 <option key={b.id} value={b.name}>{b.name} ({b.code})</option>
               ))}
             </select>
@@ -215,7 +441,7 @@ function RegionalCabangKaryawanContent() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left whitespace-nowrap">
-            <thead className="bg-[#0B1F3A] text-white">
+            <thead className="bg-[#0F1C2E] text-white">
               <tr>
                 <th className="p-2.5">No</th>
                 <th className="p-2.5">Nama Karyawan</th>
@@ -223,13 +449,14 @@ function RegionalCabangKaryawanContent() {
                 <th className="p-2.5">Divisi</th>
                 <th className="p-2.5">Cabang / Wilayah</th>
                 <th className="p-2.5 text-center">Status</th>
+                <th className="p-2.5 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} className="p-6 text-center text-slate-500">Memuat direktori karyawan...</td></tr>
+                <tr><td colSpan={7} className="p-6 text-center text-slate-500">Memuat direktori karyawan...</td></tr>
               ) : empPagination.paginatedItems.length === 0 ? (
-                <tr><td colSpan={6} className="p-6 text-center text-slate-500">Tidak ada karyawan sesuai filter.</td></tr>
+                <tr><td colSpan={7} className="p-6 text-center text-slate-500">Tidak ada karyawan sesuai filter.</td></tr>
               ) : (
                 empPagination.paginatedItems.map((e, idx) => (
                   <tr key={e.id} className="border-b hover:bg-slate-50/70">
@@ -246,6 +473,24 @@ function RegionalCabangKaryawanContent() {
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${e.is_active ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
                         {e.is_active ? "Aktif" : "Nonaktif"}
                       </span>
+                    </td>
+                    <td className="p-2.5 text-center">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditEmployee(e)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F1C2E] font-semibold cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEmployee(e)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Hapus
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -266,15 +511,224 @@ function RegionalCabangKaryawanContent() {
           />
         )}
       </div>
+
+      {/* Modal Tambah / Edit Cabang */}
+      {branchModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => !saving && setBranchModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0F1C2E] text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm">
+                {branchForm.id ? "Edit Data Cabang" : `Tambah Cabang (${activeRegional})`}
+              </h3>
+              <button type="button" onClick={() => setBranchModalOpen(false)} className="p-1 rounded-lg hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveBranch} className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">Kode Cabang *</label>
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={20}
+                    value={branchForm.code}
+                    onChange={(e) => setBranchForm({ ...branchForm, code: e.target.value.toUpperCase() })}
+                    placeholder="Contoh: BGR"
+                    className="w-full px-3 py-2 rounded-xl border font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">Wilayah Regional</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={activeRegional}
+                    className="w-full px-3 py-2 rounded-xl border bg-slate-100 text-slate-600 font-semibold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-[#0F1C2E] mb-1">Nama Cabang *</label>
+                <input
+                  required
+                  minLength={2}
+                  value={branchForm.name}
+                  onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
+                  placeholder="Contoh: Bogor"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#0F1C2E] mb-1">PIC Cabang</label>
+                <input
+                  value={branchForm.pic}
+                  onChange={(e) => setBranchForm({ ...branchForm, pic: e.target.value })}
+                  placeholder="Nama penanggung jawab cabang"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#0F1C2E] mb-1">Alamat / Telepon (Opsional)</label>
+                <textarea
+                  rows={2}
+                  value={branchForm.address}
+                  onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
+                  placeholder="Alamat kantor cabang atau nomor kontak..."
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-[#0F1C2E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={branchForm.is_active}
+                  onChange={(e) => setBranchForm({ ...branchForm, is_active: e.target.checked })}
+                  className="w-4 h-4 accent-[#00A8E8]"
+                />
+                Cabang Aktif
+              </label>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setBranchModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border text-slate-600 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? "Menyimpan..." : "Simpan Cabang"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah / Edit Karyawan */}
+      {empModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => !saving && setEmpModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#0F1C2E] text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm">
+                {empForm.id ? "Edit Data Karyawan" : `Tambah Karyawan (${activeRegional})`}
+              </h3>
+              <button type="button" onClick={() => setEmpModalOpen(false)} className="p-1 rounded-lg hover:bg-white/10">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEmployee} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-[#0F1C2E] mb-1">Nama Lengkap *</label>
+                <input
+                  required
+                  minLength={2}
+                  value={empForm.full_name}
+                  onChange={(e) => setEmpForm({ ...empForm, full_name: e.target.value })}
+                  placeholder="Nama lengkap karyawan"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">Divisi / Role *</label>
+                  <select
+                    value={empForm.division}
+                    onChange={(e) => setEmpForm({ ...empForm, division: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border bg-white"
+                  >
+                    {DIVISION_OPTIONS.map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">Jabatan</label>
+                  <input
+                    value={empForm.position}
+                    onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })}
+                    placeholder="Contoh: Teknisi Senior"
+                    className="w-full px-3 py-2 rounded-xl border"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">Cabang ({activeRegional}) *</label>
+                  <select
+                    required
+                    value={empForm.branch_name}
+                    onChange={(e) => setEmpForm({ ...empForm, branch_name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border bg-white"
+                  >
+                    <option value="">-- Pilih Cabang --</option>
+                    {regionalBranches.map((b) => (
+                      <option key={b.id} value={b.name}>{b.name} ({b.code})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#0F1C2E] mb-1">No. HP / Kontak</label>
+                  <input
+                    value={empForm.phone}
+                    onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })}
+                    placeholder="08..."
+                    className="w-full px-3 py-2 rounded-xl border"
+                  />
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 font-semibold text-[#0F1C2E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={empForm.is_active}
+                  onChange={(e) => setEmpForm({ ...empForm, is_active: e.target.checked })}
+                  className="w-4 h-4 accent-[#00A8E8]"
+                />
+                Status Aktif
+              </label>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEmpModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border text-slate-600 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? "Menyimpan..." : "Simpan Karyawan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function RegionalCabangKaryawanPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Memuat Cabang &amp; Karyawan Regional...</div>}>
+    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Memuat Cabang &amp; Karyawan Regional...</div>}>
       <RegionalCabangKaryawanContent />
     </Suspense>
   );
 }
-

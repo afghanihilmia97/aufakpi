@@ -84,9 +84,10 @@ export async function GET(req: NextRequest) {
     pipelinesRaw,
     closingsRaw,
     allMachines,
+    hrdEmployeesRaw,
   ] = await Promise.all([
-    safeQuery<{ id: string; code: string; name: string; pic?: string | null; regional?: string | null; is_active?: boolean }>(
-      admin.from("tech_branches").select("id, code, name, pic, regional, is_active").order("name", { ascending: true })
+    safeQuery<{ id: string; code: string; name: string; pic?: string | null; address?: string | null; regional?: string | null; is_active?: boolean }>(
+      admin.from("tech_branches").select("id, code, name, pic, address, regional, is_active").order("name", { ascending: true })
     ),
     safeQuery<{ id: string; sales_code?: string | null; name: string; regional_id: number; is_active: boolean }>(
       admin.from("sales").select("id, sales_code, name, regional_id, is_active").limit(1000)
@@ -137,6 +138,9 @@ export async function GET(req: NextRequest) {
       admin.from("sales_transactions").select("id, sales_id, transaction_date, category, unit_count, pipeline_id, notes, created_at").limit(10000)
     ),
     fetchAllMachines(),
+    safeQuery<{ id: string; full_name: string; division: string; position?: string | null; branch_name: string; phone?: string | null; status: string }>(
+      admin.from("hrd_employees").select("id, full_name, division, position, branch_name, phone, status").limit(3000)
+    ),
   ]);
 
   // Regional branches
@@ -512,12 +516,29 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  // Tambah karyawan dari hrd_employees di cabang wilayah regional ini
+  const seenNames = new Set(employees.map((e) => e.name.trim().toLowerCase()));
+  for (const he of hrdEmployeesRaw) {
+    if (!isRegionalBranch(he.branch_name)) continue;
+    const key = String(he.full_name || "").trim().toLowerCase();
+    if (!key || seenNames.has(key)) continue;
+    seenNames.add(key);
+    employees.push({
+      id: `hrd-${he.id}`,
+      name: he.full_name,
+      roleLabel: he.position || he.division || "Staff",
+      division: he.division || "Umum",
+      branch_name: he.branch_name,
+      is_active: he.status === "AKTIF",
+    });
+  }
+
   const activeBranches = regionalBranches.filter((b) => b.is_active !== false).length;
   const activeTechs = techsRaw.filter((t) => t.is_active && t.branch_id && regionalBranchIds.has(t.branch_id)).length;
   const activeSales = regionalSales.filter((s) => s.is_active !== false).length;
   const activeMarketings = regionalMarketings.filter((m) => m.is_active !== false).length;
   const activeOtherStaff = employees.filter(
-    (e) => e.is_active && e.id.startsWith("usr-")
+    (e) => e.is_active && (e.id.startsWith("usr-") || e.id.startsWith("hrd-"))
   ).length;
   const totalKaryawan = activeTechs + activeSales + activeMarketings + activeOtherStaff;
 
@@ -532,6 +553,7 @@ export async function GET(req: NextRequest) {
       code: b.code,
       name: b.name,
       pic: b.pic || "-",
+      address: b.address || "",
       is_active: b.is_active !== false,
       totalMesin: bm?.total || 0,
       bw: bm?.bw || 0,

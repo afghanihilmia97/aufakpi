@@ -393,3 +393,200 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ status: nextStatus });
 }
+
+const CRUD_ROLES = ["ADMIN", "REGIONAL_1", "REGIONAL_2"];
+
+async function verifyEntityScope(
+  admin: ReturnType<typeof getAdminSupabase>,
+  role: string,
+  entityType: string,
+  entityId: string
+): Promise<{ ok: boolean; error?: string; status?: number; existing?: Record<string, unknown> }> {
+  const regId = role === "REGIONAL_1" ? 1 : role === "REGIONAL_2" ? 2 : null;
+
+  if (entityType === "SALES_ORDER") {
+    const { data: row } = await admin
+      .from("sales_transactions")
+      .select("*, sales:sales_id(id, name, regional_id)")
+      .eq("id", entityId)
+      .maybeSingle();
+    if (!row) return { ok: false, error: "Sales Order tidak ditemukan.", status: 404 };
+    const s = row.sales as unknown as { regional_id?: number } | null;
+    if (regId && s?.regional_id && Number(s.regional_id) !== regId) {
+      return { ok: false, error: "Sales Order berada di luar wilayah Regional Anda.", status: 403 };
+    }
+    return { ok: true, existing: row as Record<string, unknown> };
+  }
+
+  if (entityType === "INCENTIVE_BATCH") {
+    const { data: row } = await admin
+      .from("sales_incentive_batches")
+      .select("*")
+      .eq("id", entityId)
+      .maybeSingle();
+    if (!row) return { ok: false, error: "Batch Insentif tidak ditemukan.", status: 404 };
+    if (regId && row.regional_id && Number(row.regional_id) !== regId) {
+      return { ok: false, error: "Batch Insentif berada di luar wilayah Regional Anda.", status: 403 };
+    }
+    return { ok: true, existing: row as Record<string, unknown> };
+  }
+
+  if (entityType === "LEAVE_REQUEST") {
+    const { data: row } = await admin
+      .from("employee_leave_requests")
+      .select("*")
+      .eq("id", entityId)
+      .maybeSingle();
+    if (!row) return { ok: false, error: "Pengajuan Cuti tidak ditemukan.", status: 404 };
+    if ((role === "REGIONAL_1" || role === "REGIONAL_2") && !isRegionalMatch(role, row.regional)) {
+      return { ok: false, error: "Pengajuan Cuti berada di luar wilayah Regional Anda.", status: 403 };
+    }
+    return { ok: true, existing: row as Record<string, unknown> };
+  }
+
+  return { ok: false, error: "Tipe dokumen tidak valid.", status: 400 };
+}
+
+export async function PATCH(request: Request) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!CRUD_ROLES.includes(profile.role)) {
+    return NextResponse.json({ error: "Hanya Admin atau Regional Head yang dapat mengedit dokumen di Antrean Approval." }, { status: 403 });
+  }
+
+  const body = await request.json();
+  const entityType = String(body?.entity_type || "");
+  const entityId = String(body?.entity_id || "");
+  const updates = (body?.updates || {}) as Record<string, unknown>;
+  const editNotes = typeof body?.edit_notes === "string" ? body.edit_notes.trim() : "Koreksi data oleh Regional/Admin";
+
+  if (!["SALES_ORDER", "INCENTIVE_BATCH", "LEAVE_REQUEST"].includes(entityType) || !entityId) {
+    return NextResponse.json({ error: "Parameter edit tidak valid." }, { status: 400 });
+  }
+
+  const admin = getAdminSupabase();
+  const check = await verifyEntityScope(admin, profile.role, entityType, entityId);
+  if (!check.ok) {
+    return NextResponse.json({ error: check.error }, { status: check.status || 400 });
+  }
+
+  const nowIso = new Date().toISOString();
+  if (entityType === "SALES_ORDER") {
+    const payload: Record<string, unknown> = {};
+    if (typeof updates.customer_name === "string") payload.customer_name = updates.customer_name.trim();
+    if (typeof updates.instansi === "string") payload.instansi = updates.instansi.trim();
+    if (updates.nilai_transaksi !== undefined) payload.nilai_transaksi = Math.max(0, Number(updates.nilai_transaksi) || 0);
+    if (typeof updates.so_approval_status === "string" && updates.so_approval_status) {
+      payload.so_approval_status = updates.so_approval_status;
+    }
+    if (typeof updates.so_revision_notes === "string") payload.so_revision_notes = updates.so_revision_notes.trim() || null;
+
+    const { error } = await admin.from("sales_transactions").update(payload).eq("id", entityId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  } else if (entityType === "INCENTIVE_BATCH") {
+    const payload: Record<string, unknown> = { updated_at: nowIso };
+    if (typeof updates.period_month === "string" && updates.period_month) payload.period_month = updates.period_month.trim();
+    if (updates.total_amount !== undefined) payload.total_amount = Math.max(0, Number(updates.total_amount) || 0);
+    if (typeof updates.status === "string" && updates.status) payload.status = updates.status;
+    if (typeof updates.revision_notes === "string") payload.revision_notes = updates.revision_notes.trim() || null;
+
+    const { error } = await admin.from("sales_incentive_batches").update(payload).eq("id", entityId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  } else if (entityType === "LEAVE_REQUEST") {
+    const payload: Record<string, unknown> = { updated_at: nowIso };
+    if (typeof updates.leave_type === "string" && updates.leave_type) payload.leave_type = updates.leave_type;
+    if (typeof updates.start_date === "string" && updates.start_date) payload.start_date = updates.start_date;
+    if (typeof updates.end_date === "string" && updates.end_date) payload.end_date = updates.end_date;
+    if (updates.total_days !== undefined) payload.total_days = Math.max(1, Number(updates.total_days) || 1);
+    if (typeof updates.reason === "string") payload.reason = updates.reason.trim();
+    if (typeof updates.approval_status === "string" && updates.approval_status) {
+      payload.approval_status = updates.approval_status;
+    }
+    if (typeof updates.revision_notes === "string") payload.revision_notes = updates.revision_notes.trim() || null;
+
+    const { error } = await admin.from("employee_leave_requests").update(payload).eq("id", entityId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  try {
+    await admin.from("sales_approval_logs").insert({
+      entity_type: entityType,
+      entity_id: entityId,
+      stage: profile.role === "ADMIN" ? "ADMIN" : "REGIONAL",
+      action: "EDIT",
+      notes: editNotes,
+      actor_id: profile.id,
+      actor_name: profile.full_name,
+      actor_role: profile.role,
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  await logAudit({
+    actor: profile,
+    action: "EDIT_APPROVAL_ENTITY",
+    entity_type: entityType,
+    entity_id: entityId,
+    new_data: updates,
+  });
+
+  return NextResponse.json({ updated: true });
+}
+
+export async function DELETE(request: Request) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!CRUD_ROLES.includes(profile.role)) {
+    return NextResponse.json({ error: "Hanya Admin atau Regional Head yang dapat menghapus dokumen di Antrean Approval." }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const entityType = (searchParams.get("entity_type") || "").trim();
+  const entityId = (searchParams.get("entity_id") || "").trim();
+
+  if (!["SALES_ORDER", "INCENTIVE_BATCH", "LEAVE_REQUEST"].includes(entityType) || !entityId) {
+    return NextResponse.json({ error: "Parameter hapus tidak valid." }, { status: 400 });
+  }
+
+  const admin = getAdminSupabase();
+  const check = await verifyEntityScope(admin, profile.role, entityType, entityId);
+  if (!check.ok) {
+    return NextResponse.json({ error: check.error }, { status: check.status || 400 });
+  }
+
+  const tableName =
+    entityType === "SALES_ORDER"
+      ? "sales_transactions"
+      : entityType === "INCENTIVE_BATCH"
+        ? "sales_incentive_batches"
+        : "employee_leave_requests";
+
+  const { error } = await admin.from(tableName).delete().eq("id", entityId);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  try {
+    await admin.from("sales_approval_logs").insert({
+      entity_type: entityType,
+      entity_id: entityId,
+      stage: profile.role === "ADMIN" ? "ADMIN" : "REGIONAL",
+      action: "DELETE",
+      notes: `Dihapus oleh ${profile.full_name} (${profile.role})`,
+      actor_id: profile.id,
+      actor_name: profile.full_name,
+      actor_role: profile.role,
+    });
+  } catch {
+    // Non-blocking
+  }
+
+  await logAudit({
+    actor: profile,
+    action: "DELETE_APPROVAL_ENTITY",
+    entity_type: entityType,
+    entity_id: entityId,
+    old_data: check.existing,
+  });
+
+  return NextResponse.json({ deleted: true });
+}
