@@ -4,8 +4,8 @@ import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import type { UserRole } from "@/types/database";
 
-const MANAGE_ROLES: UserRole[] = ["ADMIN", "MANAGER_MARKETING"];
-const TARGET_ROLE_VALUES = ["SALES", "MARKETING", "MANAGER_SALES"] as const;
+const MANAGE_ROLES: UserRole[] = ["ADMIN", "MANAGER_MARKETING", "MANAGER_SALES"];
+const TARGET_ROLE_VALUES = ["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING"] as const;
 
 const patchAnnouncementSchema = z.object({
   title: z.string().trim().min(3, "Judul minimal 3 karakter").max(200).optional(),

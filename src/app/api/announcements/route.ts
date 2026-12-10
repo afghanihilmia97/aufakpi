@@ -4,9 +4,9 @@ import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import type { UserRole } from "@/types/database";
 
-const MANAGE_ROLES: UserRole[] = ["ADMIN", "MANAGER_MARKETING"];
+const MANAGE_ROLES: UserRole[] = ["ADMIN", "MANAGER_MARKETING", "MANAGER_SALES"];
 const VIEW_ROLES: UserRole[] = ["ADMIN", "MANAGER_MARKETING", "MARKETING", "MANAGER_SALES", "SALES"];
-const TARGET_ROLE_VALUES = ["SALES", "MARKETING", "MANAGER_SALES"] as const;
+const TARGET_ROLE_VALUES = ["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING"] as const;
 
 const createAnnouncementSchema = z.object({
   title: z.string().trim().min(3, "Judul pengumuman minimal 3 karakter").max(200),
@@ -73,9 +73,15 @@ export async function GET(request: Request) {
     if (activeOnly) {
       if (!row.is_active) return false;
       if (row.expires_at && new Date(row.expires_at).getTime() <= nowMs) return false;
-      // Banner bar untuk MANAGER_MARKETING menampilkan semua pengumuman aktif;
-      // untuk SALES / MARKETING / MANAGER_SALES hanya yang menargetkan rolenya
-      if (profile.role === "ADMIN" || profile.role === "MANAGER_MARKETING") return true;
+      // Banner bar untuk ADMIN / MANAGER_MARKETING / MANAGER_SALES menampilkan semua pengumuman aktif;
+      // untuk SALES / MARKETING hanya yang menargetkan rolenya
+      if (
+        profile.role === "ADMIN" ||
+        profile.role === "MANAGER_MARKETING" ||
+        profile.role === "MANAGER_SALES"
+      ) {
+        return true;
+      }
       const targets = Array.isArray(row.target_roles) ? row.target_roles : [];
       return targets.includes(profile.role);
     }
@@ -85,8 +91,28 @@ export async function GET(request: Request) {
     return targets.includes(profile.role);
   });
 
+  // Lengkapi jabatan/role pembuat pengumuman dari tabel users
+  const creatorIds = Array.from(
+    new Set(filtered.map((r) => r.created_by).filter((v): v is string => Boolean(v)))
+  );
+  const roleMap = new Map<string, string>();
+  if (creatorIds.length > 0) {
+    const { data: creators } = await admin
+      .from("users")
+      .select("id, role")
+      .in("id", creatorIds);
+    for (const c of creators || []) {
+      roleMap.set(c.id, c.role);
+    }
+  }
+
+  const enriched = filtered.map((row) => ({
+    ...row,
+    created_by_role: row.created_by ? roleMap.get(row.created_by) || null : null,
+  }));
+
   return NextResponse.json({
-    data: filtered,
+    data: enriched,
     viewer: { role: profile.role, full_name: profile.full_name, canManage },
   });
 }
@@ -96,7 +122,7 @@ export async function POST(request: Request) {
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasRole(profile, MANAGE_ROLES)) {
     return NextResponse.json(
-      { error: "Hanya Admin atau Manager Marketing yang dapat membuat pengumuman." },
+      { error: "Hanya Admin, Manager Sales, atau Manager Marketing yang dapat membuat pengumuman." },
       { status: 403 }
     );
   }

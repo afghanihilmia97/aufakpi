@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 type AnnouncementCategory = "INFO" | "WARNING" | "URGENT";
-type TargetRole = "SALES" | "MARKETING" | "MANAGER_SALES";
+type TargetRole = "SALES" | "MARKETING" | "MANAGER_SALES" | "MANAGER_MARKETING";
 
 interface AnnouncementItem {
   id: string;
@@ -27,6 +27,7 @@ interface AnnouncementItem {
   is_active: boolean;
   expires_at?: string | null;
   created_by_name?: string | null;
+  created_by_role?: string | null;
   created_at: string;
 }
 
@@ -34,7 +35,21 @@ const TARGET_OPTIONS: { value: TargetRole; label: string }[] = [
   { value: "SALES", label: "Sales" },
   { value: "MARKETING", label: "Marketing" },
   { value: "MANAGER_SALES", label: "Manager Sales" },
+  { value: "MANAGER_MARKETING", label: "Manager Marketing" },
 ];
+
+function formatCreatorRole(role?: string | null): string {
+  switch (role) {
+    case "MANAGER_SALES":
+      return "Manager Sales";
+    case "MANAGER_MARKETING":
+      return "Manager Marketing";
+    case "ADMIN":
+      return "Admin";
+    default:
+      return "";
+  }
+}
 
 const CATEGORY_META: Record<
   AnnouncementCategory,
@@ -77,7 +92,7 @@ const emptyForm = {
   title: "",
   content: "",
   category: "INFO" as AnnouncementCategory,
-  target_roles: ["SALES", "MARKETING", "MANAGER_SALES"] as TargetRole[],
+  target_roles: ["SALES", "MARKETING", "MANAGER_SALES", "MANAGER_MARKETING"] as TargetRole[],
   expires_at: "",
 };
 
@@ -226,7 +241,7 @@ export default function PengumumanPage() {
         </h1>
         <p className="text-sm text-slate-500 mt-0.5">
           {canManage
-            ? "Buat dan kelola informasi penting untuk tim Sales, Marketing, dan Manager Sales beserta notifikasi real-time."
+            ? "Buat dan kelola informasi penting untuk tim Sales, Marketing, Manager Sales, dan Manager Marketing beserta notifikasi real-time."
             : "Informasi resmi terbaru dari manajemen terkait operasional, sistem, dan pengumuman tim."}
         </p>
       </div>
@@ -251,7 +266,7 @@ export default function PengumumanPage() {
         </div>
       )}
 
-      {/* Form Buat / Edit Pengumuman (Khusus ADMIN & MANAGER_MARKETING) */}
+      {/* Form Buat / Edit Pengumuman (ADMIN, MANAGER_SALES & MANAGER_MARKETING) */}
       {canManage && (
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
@@ -429,7 +444,13 @@ export default function PengumumanPage() {
                           key={r}
                           className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold"
                         >
-                          {r === "MANAGER_SALES" ? "Manager Sales" : r === "MARKETING" ? "Marketing" : "Sales"}
+                          {r === "MANAGER_SALES"
+                            ? "Manager Sales"
+                            : r === "MANAGER_MARKETING"
+                              ? "Manager Marketing"
+                              : r === "MARKETING"
+                                ? "Marketing"
+                                : "Sales"}
                         </span>
                       ))}
                     </div>
@@ -440,7 +461,15 @@ export default function PengumumanPage() {
                     </p>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[11px] text-slate-500">
-                      <span>Oleh: <strong className="text-slate-700">{item.created_by_name || "Manajemen"}</strong></span>
+                      <span>
+                        Oleh:{" "}
+                        <strong className="text-slate-700">{item.created_by_name || "Manajemen"}</strong>
+                        {formatCreatorRole(item.created_by_role) && (
+                          <span className="ml-1 text-slate-500">
+                            ({formatCreatorRole(item.created_by_role)})
+                          </span>
+                        )}
+                      </span>
                       <span>Diposting: {formatDateTimeId(item.created_at)}</span>
                       {item.expires_at && <span>Berlaku s/d: {formatDateTimeId(item.expires_at)}</span>}
                     </div>
