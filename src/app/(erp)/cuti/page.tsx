@@ -12,7 +12,7 @@ import {
   Edit3,
   Eye,
 } from "lucide-react";
-import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
+import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
 import { generateLeaveFormPdf, type LeaveRequestDoc } from "@/lib/leave-documents";
 
 interface LeaveRow extends LeaveRequestDoc {
@@ -419,7 +419,14 @@ export default function CentralizedLeavePage() {
                     <p className="text-xs text-slate-700">{r.reason}</p>
                     {r.pic_pengganti && <p className="text-[11px] text-slate-500">PIC Pengganti: <strong>{r.pic_pengganti}</strong></p>}
                     <div className="pt-1">
-                      <ApprovalStepper status={r.approval_status} />
+                      <ApprovalStepper
+                        status={r.approval_status}
+                        stage1Label={getStage1ManagerLabel({
+                          targetManagerRole: r.target_manager_role,
+                          requesterRole: r.employee_role,
+                          division: r.division,
+                        })}
+                      />
                     </div>
                     {r.revision_notes && (
                       <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
@@ -498,7 +505,14 @@ export default function CentralizedLeavePage() {
                     </div>
                     {r.pic_pengganti && <div className="text-[11px] text-slate-500">PIC Pengganti: {r.pic_pengganti}</div>}
                     <div className="pt-1">
-                      <ApprovalStepper status={r.approval_status} />
+                      <ApprovalStepper
+                        status={r.approval_status}
+                        stage1Label={getStage1ManagerLabel({
+                          targetManagerRole: r.target_manager_role,
+                          requesterRole: r.employee_role,
+                          division: r.division,
+                        })}
+                      />
                     </div>
                   </div>
 

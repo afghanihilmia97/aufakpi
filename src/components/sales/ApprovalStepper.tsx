@@ -11,19 +11,49 @@ export type ApprovalStageStatus =
   | "REVISION"
   | string;
 
-const STAGES = [
-  { key: "MANAGER", label: "Sales Manager" },
-  { key: "REGIONAL", label: "Regional Head" },
-  { key: "HRD", label: "HRD" },
-] as const;
+export function getStage1ManagerLabel(opts?: {
+  targetManagerRole?: string | null;
+  requesterRole?: string | null;
+  division?: string | null;
+}): string {
+  const candidates = [
+    opts?.targetManagerRole,
+    opts?.requesterRole,
+    opts?.division,
+  ]
+    .map((v) => String(v || "").trim().toUpperCase())
+    .filter(Boolean);
+
+  for (const val of candidates) {
+    if (val === "MANAGER_SALES" || val === "SALES") return "Manager Sales";
+    if (val === "MANAGER_MARKETING" || val === "MARKETING") return "Manager Marketing";
+    if (val === "MANAGER_TEKNISI" || val === "TEKNISI" || val === "KEPALA_TEKNISI" || val === "TECHNICAL OPERATIONS") {
+      return "Manager Teknisi";
+    }
+    if (val === "MANAGER_AR" || val === "STAFF_AR" || val === "AR" || val === "ACCOUNT RECEIVABLE") {
+      return "Manager AR";
+    }
+    if (val === "MANAGER_FINANCE" || val === "STAFF_FINANCE" || val === "FINANCE") {
+      return "Manager Finance";
+    }
+  }
+  return "Manager Divisi";
+}
 
 export function ApprovalStepper({
   status,
   compact = false,
+  stage1Label = "Sales Manager",
 }: {
   status?: ApprovalStageStatus | null;
   compact?: boolean;
+  stage1Label?: string;
 }) {
+  const stages = [
+    { key: "MANAGER", label: stage1Label },
+    { key: "REGIONAL", label: "Regional Head" },
+    { key: "HRD", label: "HRD" },
+  ] as const;
   const st = String(status || "PENDING_MANAGER").toUpperCase();
   const activeIdx =
     st === "APPROVED"
@@ -33,11 +63,11 @@ export function ApprovalStepper({
         : st === "PENDING_REGIONAL"
           ? 1
           : 0;
-  const isRevision = st === "REVISION" || st === "REVISION_SALES";
+  const isRevision = st === "REVISION" || st === "REVISION_SALES" || st === "REJECTED";
 
   return (
     <div className={`flex items-center ${compact ? "gap-1" : "gap-2"} flex-wrap`}>
-      {STAGES.map((stage, idx) => {
+      {stages.map((stage, idx) => {
         const done = !isRevision && activeIdx > idx;
         const current = !isRevision && activeIdx === idx;
         const badgeCls = done
@@ -64,7 +94,7 @@ export function ApprovalStepper({
               )}
               <span>{stage.label}</span>
             </span>
-            {idx < STAGES.length - 1 && (
+            {idx < stages.length - 1 && (
               <span className="text-slate-300 text-[10px] font-bold" aria-hidden="true">
                 &gt;
               </span>

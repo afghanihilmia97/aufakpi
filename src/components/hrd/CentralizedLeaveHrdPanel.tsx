@@ -9,7 +9,7 @@ import {
   X,
   Eye,
 } from "lucide-react";
-import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
+import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
 import { NumericInput } from "@/components/ui/NumericInput";
 import {
   exportLeaveRequestsExcel,
@@ -264,7 +264,15 @@ export function CentralizedLeaveHrdPanel() {
                     {r.pic_pengganti && <div className="text-[10px] text-slate-500 mt-0.5">PIC: {r.pic_pengganti}</div>}
                   </td>
                   <td className="p-2.5">
-                    <ApprovalStepper status={r.approval_status} compact />
+                    <ApprovalStepper
+                      status={r.approval_status}
+                      compact
+                      stage1Label={getStage1ManagerLabel({
+                        targetManagerRole: r.target_manager_role,
+                        requesterRole: r.employee_role,
+                        division: r.division,
+                      })}
+                    />
                   </td>
                   <td className="p-2.5 text-center">
                     <div className="inline-flex items-center gap-1">

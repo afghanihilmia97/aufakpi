@@ -17,6 +17,7 @@ export interface LeaveRequestDoc {
   total_days: number;
   reason: string;
   pic_pengganti?: string | null;
+  target_manager_role?: string | null;
   approval_status: string;
   manager_approved_name?: string | null;
   manager_approved_at?: string | null;
@@ -25,6 +26,20 @@ export interface LeaveRequestDoc {
   hrd_approved_name?: string | null;
   hrd_approved_at?: string | null;
   created_at?: string;
+}
+
+function resolveStage1ManagerLabel(req: LeaveRequestDoc): string {
+  const vals = [req.target_manager_role, req.employee_role, req.division]
+    .map((v) => String(v || "").trim().toUpperCase())
+    .filter(Boolean);
+  for (const val of vals) {
+    if (val === "MANAGER_SALES" || val === "SALES") return "Manager Sales";
+    if (val === "MANAGER_MARKETING" || val === "MARKETING") return "Manager Marketing";
+    if (val === "MANAGER_TEKNISI" || val === "TEKNISI" || val === "KEPALA_TEKNISI") return "Manager Teknisi";
+    if (val === "MANAGER_AR" || val === "STAFF_AR" || val === "AR" || val === "ACCOUNT RECEIVABLE") return "Manager AR";
+    if (val === "MANAGER_FINANCE" || val === "STAFF_FINANCE" || val === "FINANCE") return "Manager Finance";
+  }
+  return "Manager Divisi";
 }
 
 function fmtDateTime(iso?: string | null): string {
@@ -91,10 +106,11 @@ export async function generateLeaveFormPdf(req: LeaveRequestDoc): Promise<void> 
   doc.setFontSize(10);
   doc.text("Persetujuan Berjenjang (3 Tahap):", 14, sigY);
 
+  const stage1Title = `Tahap 1: ${resolveStage1ManagerLabel(req)}`;
   const blocks = [
     {
       x: 14,
-      title: "Tahap 1: Manager Divisi",
+      title: stage1Title,
       name: req.manager_approved_name || "(Langsung Regional / Skip)",
       date: fmtDateTime(req.manager_approved_at),
     },

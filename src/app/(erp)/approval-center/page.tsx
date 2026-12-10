@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ClipboardCheck, AlertTriangle, X, CalendarOff } from "lucide-react";
-import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
+import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
 
 interface ApprovalLog {
   id: string;
@@ -47,6 +47,8 @@ interface LeaveItem {
   id: string;
   request_number?: string;
   employee_name: string;
+  employee_role?: string | null;
+  target_manager_role?: string | null;
   division: string | null;
   branch_name: string;
   regional?: string | null;
@@ -158,7 +160,9 @@ export default function ApprovalCenterPage() {
             <ClipboardCheck className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" /> Antrean Approval Berjenjang (3 Tahap)
           </h1>
           <p className="text-sm text-slate-600">
-            Alur persetujuan terpadu: <strong>Tahap 1 Sales Manager</strong> &gt; <strong>Tahap 2 Regional Head</strong> &gt; <strong>Tahap 3 HRD</strong>.
+            Alur persetujuan terpadu:{" "}
+            <strong>{tab === "LEAVE_REQUEST" ? "Tahap 1 Manager Divisi" : "Tahap 1 Sales Manager"}</strong> &gt;{" "}
+            <strong>Tahap 2 Regional Head</strong> &gt; <strong>Tahap 3 HRD</strong>.
           </p>
         </div>
 
@@ -380,7 +384,14 @@ export default function ApprovalCenterPage() {
                           {lv.reason ? ` — ${lv.reason}` : ""}
                         </div>
                         <div className="pt-1">
-                          <ApprovalStepper status={lv.approval_stage} />
+                          <ApprovalStepper
+                            status={lv.approval_stage}
+                            stage1Label={getStage1ManagerLabel({
+                              targetManagerRole: lv.target_manager_role,
+                              requesterRole: lv.employee_role,
+                              division: lv.division,
+                            })}
+                          />
                         </div>
                       </div>
                       {actionable && (
