@@ -388,7 +388,31 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const clearAll = searchParams.get("clearAll") === "true";
+  const idsParam = searchParams.get("ids");
   const supabase = await createServerSupabase();
+
+  if (idsParam) {
+    const ids = idsParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (ids.length === 0) {
+      return NextResponse.json({ error: "Daftar ID yang akan dihapus kosong." }, { status: 400 });
+    }
+    let delQuery = supabase.from("sales_pipeline").delete().in("id", ids);
+    if (profile.role === "SALES" && profile.sales_id) {
+      delQuery = delQuery.eq("sales_id", profile.sales_id);
+    }
+    const { error } = await delQuery;
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAudit({
+      actor: profile,
+      action: "DELETE_BULK",
+      entity_type: "sales_pipeline",
+      new_data: { count: ids.length, ids: ids.slice(0, 50) },
+    });
+    return NextResponse.json({ deletedCount: ids.length });
+  }
 
   if (clearAll) {
     const targetSalesId = profile.role === "SALES" ? profile.sales_id : searchParams.get("salesId");

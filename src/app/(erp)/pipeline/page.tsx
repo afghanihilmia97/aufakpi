@@ -4,7 +4,7 @@ import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Database, Inbox, Send, FolderArchive } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Database, Filter, FolderArchive, Inbox, Plus, Send, Trash2, X } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
 import { PipelineActivityDrawer, getReadinessBadge } from "@/components/sales/PipelineActivityDrawer";
@@ -44,6 +44,9 @@ export default function PipelinePage() {
   const [loadingRows, setLoadingRows] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [showSrcMgr, setShowSrcMgr] = useState(false);
   const [newSrc, setNewSrc] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -232,9 +235,80 @@ export default function PipelinePage() {
 
   async function handleSelectSales(salesId: string) {
     setSelectedSalesId(salesId);
+    setSelectedIds(new Set());
     resetSubFilters();
     setImportMsg("");
     await fetchPipelineForSales(salesId);
+  }
+
+  function openNewLeadModal() {
+    setEditingId(null);
+    const defaultDbType = quickTab === "OUTBOUND" ? "OUTBOUND" : "INBOUND";
+    setForm({
+      ...emptyForm,
+      database_type: defaultDbType,
+      acquisition_type: defaultDbType === "OUTBOUND" ? "ORGANIC" : "ADS",
+      sumber_lead: defaultDbType === "OUTBOUND" ? "Canvassing" : "Google Ads",
+    });
+    setShowSrcMgr(false);
+    setShowFormModal(true);
+  }
+
+  function toggleSelectRow(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectMonthRows(items: SalesPipeline[]) {
+    const ids = items.map((r) => r.id);
+    if (ids.length === 0) return;
+    setSelectedIds((prev) => {
+      const allSelected = ids.every((id) => prev.has(id));
+      const next = new Set(prev);
+      if (allSelected) {
+        ids.forEach((id) => next.delete(id));
+      } else {
+        ids.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }
+
+  async function handleBulkDeleteSelected() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!window.confirm(`Yakin ingin menghapus ${ids.length} data leads yang dipilih secara permanen?`)) return;
+    setDeletingAll(true);
+    try {
+      // Hapus dalam batch 50 ID per request agar aman terhadap batas panjang URL
+      for (let i = 0; i < ids.length; i += 50) {
+        const chunk = ids.slice(i, i + 50);
+        const res = await fetch(`/api/pipeline?ids=${encodeURIComponent(chunk.join(","))}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j.error || "Gagal menghapus data terpilih.");
+        }
+      }
+      setSelectedIds(new Set());
+      setClosingToast({
+        type: "success",
+        message: `Berhasil menghapus ${ids.length} data leads terpilih.`,
+      });
+      await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+    } catch (err) {
+      setClosingToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Gagal menghapus data terpilih.",
+      });
+    } finally {
+      setDeletingAll(false);
+    }
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -274,6 +348,7 @@ export default function PipelinePage() {
       }
       setEditingId(null);
       setForm(emptyForm);
+      setShowFormModal(false);
       await fetchPipelineForSales(selectedSalesId || undefined, true, true);
     } else {
       setClosingToast({
@@ -789,14 +864,30 @@ export default function PipelinePage() {
         </button>
       </div>
 
-      {canEdit && (
-        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#0F1C2E]">
-              {editingId ? "Edit Data Leads" : "Input Leads Baru"}
-              {activeSalesObj ? ` — ${activeSalesObj.name}` : ""}
-            </h2>
-          </div>
+      {canEdit && showFormModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          onClick={() => { setShowFormModal(false); setEditingId(null); }}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 px-5 py-4 bg-[#0F1C2E] text-white flex items-center justify-between rounded-t-2xl">
+              <h2 className="text-sm sm:text-base font-bold">
+                {editingId ? "Edit Data Leads" : "Input Leads Baru"}
+                {activeSalesObj ? ` — ${activeSalesObj.name}` : ""}
+              </h2>
+              <button
+                type="button"
+                onClick={() => { setShowFormModal(false); setEditingId(null); }}
+                aria-label="Tutup modal"
+                className="p-1.5 rounded-lg hover:bg-white/10 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="p-5 space-y-4">
 
           {/* Langkah 1: Pilih Jenis Database (Inbound vs Outbound) */}
           <div className="p-3.5 rounded-xl bg-[#F5F7FA] border border-slate-200 space-y-3">
@@ -1004,11 +1095,24 @@ export default function PipelinePage() {
             </div>
           )}
 
-          <div className="flex gap-2">
-            <button type="submit" className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold">{editingId ? "Simpan Edit Pipeline" : "Simpan Pipeline"}</button>
-            {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="px-4 py-2 rounded-xl border text-xs">Batal</button>}
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => { setShowFormModal(false); setEditingId(null); setForm(emptyForm); }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white text-xs font-bold cursor-pointer"
+            >
+              {editingId ? "Simpan Edit Pipeline" : "Simpan Pipeline"}
+            </button>
           </div>
-        </form>
+            </form>
+          </div>
+        </div>
       )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
@@ -1041,21 +1145,35 @@ export default function PipelinePage() {
             </button>
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* BAR AKSI UTAMA + KONTROL TAHUN, ACCORDION & TOGGLE FILTER COLLAPSIBLE */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
               <>
-                <label className="px-3.5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold cursor-pointer hover:bg-[#122C52]">
+                <button
+                  type="button"
+                  onClick={openNewLeadModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#00A8E8]" />
+                  Tambah Data
+                </button>
+                <label className="px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[#0F1C2E] text-xs font-semibold cursor-pointer hover:bg-sky-100">
                   Import Excel / CSV{!isSalesRole && activeSalesObj ? ` (${activeSalesObj.name})` : ""}
                   <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelImport} className="hidden" />
                 </label>
                 <button
                   type="button"
-                  onClick={handleClearAllData}
+                  onClick={selectedIds.size > 0 ? handleBulkDeleteSelected : handleClearAllData}
                   disabled={deletingAll || rows.length === 0}
-                  className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {deletingAll ? "Menghapus..." : "Hapus Data"}
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingAll
+                    ? "Menghapus..."
+                    : selectedIds.size > 0
+                      ? `Hapus Terpilih (${selectedIds.size})`
+                      : "Hapus Data"}
                 </button>
               </>
             )}
@@ -1071,45 +1189,41 @@ export default function PipelinePage() {
             </span>
             {importMsg && <span className="text-xs font-semibold text-sky-700">{importMsg}</span>}
           </div>
-          <button type="button" onClick={resetSubFilters} className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-            Reset Filter {activeSalesObj ? activeSalesObj.name : ""}
-          </button>
-        </div>
-
-        {/* TAB FILTER CEPAT + FILTER TAHUN + BUKA/TUTUP SEMUA ACCORDION */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: "ALL", label: "Semua" },
-              { id: "INBOUND", label: "Inbound" },
-              { id: "OUTBOUND", label: "Outbound" },
-              { id: "HOT_MONTH", label: "Hot / Potensial Bulan Ini" },
-              { id: "STALE_7D", label: "Lama Belum Di-FU (>7 Hari)" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  if (t.id === "ALL" || t.id === "INBOUND" || t.id === "OUTBOUND") {
-                    handleSwitchDbTab(t.id);
-                  } else {
-                    setQuickTab(t.id as typeof quickTab);
-                  }
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                  quickTab === t.id
-                    ? t.id === "STALE_7D"
-                      ? "bg-rose-600 text-white border-rose-600"
-                      : "bg-[#0F1C2E] text-white border-[#0F1C2E]"
-                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {(() => {
+              const activeFilterCount = [
+                search.trim() !== "",
+                filterSumber !== "ALL",
+                filterMinat !== "ALL",
+                filterProsp !== "ALL",
+                filterKual !== "ALL",
+                filterNurt !== "ALL",
+                filterStart !== "",
+                filterEnd !== "",
+                sortBy !== "date_desc",
+              ].filter(Boolean).length;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    showFilters || activeFilterCount > 0
+                      ? "bg-sky-50 border-[#00A8E8] text-[#0F1C2E]"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <Filter className="w-3.5 h-3.5 text-[#00A8E8]" />
+                  <span>Filter &amp; Pencarian</span>
+                  {activeFilterCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#0F1C2E] text-white text-[10px] font-bold">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                  {showFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              );
+            })()}
             <select
               value={selectedYear}
               onChange={(e) => setSelectedYear(e.target.value)}
@@ -1138,75 +1252,88 @@ export default function PipelinePage() {
           </div>
         </div>
 
-        {/* FILTER SPESIFIK UNTUK 1 SALES AKTIF */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
-          <div className="md:col-span-4 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cari Nama / Instansi / WA / Pain Poin</label>
-            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Cari di leads ${activeSalesObj?.name || "sales ini"}...`} className="w-full px-3 py-2 rounded-xl border text-xs bg-white" />
-          </div>
-          <div className="md:col-span-2 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sumber Lead</label>
-            <select value={filterSumber} onChange={(e) => setFilterSumber(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="ALL">Semua Sumber ({rows.length})</option>
-              {salesSpecificSources.map((s) => (
-                <option key={s} value={s}>{s} ({sumberCounts[s] || 0})</option>
-              ))}
-            </select>
-          </div>
-          <div className="md:col-span-2 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Minat</label>
-            <select value={filterMinat} onChange={(e) => setFilterMinat(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="ALL">Semua ({rows.length})</option>
-              <option value="Beli">Beli ({minatCounts["Beli"] || 0})</option>
-              <option value="Sewa">Sewa ({minatCounts["Sewa"] || 0})</option>
-            </select>
-          </div>
-          <div className="md:col-span-2 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Prospektif</label>
-            <select value={filterProsp} onChange={(e) => setFilterProsp(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="ALL">Semua ({rows.length})</option>
-              <option value="Prospek">Prospek ({prospCounts["Prospek"] || 0})</option>
-              <option value="Non Prospek">Non Prospek ({prospCounts["Non Prospek"] || 0})</option>
-            </select>
-          </div>
-          <div className="md:col-span-2 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kualifikasi</label>
-            <select value={filterKual} onChange={(e) => setFilterKual(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="ALL">Semua ({rows.length})</option>
-              <option value="HOT">HOT ({kualCounts["HOT"] || 0})</option>
-              <option value="WARM">WARM ({kualCounts["WARM"] || 0})</option>
-              <option value="COLD">COLD ({kualCounts["COLD"] || 0})</option>
-            </select>
-          </div>
+        {/* PANEL FILTER & PENCARIAN COLLAPSIBLE (DEFAULT TERTUTUP) */}
+        {showFilters && (
+          <div className="p-4 rounded-xl bg-[#F5F7FA] border border-slate-200 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
+              <div className="md:col-span-4 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cari Nama / Instansi / WA / Pain Poin</label>
+                <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Cari di leads ${activeSalesObj?.name || "sales ini"}...`} className="w-full px-3 py-2 rounded-xl border text-xs bg-white" />
+              </div>
+              <div className="md:col-span-2 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sumber Lead</label>
+                <select value={filterSumber} onChange={(e) => setFilterSumber(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="ALL">Semua Sumber ({rows.length})</option>
+                  {salesSpecificSources.map((s) => (
+                    <option key={s} value={s}>{s} ({sumberCounts[s] || 0})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Minat</label>
+                <select value={filterMinat} onChange={(e) => setFilterMinat(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="ALL">Semua ({rows.length})</option>
+                  <option value="Beli">Beli ({minatCounts["Beli"] || 0})</option>
+                  <option value="Sewa">Sewa ({minatCounts["Sewa"] || 0})</option>
+                </select>
+              </div>
+              <div className="md:col-span-2 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Prospektif</label>
+                <select value={filterProsp} onChange={(e) => setFilterProsp(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="ALL">Semua ({rows.length})</option>
+                  <option value="Prospek">Prospek ({prospCounts["Prospek"] || 0})</option>
+                  <option value="Non Prospek">Non Prospek ({prospCounts["Non Prospek"] || 0})</option>
+                </select>
+              </div>
+              <div className="md:col-span-2 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kualifikasi</label>
+                <select value={filterKual} onChange={(e) => setFilterKual(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="ALL">Semua ({rows.length})</option>
+                  <option value="HOT">HOT ({kualCounts["HOT"] || 0})</option>
+                  <option value="WARM">WARM ({kualCounts["WARM"] || 0})</option>
+                  <option value="COLD">COLD ({kualCounts["COLD"] || 0})</option>
+                </select>
+              </div>
 
-          <div className="md:col-span-3 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Nurturing</label>
-            <select value={filterNurt} onChange={(e) => setFilterNurt(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="ALL">Semua ({rows.length})</option>
-              <option value="Edukasi">Edukasi ({nurtCounts["Edukasi"] || 0})</option>
-              <option value="Kirim Penawaran">Kirim Penawaran ({nurtCounts["Kirim Penawaran"] || 0})</option>
-              <option value="Penawaran Final">Penawaran Final ({nurtCounts["Penawaran Final"] || 0})</option>
-              <option value="Follow Up">Follow Up ({nurtCounts["Follow Up"] || 0})</option>
-              <option value="Closing">Closing ({nurtCounts["Closing"] || 0})</option>
-            </select>
+              <div className="md:col-span-3 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Nurturing</label>
+                <select value={filterNurt} onChange={(e) => setFilterNurt(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="ALL">Semua ({rows.length})</option>
+                  <option value="Edukasi">Edukasi ({nurtCounts["Edukasi"] || 0})</option>
+                  <option value="Kirim Penawaran">Kirim Penawaran ({nurtCounts["Kirim Penawaran"] || 0})</option>
+                  <option value="Penawaran Final">Penawaran Final ({nurtCounts["Penawaran Final"] || 0})</option>
+                  <option value="Follow Up">Follow Up ({nurtCounts["Follow Up"] || 0})</option>
+                  <option value="Closing">Closing ({nurtCounts["Closing"] || 0})</option>
+                </select>
+              </div>
+              <div className="md:col-span-3 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Dari Tanggal</label>
+                <input type="date" value={filterStart} onChange={(e) => setFilterStart(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+              </div>
+              <div className="md:col-span-3 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sampai Tanggal</label>
+                <input type="date" value={filterEnd} onChange={(e) => setFilterEnd(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+              </div>
+              <div className="md:col-span-3 min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Urutkan</label>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as "date_desc" | "date_asc" | "name_asc")} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+                  <option value="date_desc">Tanggal Terbaru</option>
+                  <option value="date_asc">Tanggal Terlama</option>
+                  <option value="name_asc">Nama (A - Z)</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={resetSubFilters}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Reset Filter {activeSalesObj ? activeSalesObj.name : ""}
+              </button>
+            </div>
           </div>
-          <div className="md:col-span-3 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Dari Tanggal</label>
-            <input type="date" value={filterStart} onChange={(e) => setFilterStart(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
-          </div>
-          <div className="md:col-span-3 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sampai Tanggal</label>
-            <input type="date" value={filterEnd} onChange={(e) => setFilterEnd(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
-          </div>
-          <div className="md:col-span-3 min-w-0">
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Urutkan</label>
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as "date_desc" | "date_asc" | "name_asc")} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
-              <option value="date_desc">Tanggal Terbaru</option>
-              <option value="date_asc">Tanggal Terlama</option>
-              <option value="name_asc">Nama (A - Z)</option>
-            </select>
-          </div>
-        </div>
+        )}
 
         {/* ACCORDION PER BULAN (JANUARI S/D DESEMBER — DEFAULT TERTUTUP) */}
         <div className="space-y-2.5">
@@ -1280,6 +1407,20 @@ export default function PipelinePage() {
                       <table className="w-full text-xs text-left whitespace-nowrap">
                         <thead className="bg-slate-100 text-[#0F1C2E] border-b border-slate-200">
                           <tr>
+                            {canEdit && (
+                              <th className="p-2.5 w-9 text-center">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Pilih semua leads ${group.monthName}`}
+                                  checked={
+                                    group.items.length > 0 &&
+                                    group.items.every((item) => selectedIds.has(item.id))
+                                  }
+                                  onChange={() => toggleSelectMonthRows(group.items)}
+                                  className="w-3.5 h-3.5 rounded accent-[#0F1C2E] cursor-pointer"
+                                />
+                              </th>
+                            )}
                             <th className="p-2.5">No</th>
                             <th className="p-2.5">Tanggal</th>
                             <th className="p-2.5">Nama &amp; Instansi</th>
@@ -1295,22 +1436,36 @@ export default function PipelinePage() {
                         <tbody>
                           {group.items.length === 0 ? (
                             <tr>
-                              <td colSpan={10} className="p-6 text-center text-slate-400">
+                              <td colSpan={canEdit ? 11 : 10} className="p-6 text-center text-slate-400">
                                 Belum ada data leads pada bulan {group.monthName}{yearLabel}.
                               </td>
                             </tr>
                           ) : (
                             group.items.map((r, i) => {
                               const rBadge = getReadinessBadge(r.readiness_score);
+                              const isChecked = selectedIds.has(r.id);
                               return (
                                 <tr
                                   key={r.id}
                                   className={`border-b ${
-                                    r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final"
-                                      ? "bg-emerald-100"
-                                      : "hover:bg-slate-50/70"
+                                    isChecked
+                                      ? "bg-sky-50/80"
+                                      : r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final"
+                                        ? "bg-emerald-100"
+                                        : "hover:bg-slate-50/70"
                                   } align-top`}
                                 >
+                                  {canEdit && (
+                                    <td className="p-2 text-center">
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`Pilih ${r.nama}`}
+                                        checked={isChecked}
+                                        onChange={() => toggleSelectRow(r.id)}
+                                        className="w-3.5 h-3.5 rounded accent-[#0F1C2E] cursor-pointer mt-0.5"
+                                      />
+                                    </td>
+                                  )}
                                   <td className="p-2">{i + 1}</td>
                                   <td className="p-2 tabular-nums">
                                     <div className="font-semibold">{r.tanggal_masuk}</div>
@@ -1452,7 +1607,7 @@ export default function PipelinePage() {
                                                 closing_unit: r.closing_unit || 1,
                                                 proof_url: r.proof_url || "",
                                               });
-                                              window.scrollTo({ top: 0, behavior: "smooth" });
+                                              setShowFormModal(true);
                                             }}
                                             className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold cursor-pointer"
                                           >
