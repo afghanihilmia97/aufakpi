@@ -11,6 +11,16 @@ interface BranchItem {
   name: string;
 }
 
+interface MasterTechnician {
+  id: string;
+  name: string;
+  branch_id?: string | null;
+  branch?: { id: string; code?: string; name: string } | { id: string; code?: string; name: string }[] | null;
+  nip?: string | null;
+  code?: string | null;
+  is_active?: boolean;
+}
+
 interface TechAccount {
   id: string;
   nip: string;
@@ -27,6 +37,9 @@ interface TechAccount {
 export default function TeknisiUsersAksesPage() {
   const [accounts, setAccounts] = useState<TechAccount[]>([]);
   const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [masterTechs, setMasterTechs] = useState<MasterTechnician[]>([]);
+  const [selectedTechId, setSelectedTechId] = useState<string>("");
+  const [isManualName, setIsManualName] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -59,22 +72,72 @@ export default function TeknisiUsersAksesPage() {
     setLoading(true);
     setErrorMsg("");
     try {
-      const [uRes, bRes] = await Promise.all([
+      const [uRes, bRes, tRes] = await Promise.all([
         fetch("/api/teknisi/users"),
         fetch("/api/teknisi/branches"),
+        fetch("/api/teknisi/technicians"),
       ]);
-      const [uJson, bJson] = await Promise.all([uRes.json(), bRes.json()]);
+      const [uJson, bJson, tJson] = await Promise.all([uRes.json(), bRes.json(), tRes.json()]);
       if (!uRes.ok) {
         setErrorMsg(uJson.error || "Gagal memuat data akun Teknisi.");
       } else {
         setAccounts(uJson.data || []);
       }
       if (bRes.ok) setBranches(bJson.data || []);
+      if (tRes.ok) {
+        const list = ((tJson.data || []) as MasterTechnician[]).sort((a, b) =>
+          String(a.name || "").localeCompare(String(b.name || ""), "id-ID", { sensitivity: "base" })
+        );
+        setMasterTechs(list);
+      }
     } catch {
       setErrorMsg("Koneksi terganggu saat memuat data akun.");
     } finally {
       setLoading(false);
     }
+  }
+
+  function getTechBranchInfo(t: MasterTechnician): { id: string | null; name: string } {
+    const bRaw = Array.isArray(t.branch) ? t.branch[0] : t.branch;
+    if (bRaw?.id) return { id: bRaw.id, name: bRaw.name || "" };
+    if (t.branch_id) {
+      const matched = branches.find((b) => b.id === t.branch_id);
+      if (matched) return { id: matched.id, name: matched.name };
+      return { id: t.branch_id, name: "" };
+    }
+    return { id: null, name: "" };
+  }
+
+  function handleSelectMasterTech(val: string) {
+    setSelectedTechId(val);
+    if (val === "__MANUAL__") {
+      setIsManualName(true);
+      setForm((prev) => ({ ...prev, full_name: "" }));
+      return;
+    }
+    setIsManualName(false);
+    if (!val) {
+      setForm((prev) => ({ ...prev, full_name: "" }));
+      return;
+    }
+    const tech = masterTechs.find((t) => t.id === val);
+    if (!tech) return;
+
+    const br = getTechBranchInfo(tech);
+    const techNip = String(tech.nip || tech.code || "").trim();
+
+    setForm((prev) => {
+      const nextBranchIds = br.id
+        ? Array.from(new Set([br.id, ...prev.branch_ids]))
+        : prev.branch_ids;
+      return {
+        ...prev,
+        full_name: tech.name,
+        branch_ids: nextBranchIds,
+        branch_id: nextBranchIds[0] || "",
+        nip: prev.nip.trim() ? prev.nip : techNip,
+      };
+    });
   }
 
   useEffect(() => {
@@ -129,6 +192,8 @@ export default function TeknisiUsersAksesPage() {
       if (res.ok) {
         setStatusMsg(`Akun ${form.full_name} (NIP: ${form.nip.toUpperCase()}) berhasil dibuat.`);
         setForm({ role: "TEKNISI", full_name: "", branch_id: "", branch_ids: [], nip: "", password: "" });
+        setSelectedTechId("");
+        setIsManualName(false);
         loadAll();
       } else {
         setErrorMsg(json.error || "Gagal membuat akun.");
@@ -322,21 +387,57 @@ export default function TeknisiUsersAksesPage() {
               <option value="KEPALA_TEKNISI">Kepala Teknisi</option>
             </select>
           </div>
-          <div>
-            <label htmlFor="u-name" className="block text-[11px] font-semibold text-slate-600 mb-1">Nama Lengkap</label>
-            <input
-              id="u-name"
-              type="text"
-              required
-              minLength={2}
-              placeholder="Nama lengkap"
-              value={form.full_name}
-              onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border text-xs"
-            />
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
-            Wilayah: {form.branch_ids.length} cabang dipilih
+          <div className="sm:col-span-2 lg:col-span-2">
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="u-name" className="block text-[11px] font-semibold text-slate-600">
+                Nama Lengkap (Data Teknisi)
+              </label>
+              {isManualName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsManualName(false);
+                    setSelectedTechId("");
+                    setForm((prev) => ({ ...prev, full_name: "" }));
+                  }}
+                  className="text-[10px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                >
+                  Pilih dari Data Teknisi
+                </button>
+              )}
+            </div>
+            {!isManualName ? (
+              <select
+                id="u-name"
+                required
+                value={selectedTechId}
+                onChange={(e) => handleSelectMasterTech(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white font-medium cursor-pointer"
+              >
+                <option value="">-- Pilih Nama dari Data Teknisi --</option>
+                {masterTechs.map((t) => {
+                  const br = getTechBranchInfo(t);
+                  const label = br.name ? `${t.name} — ${br.name}` : t.name;
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {label}
+                    </option>
+                  );
+                })}
+                <option value="__MANUAL__">+ Input Manual (Nama Baru)</option>
+              </select>
+            ) : (
+              <input
+                id="u-name"
+                type="text"
+                required
+                minLength={2}
+                placeholder="Ketik nama lengkap teknisi baru..."
+                value={form.full_name}
+                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border text-xs"
+              />
+            )}
           </div>
           <div>
             <label htmlFor="u-nip" className="block text-[11px] font-semibold text-slate-600 mb-1">NIP (min 3)</label>
