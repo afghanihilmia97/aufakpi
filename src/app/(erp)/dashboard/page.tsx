@@ -6,6 +6,7 @@ import { PhoneCall, PhoneOff, Package, Star, TrendingUp } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { SalesPerformanceRow } from "@/types/database";
+import { SalesDisciplinePanel } from "@/components/sales/SalesDisciplinePanel";
 
 interface SummaryBlock {
   total_call_prospek: number;
@@ -159,6 +160,8 @@ export default function DashboardPage() {
         </div>
       ) : (
         <>
+          <SalesDisciplinePanel />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <StatCard
               title="Total Call Prospek"

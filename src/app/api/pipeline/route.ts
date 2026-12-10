@@ -21,6 +21,14 @@ const pipelineSchema = z.object({
   closing_category: z.enum(["JUAL_BARU", "JUAL_REKONDISI", "EX_KANTOR", "SEWA_BW", "SEWA_COLOUR", "JUAL_HIGHSPEED"]).optional().nullable(),
   closing_unit: z.coerce.number().int().min(0).optional().default(0),
   proof_url: z.string().url().optional().nullable().or(z.literal("")),
+  database_type: z.enum(["INBOUND", "OUTBOUND"]).optional().default("INBOUND"),
+  acquisition_type: z.enum(["ADS", "ORGANIC"]).optional().default("ORGANIC"),
+  lead_source: z.string().max(120).optional().nullable(),
+  account_name: z.string().max(120).optional().nullable(),
+  readiness_score: z.coerce.number().int().min(0).max(100).optional().default(0),
+  target_closing_month: z.string().max(20).optional().nullable(),
+  blocking_reason: z.string().max(1000).optional().nullable(),
+  next_followup_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal("")),
 });
 
 export async function GET(request: Request) {
@@ -155,6 +163,12 @@ export async function POST(request: Request) {
       id: rowId,
       sync_key: rowId,
       ...parsed.data,
+      lead_source: parsed.data.lead_source || parsed.data.sumber_lead,
+      account_name: parsed.data.account_name || null,
+      target_closing_month: parsed.data.target_closing_month || null,
+      blocking_reason: parsed.data.blocking_reason || null,
+      next_followup_date: parsed.data.next_followup_date || null,
+      last_activity_at: new Date().toISOString(),
       proof_url: parsed.data.proof_url || null,
       closing_category: parsed.data.nurturing === "Closing" ? parsed.data.closing_category : null,
       closing_unit: parsed.data.nurturing === "Closing" ? parsed.data.closing_unit : 0,
@@ -196,6 +210,10 @@ export async function PATCH(request: Request) {
   const safeFields = {
     ...parsed.data,
     ...(parsed.data.proof_url === "" ? { proof_url: null } : {}),
+    ...(parsed.data.next_followup_date === "" ? { next_followup_date: null } : {}),
+    ...(parsed.data.account_name === "" ? { account_name: null } : {}),
+    ...(parsed.data.blocking_reason === "" ? { blocking_reason: null } : {}),
+    ...(parsed.data.target_closing_month === "" ? { target_closing_month: null } : {}),
   };
 
   const supabase = await createServerSupabase();

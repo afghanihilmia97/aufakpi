@@ -7,6 +7,13 @@ import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
+import { PipelineActivityDrawer, getReadinessBadge } from "@/components/sales/PipelineActivityDrawer";
+
+const PLATFORM_SOURCES = ["Google Ads", "Meta Ads", "TikTok Ads", "Web Lokal", "Web Acoid", "Website", "Instagram / FB Ads"];
+const isMediaOrWebSource = (src?: string | null) => {
+  const s = (src || "").toLowerCase();
+  return /ads|web|meta|tiktok|google|ig|fb|instagram|facebook|acoid/.test(s);
+};
 
 interface LeadSourceItem { id: string; name: string; }
 interface SalesOption {
@@ -47,6 +54,8 @@ export default function PipelinePage() {
   const [filterStart, setFilterStart] = useState("");
   const [filterEnd, setFilterEnd] = useState("");
   const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "name_asc">("date_desc");
+  const [quickTab, setQuickTab] = useState<"ALL" | "INBOUND" | "OUTBOUND" | "HOT_MONTH" | "STALE_7D">("ALL");
+  const [activityLead, setActivityLead] = useState<SalesPipeline | null>(null);
   const [importMsg, setImportMsg] = useState("");
   const [deletingAll, setDeletingAll] = useState(false);
 
@@ -56,7 +65,13 @@ export default function PipelinePage() {
     nama: "",
     instansi: "Pribadi",
     no_wha: "",
-    sumber_lead: "Fotocopy Semarang",
+    sumber_lead: "Google Ads",
+    database_type: "INBOUND" as "INBOUND" | "OUTBOUND",
+    acquisition_type: "ADS" as "ADS" | "ORGANIC",
+    account_name: "",
+    target_closing_month: new Date().toISOString().slice(0, 7),
+    next_followup_date: "",
+    blocking_reason: "",
     minat: "Beli" as "Beli" | "Sewa",
     prospektif: "Prospek" as "Prospek" | "Non Prospek",
     kualifikasi: "COLD" as "COLD" | "WARM" | "HOT",
@@ -474,6 +489,21 @@ export default function PipelinePage() {
             (r.pain_poin || "").toLowerCase().includes(q)
           );
         }
+        if (quickTab === "INBOUND" && (r.database_type || "INBOUND") !== "INBOUND") return false;
+        if (quickTab === "OUTBOUND" && r.database_type !== "OUTBOUND") return false;
+        if (quickTab === "HOT_MONTH") {
+          const curYm = new Date().toISOString().slice(0, 7);
+          const isHot = Number(r.readiness_score || 0) >= 70 || r.kualifikasi === "HOT";
+          const isCurMonth = !r.target_closing_month || r.target_closing_month === curYm;
+          if (!isHot || !isCurMonth || r.nurturing === "Closing") return false;
+        }
+        if (quickTab === "STALE_7D") {
+          if (r.prospektif !== "Prospek" || r.nurturing === "Closing") return false;
+          const refDate = r.last_activity_at ? new Date(r.last_activity_at).getTime() : new Date(`${r.tanggal_masuk}T00:00:00`).getTime();
+          const diffDays = (Date.now() - refDate) / 86400000;
+          const overdueFu = r.next_followup_date && r.next_followup_date < new Date().toISOString().slice(0, 10);
+          if (diffDays <= 7 && !overdueFu) return false;
+        }
         return true;
       })
       .sort((a, b) => {
@@ -481,7 +511,7 @@ export default function PipelinePage() {
         if (sortBy === "name_asc") return (a.nama || "").localeCompare(b.nama || "");
         return `${b.tanggal_masuk} ${b.waktu}`.localeCompare(`${a.tanggal_masuk} ${a.waktu}`);
       });
-  }, [rows, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy]);
+  }, [rows, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy, quickTab]);
 
   const pagination = useTablePagination(filtered, 20);
   const setPage = pagination.setCurrentPage;
@@ -592,6 +622,72 @@ export default function PipelinePage() {
             <input type="text" required placeholder="Pain Poin" value={form.pain_poin} onChange={(e) => setForm({ ...form, pain_poin: e.target.value })} className="px-3 py-2 rounded-xl border text-xs sm:col-span-2" />
           </div>
 
+          {/* Klasifikasi Database Call: Inbound/Outbound, Ads/Organic, Akun & Target */}
+          <div className="p-3.5 rounded-xl bg-[#F5F7FA] border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jenis Database (Inbound / Outbound)</label>
+              <select
+                value={form.database_type}
+                onChange={(e) => setForm({ ...form, database_type: e.target.value as "INBOUND" | "OUTBOUND" })}
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+              >
+                <option value="INBOUND">INBOUND (Leads masuk duluan / Ads)</option>
+                <option value="OUTBOUND">OUTBOUND (Prospecting / Canvassing)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Tipe Akuisisi</label>
+              <select
+                value={form.acquisition_type}
+                onChange={(e) => setForm({ ...form, acquisition_type: e.target.value as "ADS" | "ORGANIC" })}
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+              >
+                <option value="ADS">ADS (Berbayar: Google/Meta/TikTok)</option>
+                <option value="ORGANIC">ORGANIC (Web Lokal/Canvassing/Ref)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Nama Akun {isMediaOrWebSource(form.sumber_lead) ? "(Media / Web)" : "(Opsional)"}
+              </label>
+              <input
+                type="text"
+                value={form.account_name}
+                onChange={(e) => setForm({ ...form, account_name: e.target.value })}
+                placeholder={isMediaOrWebSource(form.sumber_lead) ? "Contoh: FJN / Web Acoid" : "Opsional"}
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jadwal FU &amp; Target Closing</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="date"
+                  title="Jadwal Follow-Up Berikutnya"
+                  value={form.next_followup_date}
+                  onChange={(e) => setForm({ ...form, next_followup_date: e.target.value })}
+                  className="px-2 py-2 rounded-xl border text-[11px] bg-white"
+                />
+                <input
+                  type="month"
+                  title="Target Bulan Closing"
+                  value={form.target_closing_month}
+                  onChange={(e) => setForm({ ...form, target_closing_month: e.target.value })}
+                  className="px-2 py-2 rounded-xl border text-[11px] bg-white"
+                />
+              </div>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <input
+                type="text"
+                value={form.blocking_reason}
+                onChange={(e) => setForm({ ...form, blocking_reason: e.target.value })}
+                placeholder="Alasan Belum Closing (opsional, misal: Menunggu ACC direktur / bandingkan harga)"
+                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+              />
+            </div>
+          </div>
+
           {form.nurturing === "Closing" && (
             <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -673,6 +769,32 @@ export default function PipelinePage() {
           </button>
         </div>
 
+        {/* TAB FILTER CEPAT SALES JOURNEY */}
+        <div className="flex flex-wrap items-center gap-1.5 pb-1">
+          {[
+            { id: "ALL", label: "Semua" },
+            { id: "INBOUND", label: "Inbound" },
+            { id: "OUTBOUND", label: "Outbound" },
+            { id: "HOT_MONTH", label: "Hot / Potensial Bulan Ini" },
+            { id: "STALE_7D", label: "Lama Belum Di-FU (>7 Hari)" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => { setQuickTab(t.id as typeof quickTab); setPage(1); }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                quickTab === t.id
+                  ? t.id === "STALE_7D"
+                    ? "bg-rose-600 text-white border-rose-600"
+                    : "bg-[#0F1C2E] text-white border-[#0F1C2E]"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         {/* FILTER SPESIFIK UNTUK 1 SALES AKTIF */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
           <div className="md:col-span-4 min-w-0">
@@ -747,30 +869,109 @@ export default function PipelinePage() {
         <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-[#0B1F3A] text-white">
             <tr>
-              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Waktu</th><th className="p-2.5">Nama</th><th className="p-2.5">Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber Lead</th><th className="p-2.5">Minat</th><th className="p-2.5">Prospektif</th><th className="p-2.5">Kualifikasi</th><th className="p-2.5">Nurturing</th><th className="p-2.5">Pain Poin</th>{canEdit && <th className="p-2.5 text-center">Aksi</th>}
+              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Nama &amp; Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber &amp; Tipe</th><th className="p-2.5">Minat</th><th className="p-2.5">Readiness</th><th className="p-2.5">Posisi / Nurturing</th><th className="p-2.5">Pain Poin &amp; Alasan Belum Closing</th><th className="p-2.5 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody>
             {pagedRows.length === 0 ? (
               <tr>
-                <td colSpan={canEdit ? 13 : 12} className="p-6 text-center text-slate-400">
+                <td colSpan={10} className="p-6 text-center text-slate-400">
                   {loadingRows ? "Memuat data..." : `Belum ada data pipeline untuk ${activeSalesObj?.name || "sales ini"} sesuai filter.`}
                 </td>
               </tr>
-            ) : pagedRows.map((r, i) => (
-              <tr key={r.id} className={`border-b ${r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final" ? "bg-emerald-100" : ""}`}>
-                <td className="p-2">{pagination.startIndex + i + 1}</td><td className="p-2">{r.tanggal_masuk}</td><td className="p-2">{r.waktu}</td><td className="p-2 font-bold">{r.nama}</td><td className="p-2">{r.instansi}</td><td className="p-2">{r.no_wha}</td><td className="p-2">{r.sumber_lead}</td><td className="p-2">{r.minat}</td><td className="p-2">{r.prospektif}</td><td className="p-2 font-bold">{r.kualifikasi}</td><td className="p-2">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</td><td className="p-2 min-w-[240px] max-w-[320px] whitespace-normal break-words leading-relaxed">{r.pain_poin}</td>
-                {canEdit && (
-                  <td className="p-2 text-center space-x-1">
-                    <button type="button" onClick={() => { setEditingId(r.id); setForm({ ...emptyForm, ...r, closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory, closing_unit: r.closing_unit || 1, proof_url: r.proof_url || "" }); }} className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold">Edit</button>
-                    <button type="button" onClick={() => handleDelete(r.id)} className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold">Hapus</button>
-                  </td>
-                )}
+            ) : pagedRows.map((r, i) => {
+              const rBadge = getReadinessBadge(r.readiness_score);
+              return (
+              <tr key={r.id} className={`border-b ${r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final" ? "bg-emerald-100" : "hover:bg-slate-50/70"} align-top`}>
+                <td className="p-2">{pagination.startIndex + i + 1}</td>
+                <td className="p-2 tabular-nums">
+                  <div className="font-semibold">{r.tanggal_masuk}</div>
+                  <div className="text-[10px] text-slate-500">{r.waktu}</div>
+                </td>
+                <td className="p-2">
+                  <div className="font-bold text-[#0F1C2E]">{r.nama}</div>
+                  <div className="text-[11px] text-slate-600">{r.instansi}</div>
+                </td>
+                <td className="p-2 font-mono">{r.no_wha}</td>
+                <td className="p-2">
+                  <div className="font-semibold">{r.sumber_lead}{r.account_name ? ` (${r.account_name})` : ""}</div>
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.database_type === "OUTBOUND" ? "bg-indigo-100 text-indigo-800" : "bg-sky-100 text-sky-900"}`}>
+                      {r.database_type || "INBOUND"}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                      {r.acquisition_type || "ORGANIC"}
+                    </span>
+                  </div>
+                </td>
+                <td className="p-2">{r.minat}</td>
+                <td className="p-2">
+                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${rBadge.cls}`}>
+                    {rBadge.label}
+                  </span>
+                  <div className="text-[10px] text-slate-500 mt-0.5">{r.prospektif} • {r.kualifikasi}</div>
+                </td>
+                <td className="p-2">
+                  <div className="font-semibold">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</div>
+                  {r.next_followup_date && <div className="text-[10px] text-sky-700 font-semibold">Next FU: {r.next_followup_date}</div>}
+                </td>
+                <td className="p-2 min-w-[220px] max-w-[300px] whitespace-normal break-words leading-relaxed">
+                  <div>{r.pain_poin}</div>
+                  {r.blocking_reason && (
+                    <div className="mt-1 text-[11px] font-semibold text-rose-700">
+                      Kendala: {r.blocking_reason}
+                    </div>
+                  )}
+                </td>
+                <td className="p-2 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setActivityLead(r)}
+                      className="px-2 py-1 rounded bg-[#0F1C2E] text-white font-semibold hover:bg-[#192F4D] cursor-pointer"
+                    >
+                      Activity
+                    </button>
+                    {canEdit && r.nurturing !== "Closing" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Pindahkan "${r.nama}" (${r.instansi}) ke Data Closing?`)) return;
+                          const cat: TransactionCategory = r.minat === "Sewa" ? "SEWA_BW" : "JUAL_BARU";
+                          const res = await fetch("/api/pipeline", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ id: r.id, nurturing: "Closing", closing_category: cat, closing_unit: 1 }),
+                          });
+                          if (res.ok) fetchPipelineForSales(selectedSalesId || undefined, true, true);
+                        }}
+                        className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                        title="Otomatis masuk ke Data Closing Mesin"
+                      >
+                        Closing
+                      </button>
+                    )}
+                    {canEdit && (
+                      <>
+                        <button type="button" onClick={() => { setEditingId(r.id); setForm({ ...emptyForm, ...r, database_type: r.database_type || "INBOUND", acquisition_type: r.acquisition_type || "ORGANIC", account_name: r.account_name || "", target_closing_month: r.target_closing_month || new Date().toISOString().slice(0, 7), next_followup_date: r.next_followup_date || "", blocking_reason: r.blocking_reason || "", closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory, closing_unit: r.closing_unit || 1, proof_url: r.proof_url || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold cursor-pointer">Edit</button>
+                        <button type="button" onClick={() => handleDelete(r.id)} className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold cursor-pointer">Hapus</button>
+                      </>
+                    )}
+                  </div>
+                </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         </div>
+
+        <PipelineActivityDrawer
+          lead={activityLead}
+          canEdit={canEdit}
+          onClose={() => setActivityLead(null)}
+          onUpdated={() => fetchPipelineForSales(selectedSalesId || undefined, false, true)}
+        />
 
         {!loadingRows && (
           <TablePaginationBar

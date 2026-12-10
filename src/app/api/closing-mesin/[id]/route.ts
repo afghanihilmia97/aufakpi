@@ -6,7 +6,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
+  if (profile.role !== "SALES" && profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -23,11 +23,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   const body = await request.json();
+  const nextCat = body.category || existing.category;
+  const nextJenis =
+    body.jenis_transaksi === "SEWA" || body.jenis_transaksi === "JUAL"
+      ? body.jenis_transaksi
+      : existing.jenis_transaksi || (String(nextCat).startsWith("SEWA") ? "SEWA" : "JUAL");
+  const ym = String(body.transaction_date || existing.transaction_date || "").split("-");
+  const fallbackSo = `SO/AJI/${ym[0] || new Date().getFullYear()}/${ym[1] || "01"}/${String(existing.id).slice(0, 4).toUpperCase()}`;
+
   const updates = {
     sales_id: profile.role === "ADMIN" && body.sales_id ? body.sales_id : existing.sales_id,
     transaction_date: body.transaction_date || existing.transaction_date,
-    category: body.category || existing.category,
+    category: nextCat,
+    jenis_transaksi: nextJenis,
     unit_count: Math.max(1, Number(body.unit_count) || existing.unit_count),
+    nilai_transaksi: body.nilai_transaksi !== undefined ? Math.max(0, Number(body.nilai_transaksi) || 0) : existing.nilai_transaksi ?? 0,
+    status_pengiriman: body.status_pengiriman !== undefined ? body.status_pengiriman : existing.status_pengiriman || "BELUM_DIKIRIM",
+    status_kontrak_sewa: body.status_kontrak_sewa !== undefined ? body.status_kontrak_sewa : existing.status_kontrak_sewa || "BELUM_TERIMA",
+    status_pembayaran: body.status_pembayaran !== undefined ? body.status_pembayaran : existing.status_pembayaran || "BELUM_LUNAS",
+    so_number: existing.so_number || fallbackSo,
     customer_name: body.customer_name !== undefined ? String(body.customer_name).trim() || null : existing.customer_name,
     instansi: body.instansi !== undefined ? String(body.instansi).trim() || null : existing.instansi,
     machine_type: body.machine_type !== undefined ? String(body.machine_type).trim() || null : existing.machine_type,
@@ -69,7 +83,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
+  if (profile.role !== "SALES" && profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

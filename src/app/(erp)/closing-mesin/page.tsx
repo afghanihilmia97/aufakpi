@@ -3,10 +3,12 @@
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink } from "lucide-react";
+import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink, FileSpreadsheet, FileText, BadgeDollarSign } from "lucide-react";
 import type { TransactionCategory } from "@/types/database";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
+import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
+import { generateSalesOrderExcel, generateSalesOrderPdf } from "@/lib/sales-documents";
 
 const CATEGORIES: { value: TransactionCategory; label: string; badge: string }[] = [
   { value: "JUAL_BARU", label: "Jual Baru", badge: "bg-emerald-100 text-emerald-800" },
@@ -24,7 +26,15 @@ interface ClosingRow {
   sales_id: string;
   transaction_date: string;
   category: TransactionCategory;
+  jenis_transaksi?: "SEWA" | "JUAL";
   unit_count: number;
+  nilai_transaksi?: number;
+  status_pengiriman?: "BELUM_DIKIRIM" | "TERKIRIM";
+  status_kontrak_sewa?: "BELUM_TERIMA" | "SUDAH_TERIMA";
+  status_pembayaran?: "BELUM_LUNAS" | "LUNAS";
+  so_number?: string | null;
+  so_approval_status?: string | null;
+  incentive_request?: { id: string; status: string; incentive_amount: number; revision_notes?: string | null } | null;
   customer_name?: string | null;
   instansi?: string | null;
   machine_type?: string | null;
@@ -53,11 +63,20 @@ export default function ClosingMesinPage() {
   const [instansi, setInstansi] = useState("");
   const [machineType, setMachineType] = useState("");
   const [category, setCategory] = useState<TransactionCategory>("JUAL_BARU");
+  const [jenisTransaksi, setJenisTransaksi] = useState<"SEWA" | "JUAL">("JUAL");
   const [unitCount, setUnitCount] = useState(1);
+  const [nilaiTransaksi, setNilaiTransaksi] = useState(0);
+  const [statusPengiriman, setStatusPengiriman] = useState<"BELUM_DIKIRIM" | "TERKIRIM">("BELUM_DIKIRIM");
+  const [statusKontrakSewa, setStatusKontrakSewa] = useState<"BELUM_TERIMA" | "SUDAH_TERIMA">("BELUM_TERIMA");
+  const [statusPembayaran, setStatusPembayaran] = useState<"BELUM_LUNAS" | "LUNAS">("BELUM_LUNAS");
   const [notes, setNotes] = useState("");
   const [proofUrl, setProofUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [previewRow, setPreviewRow] = useState<ClosingRow | null>(null);
+  const [incentiveModalRow, setIncentiveModalRow] = useState<ClosingRow | null>(null);
+  const [incentiveAmount, setIncentiveAmount] = useState(0);
+  const [incentiveNotes, setIncentiveNotes] = useState("");
+  const [submittingIncentive, setSubmittingIncentive] = useState(false);
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -83,7 +102,12 @@ export default function ClosingMesinPage() {
     setInstansi("");
     setMachineType("");
     setCategory("JUAL_BARU");
+    setJenisTransaksi("JUAL");
     setUnitCount(1);
+    setNilaiTransaksi(0);
+    setStatusPengiriman("BELUM_DIKIRIM");
+    setStatusKontrakSewa("BELUM_TERIMA");
+    setStatusPembayaran("BELUM_LUNAS");
     setNotes("");
     setProofUrl("");
   }
@@ -114,7 +138,12 @@ export default function ClosingMesinPage() {
       instansi,
       machine_type: machineType,
       category,
+      jenis_transaksi: jenisTransaksi,
       unit_count: unitCount,
+      nilai_transaksi: nilaiTransaksi,
+      status_pengiriman: statusPengiriman,
+      status_kontrak_sewa: statusKontrakSewa,
+      status_pembayaran: statusPembayaran,
       notes,
       proof_url: proofUrl || null,
     };
@@ -219,14 +248,49 @@ export default function ClosingMesinPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Kategori Closing</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value as TransactionCategory)} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+            <select value={category} onChange={(e) => { const c = e.target.value as TransactionCategory; setCategory(c); setJenisTransaksi(c.startsWith("SEWA") ? "SEWA" : "JUAL"); }} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
               {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Jenis Transaksi</label>
+            <select value={jenisTransaksi} onChange={(e) => setJenisTransaksi(e.target.value as "SEWA" | "JUAL")} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+              <option value="JUAL">JUAL</option>
+              <option value="SEWA">SEWA</option>
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Unit</label>
             <NumericInput min={1} required value={unitCount} onValueChange={setUnitCount} className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
           </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Nilai Transaksi (Rp)</label>
+            <NumericInput min={0} value={nilaiTransaksi} onValueChange={setNilaiTransaksi} placeholder="0" className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Status Pengiriman</label>
+            <select value={statusPengiriman} onChange={(e) => setStatusPengiriman(e.target.value as "BELUM_DIKIRIM" | "TERKIRIM")} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+              <option value="BELUM_DIKIRIM">Belum Dikirim</option>
+              <option value="TERKIRIM">Terkirim</option>
+            </select>
+          </div>
+          {jenisTransaksi === "SEWA" ? (
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Status Kontrak Sewa</label>
+              <select value={statusKontrakSewa} onChange={(e) => setStatusKontrakSewa(e.target.value as "BELUM_TERIMA" | "SUDAH_TERIMA")} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+                <option value="BELUM_TERIMA">Belum Terima</option>
+                <option value="SUDAH_TERIMA">Sudah Terima</option>
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Status Pembayaran</label>
+              <select value={statusPembayaran} onChange={(e) => setStatusPembayaran(e.target.value as "BELUM_LUNAS" | "LUNAS")} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+                <option value="BELUM_LUNAS">Belum Lunas</option>
+                <option value="LUNAS">Lunas</option>
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Keterangan / No. PO</label>
             <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nomor PO / kontrak sewa" className="w-full px-3 py-2 rounded-xl border text-sm" />
@@ -292,79 +356,172 @@ export default function ClosingMesinPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-[#0B1F3A] text-white text-xs uppercase">
               <tr>
-                <th className="px-3 py-2.5 rounded-tl-xl">Tanggal</th>
+                <th className="px-3 py-2.5 rounded-tl-xl">Tanggal &amp; No. SO</th>
                 {showSalesFilter && <th className="px-3 py-2.5">Sales</th>}
                 <th className="px-3 py-2.5">Customer / Instansi</th>
-                <th className="px-3 py-2.5">Tipe Mesin</th>
-                <th className="px-3 py-2.5">Kategori</th>
-                <th className="px-3 py-2.5 text-right">Unit</th>
-                <th className="px-3 py-2.5">Keterangan / PO</th>
+                <th className="px-3 py-2.5">Unit &amp; Nilai</th>
+                <th className="px-3 py-2.5">Pemenuhan &amp; Approval SO</th>
                 <th className="px-3 py-2.5">Bukti</th>
-                <th className="px-3 py-2.5 rounded-tr-xl text-center">Aksi</th>
+                <th className="px-3 py-2.5 rounded-tr-xl text-center">Dokumen SO, Insentif &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={showSalesFilter ? 9 : 8} className="px-3 py-6 text-center text-slate-400">Memuat data closing...</td></tr>
+                <tr><td colSpan={showSalesFilter ? 7 : 6} className="px-3 py-6 text-center text-slate-400">Memuat data closing...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={showSalesFilter ? 9 : 8} className="px-3 py-6 text-center text-slate-400">Belum ada data closing mesin pada periode ini.</td></tr>
+                <tr><td colSpan={showSalesFilter ? 7 : 6} className="px-3 py-6 text-center text-slate-400">Belum ada data closing mesin pada periode ini.</td></tr>
               ) : pagination.paginatedItems.map((r) => {
                 const cat = CATEGORIES.find((c) => c.value === r.category);
+                const jenis = r.jenis_transaksi || (String(r.category).startsWith("SEWA") ? "SEWA" : "JUAL");
+                const isDelivered = r.status_pengiriman === "TERKIRIM";
+                const isDocOk = jenis === "SEWA" ? r.status_kontrak_sewa === "SUDAH_TERIMA" : r.status_pembayaran === "LUNAS";
+                const canClaim = isDelivered && isDocOk;
+                const missingReasons: string[] = [];
+                if (!isDelivered) missingReasons.push("Status Pengiriman harus TERKIRIM");
+                if (!isDocOk) missingReasons.push(jenis === "SEWA" ? "Status Kontrak Sewa harus SUDAH_TERIMA" : "Status Pembayaran harus LUNAS");
+                const incReq = r.incentive_request;
+                const soDoc = {
+                  so_number: r.so_number || `SO/AJI/${r.transaction_date.slice(0, 4)}/${r.transaction_date.slice(5, 7)}/${r.id.slice(0, 4).toUpperCase()}`,
+                  transaction_date: r.transaction_date,
+                  customer_name: r.customer_name || "-",
+                  instansi: r.instansi || "-",
+                  sales_name: r.sales?.name || "-",
+                  regional_id: r.sales?.regional_id || null,
+                  jenis_transaksi: jenis,
+                  category: cat?.label || r.category,
+                  machine_type: r.machine_type || "-",
+                  unit_count: r.unit_count,
+                  nilai_transaksi: Number(r.nilai_transaksi || 0),
+                  status_pengiriman: r.status_pengiriman || "BELUM_DIKIRIM",
+                  status_kontrak_sewa: r.status_kontrak_sewa || "BELUM_TERIMA",
+                  status_pembayaran: r.status_pembayaran || "BELUM_LUNAS",
+                  so_approval_status: r.so_approval_status || "PENDING_MANAGER",
+                  notes: r.notes || "-",
+                };
                 return (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{r.transaction_date}</td>
+                  <tr key={r.id} className="hover:bg-slate-50 align-top">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="font-semibold text-[#0F1C2E]">{r.transaction_date}</div>
+                      <div className="text-[11px] font-mono font-bold text-[#00A8E8]">{soDoc.so_number}</div>
+                    </td>
                     {showSalesFilter && <td className="px-3 py-2.5 whitespace-nowrap font-semibold text-[#0B1F3A]">{r.sales?.name || "-"}</td>}
                     <td className="px-3 py-2.5">
                       <div className="font-semibold text-[#0B1F3A]">{r.customer_name || "-"}</div>
                       <div className="text-xs text-slate-500">{r.instansi || "-"}</div>
+                      {r.notes && <div className="text-[11px] text-slate-500 mt-0.5 max-w-[200px] truncate">{r.notes}</div>}
                     </td>
-                    <td className="px-3 py-2.5">{r.machine_type || "-"}</td>
-                    <td className="px-3 py-2.5">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cat?.badge || "bg-slate-100 text-slate-700"}`}>
-                        {cat?.label || r.category}
-                      </span>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${cat?.badge || "bg-slate-100 text-slate-700"}`}>
+                          {cat?.label || r.category}
+                        </span>
+                        <span className="font-bold text-emerald-700">{r.unit_count} unit</span>
+                      </div>
+                      <div className="text-xs text-slate-600 mt-0.5">{r.machine_type || "-"}</div>
+                      <div className="text-xs font-bold text-[#0F1C2E] tabular-nums">
+                        Rp {Number(r.nilai_transaksi || 0).toLocaleString("id-ID")}
+                      </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-bold text-emerald-700">{r.unit_count}</td>
-                    <td className="px-3 py-2.5 text-slate-600 max-w-xs break-words">{r.notes || "-"}</td>
+                    <td className="px-3 py-2.5 space-y-1.5">
+                      <div className="flex flex-wrap gap-1">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isDelivered ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+                          {isDelivered ? "Terkirim" : "Belum Dikirim"}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isDocOk ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-800"}`}>
+                          {jenis === "SEWA"
+                            ? (isDocOk ? "Kontrak Diterima" : "Kontrak Belum Terima")
+                            : (isDocOk ? "Lunas" : "Belum Lunas")}
+                        </span>
+                      </div>
+                      <ApprovalStepper status={r.so_approval_status} compact />
+                    </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       {r.proof_url ? (
                         <button
                           type="button"
                           onClick={() => setPreviewRow(r)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold hover:bg-sky-100"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold hover:bg-sky-100 cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Lihat Bukti
+                          <Eye className="w-3.5 h-3.5" /> Lihat
                         </button>
                       ) : (
                         <span className="text-slate-400 text-xs">-</span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditId(r.id);
-                          setTransactionDate(r.transaction_date);
-                          setCustomerName(r.customer_name || "");
-                          setInstansi(r.instansi || "");
-                          setMachineType(r.machine_type || "");
-                          setCategory(r.category);
-                          setUnitCount(r.unit_count);
-                          setNotes(r.notes || "");
-                          setProofUrl(r.proof_url || "");
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold text-slate-700 hover:bg-slate-100 mr-1"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(r.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Hapus
-                      </button>
+                    <td className="px-3 py-2.5 text-center">
+                      <div className="flex flex-wrap items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => generateSalesOrderPdf(soDoc)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0F1C2E] text-white text-[11px] font-semibold hover:bg-[#192F4D] cursor-pointer"
+                          title="Unduh Dokumen Sales Order PDF"
+                        >
+                          <FileText className="w-3 h-3" /> SO PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => generateSalesOrderExcel(soDoc)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-800 cursor-pointer"
+                          title="Unduh Dokumen Sales Order Excel (.xlsx)"
+                        >
+                          <FileSpreadsheet className="w-3 h-3" /> SO Excel
+                        </button>
+                        {incReq && incReq.status !== "REVISION_SALES" ? (
+                          <span className="px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
+                            Insentif: {incReq.status.replace(/_/g, " ")}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canClaim}
+                            title={
+                              canClaim
+                                ? incReq?.status === "REVISION_SALES"
+                                  ? "Ajukan ulang insentif yang direvisi"
+                                  : "Ajukan Insentif Sales untuk transaksi ini"
+                                : `Syarat belum terpenuhi: ${missingReasons.join(" & ")}`
+                            }
+                            onClick={() => {
+                              setIncentiveModalRow(r);
+                              setIncentiveAmount(incReq?.incentive_amount || 0);
+                              setIncentiveNotes("");
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00A8E8] text-white text-[11px] font-semibold hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <BadgeDollarSign className="w-3 h-3" /> {incReq?.status === "REVISION_SALES" ? "Ajukan Ulang" : "Ajukan Insentif"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditId(r.id);
+                            setTransactionDate(r.transaction_date);
+                            setCustomerName(r.customer_name || "");
+                            setInstansi(r.instansi || "");
+                            setMachineType(r.machine_type || "");
+                            setCategory(r.category);
+                            setJenisTransaksi(jenis);
+                            setUnitCount(r.unit_count);
+                            setNilaiTransaksi(Number(r.nilai_transaksi || 0));
+                            setStatusPengiriman(r.status_pengiriman || "BELUM_DIKIRIM");
+                            setStatusKontrakSewa(r.status_kontrak_sewa || "BELUM_TERIMA");
+                            setStatusPembayaran(r.status_pembayaran || "BELUM_LUNAS");
+                            setNotes(r.notes || "");
+                            setProofUrl(r.proof_url || "");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(r.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Hapus
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -372,6 +529,93 @@ export default function ClosingMesinPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Modal Ajukan Insentif Sales */}
+        {incentiveModalRow && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setIncentiveModalRow(null)}>
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSubmittingIncentive(true);
+                setStatus(null);
+                try {
+                  const res = await fetch("/api/sales/incentives", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      transaction_id: incentiveModalRow.id,
+                      incentive_amount: incentiveAmount,
+                      notes: incentiveNotes,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (res.ok) {
+                    setStatus({ type: "success", msg: "Pengajuan insentif berhasil dikirim ke Sales Manager untuk verifikasi." });
+                    setIncentiveModalRow(null);
+                    fetchRows();
+                  } else {
+                    setStatus({ type: "error", msg: json.error || "Gagal mengajukan insentif." });
+                  }
+                } finally {
+                  setSubmittingIncentive(false);
+                }
+              }}
+              className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between border-b pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#0F1C2E]">Ajukan Insentif Sales</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {incentiveModalRow.so_number} • {incentiveModalRow.customer_name || incentiveModalRow.instansi}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setIncentiveModalRow(null)} className="p-1 cursor-pointer">
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+              {incentiveModalRow.incentive_request?.revision_notes && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                  <strong>Catatan Revisi Manager:</strong> {incentiveModalRow.incentive_request.revision_notes}
+                </div>
+              )}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nominal Insentif Diajukan (Rp) *</label>
+                  <NumericInput
+                    min={0}
+                    required
+                    value={incentiveAmount}
+                    onValueChange={setIncentiveAmount}
+                    className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Catatan Pengajuan (Opsional)</label>
+                  <textarea
+                    rows={2}
+                    value={incentiveNotes}
+                    onChange={(e) => setIncentiveNotes(e.target.value)}
+                    placeholder="Keterangan tambahan untuk verifikasi Manager Sales..."
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={submittingIncentive}
+                  className="flex-1 py-2.5 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] disabled:opacity-50 cursor-pointer"
+                >
+                  {submittingIncentive ? "Mengirim..." : "Kirim ke Manager Sales"}
+                </button>
+                <button type="button" onClick={() => setIncentiveModalRow(null)} className="px-4 py-2.5 rounded-xl border text-xs cursor-pointer">
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
         {!loading && (
           <TablePaginationBar
             currentPage={pagination.currentPage}

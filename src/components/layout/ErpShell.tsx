@@ -119,6 +119,8 @@ const SALES_MKT_GROUPS: NavGroup[] = [
       { href: "/asisten-sales", label: "Asisten Sales", icon: Sparkles, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/marketing/google-ads", label: "Info Iklan Google Ads", icon: BarChart3, roles: ["SALES"] },
       { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/insentif-sales", label: "Verifikasi & Batch Insentif", icon: BadgeDollarSign, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["ADMIN", "MANAGER_SALES"] },
       { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
       { href: "/visit-canvasing", label: "Visit / Canvasing", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/database", label: "Database", icon: BookUser, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
@@ -330,6 +332,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_1"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_1"] },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_1"] },
+      { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_1"] },
     ],
   },
   {
@@ -341,6 +344,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_2"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_2"] },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_2"] },
+      { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_2"] },
     ],
   },
   {
@@ -369,6 +373,7 @@ const HRD_GROUPS: NavGroup[] = [
       { href: "/hrd/karyawan", label: "Data Karyawan", icon: UsersRound, roles: HRD_ALL_ROLES },
       { href: "/hrd/absensi", label: "Absensi & Kehadiran", icon: Fingerprint, roles: HRD_ALL_ROLES },
       { href: "/hrd/cuti", label: "Cuti & Izin", icon: CalendarOff, roles: HRD_ALL_ROLES, badgeKey: "hrd_pending_leaves" },
+      { href: "/approval-center", label: "Antrean Approval (Tahap 3)", icon: ClipboardCheck, roles: HRD_ALL_ROLES },
       { href: "/hrd/kontrak", label: "Kontrak PKWT", icon: FileBadge2, roles: HRD_ALL_ROLES },
     ],
   },

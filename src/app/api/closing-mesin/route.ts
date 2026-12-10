@@ -53,6 +53,38 @@ export async function GET(request: Request) {
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  const txRows = data || [];
+  const txIds = txRows.map((r) => r.id);
+  const incByTx = new Map<string, { id: string; status: string; incentive_amount: number; revision_notes?: string | null }>();
+  if (txIds.length > 0) {
+    const { data: incRows, error: incErr } = await supabase
+      .from("sales_incentive_requests")
+      .select("id, transaction_id, status, incentive_amount, revision_notes")
+      .in("transaction_id", txIds);
+    if (!incErr && incRows) {
+      for (const ir of incRows) {
+        incByTx.set(ir.transaction_id, {
+          id: ir.id,
+          status: ir.status,
+          incentive_amount: Number(ir.incentive_amount || 0),
+          revision_notes: ir.revision_notes,
+        });
+      }
+    }
+  }
+
+  const enriched = txRows.map((r) => ({
+    ...r,
+    jenis_transaksi: r.jenis_transaksi || (String(r.category || "").startsWith("SEWA") ? "SEWA" : "JUAL"),
+    nilai_transaksi: Number(r.nilai_transaksi || 0),
+    status_pengiriman: r.status_pengiriman || "BELUM_DIKIRIM",
+    status_kontrak_sewa: r.status_kontrak_sewa || "BELUM_TERIMA",
+    status_pembayaran: r.status_pembayaran || "BELUM_LUNAS",
+    so_number: r.so_number || `SO/AJI/${String(r.transaction_date || "").slice(0, 4)}/${String(r.transaction_date || "").slice(5, 7)}/${String(r.id).slice(0, 4).toUpperCase()}`,
+    so_approval_status: r.so_approval_status || "PENDING_MANAGER",
+    incentive_request: incByTx.get(r.id) || null,
+  }));
+
   // Daftar Sales untuk filter (hanya role non-SALES; Sales tetap hanya melihat datanya sendiri)
   let salesOptions: { id: string; name: string; sales_code: string }[] = [];
   if (profile.role !== "SALES") {
@@ -60,7 +92,7 @@ export async function GET(request: Request) {
     salesOptions = sList || [];
   }
 
-  return NextResponse.json({ data: data || [], viewer_role: profile.role, sales_options: salesOptions });
+  return NextResponse.json({ data: enriched, viewer_role: profile.role, sales_options: salesOptions });
 }
 
 export async function POST(request: Request) {
@@ -77,11 +109,37 @@ export async function POST(request: Request) {
   if (!ALLOWED_CATS.includes(body.category)) return NextResponse.json({ error: "Kategori closing tidak valid." }, { status: 400 });
 
   const unitCount = Math.max(1, Number(body.unit_count) || 1);
+  const jenisTransaksi =
+    body.jenis_transaksi === "SEWA" || body.jenis_transaksi === "JUAL"
+      ? body.jenis_transaksi
+      : String(body.category).startsWith("SEWA")
+        ? "SEWA"
+        : "JUAL";
+
+  const supabase = await createServerSupabase();
+  const ymParts = String(body.transaction_date).split("-");
+  const soY = ymParts[0] || String(new Date().getFullYear());
+  const soM = ymParts[1] || String(new Date().getMonth() + 1).padStart(2, "0");
+  const { count } = await supabase
+    .from("sales_transactions")
+    .select("id", { count: "exact", head: true })
+    .gte("transaction_date", `${soY}-${soM}-01`)
+    .lte("transaction_date", `${soY}-${soM}-31`);
+  const seq = String((count || 0) + 1).padStart(4, "0");
+  const soNumber = String(body.so_number || "").trim() || `SO/AJI/${soY}/${soM}/${seq}`;
+
   const payload = {
     sales_id: targetSalesId,
     transaction_date: body.transaction_date,
     category: body.category,
+    jenis_transaksi: jenisTransaksi,
     unit_count: unitCount,
+    nilai_transaksi: Math.max(0, Number(body.nilai_transaksi) || 0),
+    status_pengiriman: body.status_pengiriman === "TERKIRIM" ? "TERKIRIM" : "BELUM_DIKIRIM",
+    status_kontrak_sewa: body.status_kontrak_sewa === "SUDAH_TERIMA" ? "SUDAH_TERIMA" : "BELUM_TERIMA",
+    status_pembayaran: body.status_pembayaran === "LUNAS" ? "LUNAS" : "BELUM_LUNAS",
+    so_number: soNumber,
+    so_approval_status: "PENDING_MANAGER",
     customer_name: String(body.customer_name || "").trim() || null,
     instansi: String(body.instansi || "").trim() || null,
     machine_type: String(body.machine_type || "").trim() || null,
@@ -91,7 +149,6 @@ export async function POST(request: Request) {
     created_by: profile.id,
   };
 
-  const supabase = await createServerSupabase();
   const { data, error } = await supabase
     .from("sales_transactions")
     .insert(payload)

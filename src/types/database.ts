@@ -137,6 +137,15 @@ export interface SalesPipeline {
   closing_category?: TransactionCategory | null;
   closing_unit?: number;
   proof_url?: string | null;
+  database_type?: "INBOUND" | "OUTBOUND" | null;
+  acquisition_type?: "ADS" | "ORGANIC" | null;
+  lead_source?: string | null;
+  account_name?: string | null;
+  readiness_score?: number | null;
+  target_closing_month?: string | null;
+  blocking_reason?: string | null;
+  last_activity_at?: string | null;
+  next_followup_date?: string | null;
 }
 
 export interface SalesPerformanceRow {
