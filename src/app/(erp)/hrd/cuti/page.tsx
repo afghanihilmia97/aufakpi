@@ -17,6 +17,7 @@ import {
 import { YearMonthFilter } from "@/components/teknisi/MonthPeriodFilter";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { CentralizedLeaveHrdPanel } from "@/components/hrd/CentralizedLeaveHrdPanel";
 
 interface BranchItem {
   id: string;
@@ -324,6 +325,9 @@ export default function HrdCutiPage() {
           {notice}
         </div>
       )}
+
+      {/* Panel Pengajuan Cuti Terpusat Seluruh Divisi (Approval 3 Tahap) */}
+      <CentralizedLeaveHrdPanel />
 
       {/* Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

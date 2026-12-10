@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ClipboardCheck, AlertTriangle, X } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, ClipboardCheck, AlertTriangle, X, CalendarOff } from "lucide-react";
 import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
 
 interface ApprovalLog {
@@ -159,15 +160,23 @@ export default function ApprovalCenterPage() {
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-[#0F1C2E] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={onlyMyQueue}
-            onChange={(e) => setOnlyMyQueue(e.target.checked)}
-            className="w-4 h-4 accent-[#00A8E8] cursor-pointer"
-          />
-          Hanya Antrean Tahap Saya
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/cuti"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00A8E8] text-white text-xs font-semibold hover:bg-sky-600"
+          >
+            <CalendarOff className="w-3.5 h-3.5" /> Antrean Cuti Terpusat (/cuti)
+          </Link>
+          <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-[#0F1C2E] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyMyQueue}
+              onChange={(e) => setOnlyMyQueue(e.target.checked)}
+              className="w-4 h-4 accent-[#00A8E8] cursor-pointer"
+            />
+            Hanya Antrean Tahap Saya
+          </label>
+        </div>
       </div>
 
       {/* Tabs */}
