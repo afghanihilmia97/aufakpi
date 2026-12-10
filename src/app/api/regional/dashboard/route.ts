@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
 import { extractYearAndMonth, matchesAnyYearMonth, matchesYearMonth } from "@/lib/month-filter";
-
-const DEFAULT_REGIONAL_1 = new Set(["jakarta", "bekasi", "cikarang", "tangerang", "bogor", "bandung"]);
-const DEFAULT_REGIONAL_2 = new Set(["cirebon", "purwakarta", "purwokerto", "semarang", "solo", "surabaya"]);
+import { getRegionalByBranch } from "@/lib/regional-branches";
 
 function getAdminSupabase() {
   return createClient(
@@ -14,13 +12,8 @@ function getAdminSupabase() {
   );
 }
 
-function resolveBranchRegional(b: { name?: string | null; regional?: string | null }): "Regional 1" | "Regional 2" {
-  const raw = String(b.regional || "").trim();
-  if (raw === "Regional 1" || raw === "Regional 2") return raw;
-  const n = String(b.name || "").trim().toLowerCase();
-  if (DEFAULT_REGIONAL_2.has(n)) return "Regional 2";
-  if (DEFAULT_REGIONAL_1.has(n)) return "Regional 1";
-  return "Regional 1";
+function resolveBranchRegional(b: { name?: string | null; code?: string | null; regional?: string | null }): "Regional 1" | "Regional 2" {
+  return getRegionalByBranch(b.name, b.code, b.regional);
 }
 
 async function safeQuery<T>(promise: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {

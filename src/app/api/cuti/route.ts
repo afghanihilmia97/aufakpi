@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+import { getRegionalRoleByBranch } from "@/lib/regional-branches";
 import type { UserProfile, UserRole } from "@/types/database";
 
 function getAdminSupabase() {
@@ -104,8 +105,8 @@ async function resolveUserBranchAndRegional(
   if (ub?.branch) {
     const bObj = Array.isArray(ub.branch) ? ub.branch[0] : (ub.branch as { name?: string; regional?: string });
     if (bObj?.name) branchName = bObj.name;
-    if (bObj?.regional) {
-      regional = bObj.regional.includes("2") ? "REGIONAL_2" : "REGIONAL_1";
+    if (bObj?.name || bObj?.regional) {
+      regional = getRegionalRoleByBranch(bObj?.name, undefined, bObj?.regional);
     }
   } else if (userRow?.branch_id) {
     const { data: br } = await admin
@@ -114,7 +115,9 @@ async function resolveUserBranchAndRegional(
       .eq("id", userRow.branch_id)
       .maybeSingle();
     if (br?.name) branchName = br.name;
-    if (br?.regional) regional = br.regional.includes("2") ? "REGIONAL_2" : "REGIONAL_1";
+    if (br?.name || br?.regional) {
+      regional = getRegionalRoleByBranch(br?.name, undefined, br?.regional);
+    }
   }
 
   return { branchName, regional };
