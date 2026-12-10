@@ -19,7 +19,7 @@ const createInvoiceSchema = z.object({
   invoice_number: optStr(80),
   contract_id: optUuid,
   pm_report_id: optUuid,
-  client_name: z.string().trim().min(2, "Nama klien wajib diisi").max(200),
+  client_name: z.string().trim().min(1, "Nama klien wajib diisi").max(200),
   branch_name: z.string().trim().min(2, "Cabang wajib dipilih").max(120),
   category: z.enum(["SEWA", "JUAL_MESIN", "SPAREPART"]).default("SEWA"),
   billing_period: optStr(20),
@@ -28,6 +28,8 @@ const createInvoiceSchema = z.object({
   subtotal: z.coerce.number().min(0, "Subtotal tidak boleh negatif"),
   include_ppn: z.boolean().optional().default(true),
   ppn_amount: z.coerce.number().min(0).optional(),
+  total_amount: z.coerce.number().min(0).optional(),
+  paid_amount: z.coerce.number().min(0).optional().default(0),
   faktur_pajak_no: optStr(100),
   status: z.enum(["DRAFT", "TERKIRIM", "PARSIAL", "LUNAS", "JATUH_TEMPO"]).optional().default("TERKIRIM"),
   notes: optStr(1500),
@@ -171,7 +173,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Mode Bulk Import CSV/Excel
+  // Mode Bulk Import CSV/Excel (Batch + Anti-Duplikat berdasarkan invoice_number)
   if (body.action === "BULK_IMPORT" && Array.isArray(body.rows)) {
     const rawRows = body.rows as Record<string, unknown>[];
     if (rawRows.length === 0) {
@@ -197,7 +199,11 @@ export async function POST(request: Request) {
           : parsed.data.include_ppn
             ? Math.round(subtotal * 0.11)
             : 0;
-      const totalAmount = subtotal + ppnAmount;
+      const totalAmount =
+        parsed.data.total_amount !== undefined
+          ? Math.round(parsed.data.total_amount)
+          : subtotal + ppnAmount;
+      const paidAmount = Math.max(0, Math.round(parsed.data.paid_amount ?? 0));
       const invNum = parsed.data.invoice_number || (await generateNextInvoiceNumber(admin, parsed.data.issue_date));
       validPayloads.push({
         invoice_number: invNum,
@@ -212,7 +218,7 @@ export async function POST(request: Request) {
         subtotal,
         ppn_amount: ppnAmount,
         total_amount: totalAmount,
-        paid_amount: 0,
+        paid_amount: paidAmount,
         pph23_amount: 0,
         faktur_pajak_no: parsed.data.faktur_pajak_no || null,
         status: parsed.data.status || "TERKIRIM",
@@ -222,20 +228,86 @@ export async function POST(request: Request) {
     }
 
     if (validPayloads.length === 0) {
-      return NextResponse.json({ error: "Tidak ada baris valid untuk diimpor.", errors: errors.slice(0, 20) }, { status: 400 });
+      return NextResponse.json(
+        { inserted: 0, updated: 0, failed: errors.length, errors: errors.slice(0, 20) },
+        { status: 200 }
+      );
     }
 
-    const { error: insErr } = await admin.from("ar_invoices").insert(validPayloads);
-    if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+    // Deduplikasi internal dalam batch yang sama berdasarkan invoice_number
+    const dedupMap = new Map<string, Record<string, unknown>>();
+    for (const p of validPayloads) {
+      dedupMap.set(String(p.invoice_number).trim().toUpperCase(), p);
+    }
+    const dedupedList = Array.from(dedupMap.values());
+    const batchInvNums = dedupedList.map((p) => String(p.invoice_number));
+
+    // Cek invoice yang sudah ada di database agar tidak duplikat
+    const { data: existingRows, error: exErr } = await admin
+      .from("ar_invoices")
+      .select("id, invoice_number")
+      .in("invoice_number", batchInvNums);
+
+    if (exErr) return NextResponse.json({ error: exErr.message }, { status: 500 });
+
+    const existingMap = new Map<string, string>();
+    for (const row of existingRows || []) {
+      existingMap.set(String(row.invoice_number).trim().toUpperCase(), row.id);
+    }
+
+    const toInsert: Record<string, unknown>[] = [];
+    const toUpdate: { id: string; payload: Record<string, unknown> }[] = [];
+
+    for (const p of dedupedList) {
+      const key = String(p.invoice_number).trim().toUpperCase();
+      const existingId = existingMap.get(key);
+      if (existingId) {
+        toUpdate.push({
+          id: existingId,
+          payload: {
+            client_name: p.client_name,
+            branch_name: p.branch_name,
+            category: p.category,
+            billing_period: p.billing_period,
+            issue_date: p.issue_date,
+            due_date: p.due_date,
+            subtotal: p.subtotal,
+            ppn_amount: p.ppn_amount,
+            total_amount: p.total_amount,
+            paid_amount: p.paid_amount,
+            status: p.status,
+            notes: p.notes,
+          },
+        });
+      } else {
+        toInsert.push(p);
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const { error: insErr } = await admin.from("ar_invoices").insert(toInsert);
+      if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+    }
+
+    let updatedCount = 0;
+    if (toUpdate.length > 0) {
+      const results = await Promise.all(
+        toUpdate.map((u) => admin.from("ar_invoices").update(u.payload).eq("id", u.id))
+      );
+      updatedCount = results.filter((r) => !r.error).length;
+    }
 
     await logAudit({
       actor: profile,
       action: "IMPORT",
       entity_type: "ar_invoices",
-      new_data: { inserted: validPayloads.length, failed: errors.length },
+      new_data: { inserted: toInsert.length, updated: updatedCount, failed: errors.length },
     });
 
-    return NextResponse.json({ inserted: validPayloads.length, failed: errors.length, errors: errors.slice(0, 20) }, { status: 201 });
+    return NextResponse.json(
+      { inserted: toInsert.length, updated: updatedCount, failed: errors.length, errors: errors.slice(0, 20) },
+      { status: 201 }
+    );
   }
 
   // Mode Single Create

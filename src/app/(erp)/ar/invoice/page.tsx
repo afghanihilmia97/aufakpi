@@ -3,7 +3,7 @@
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { readSpreadsheetToObjects } from "@/lib/spreadsheet";
+import { parseArInvoiceSpreadsheet } from "@/lib/ar-invoice-import";
 import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
@@ -76,6 +76,12 @@ export default function ArInvoicePage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [printInvoice, setPrintInvoice] = useState<ArInvoice | null>(null);
+  const [importProgress, setImportProgress] = useState<{
+    active: boolean;
+    processed: number;
+    total: number;
+    formatLabel: string;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -246,35 +252,58 @@ export default function ArInvoicePage() {
     if (!file) return;
     setErrorMsg("");
     setStatusMsg("");
+    setImportProgress({ active: true, processed: 0, total: 0, formatLabel: "Membaca file..." });
     try {
-      const rawRows = await readSpreadsheetToObjects(file);
-      const mapped = rawRows.map((r) => ({
-        invoice_number: String(r["No Invoice"] || r["invoice_number"] || "").trim() || undefined,
-        client_name: String(r["Klien"] || r["client_name"] || r["Nama Klien"] || "").trim(),
-        branch_name: String(r["Cabang"] || r["branch_name"] || branches[0]?.name || "").trim(),
-        category: String(r["Kategori"] || r["category"] || "SEWA").trim().toUpperCase(),
-        issue_date: String(r["Tgl Terbit"] || r["issue_date"] || todayIso).slice(0, 10),
-        due_date: String(r["Jatuh Tempo"] || r["due_date"] || addDaysIso(todayIso, 30)).slice(0, 10),
-        subtotal: Number(r["Subtotal"] || r["subtotal"] || 0),
-        include_ppn: String(r["PPN"] ?? "YA").toUpperCase() !== "TIDAK",
-        faktur_pajak_no: String(r["No Faktur Pajak"] || r["faktur_pajak_no"] || "").trim() || null,
-        notes: String(r["Catatan"] || r["notes"] || "").trim() || null,
-      }));
-      const res = await fetch("/api/ar/invoices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "BULK_IMPORT", rows: mapped }),
-      });
-      const json = await res.json();
-      if (res.ok) {
-        setStatusMsg(`Import selesai: ${json.inserted} invoice ditambahkan (${json.failed || 0} gagal).`);
-        loadAll();
-      } else {
-        setErrorMsg(json.error || "Gagal import invoice.");
+      const parsed = await parseArInvoiceSpreadsheet(file, branches[0]?.name || "Jakarta", todayIso);
+      const rows = parsed.rows;
+      if (rows.length === 0) {
+        setErrorMsg("Tidak ditemukan baris invoice yang valid pada file tersebut.");
+        return;
       }
-    } catch {
-      setErrorMsg("Gagal membaca file Excel/CSV.");
+
+      const formatLabel =
+        parsed.format === "LAPORAN_ANALISA_PIUTANG"
+          ? "Laporan Analisa Piutang"
+          : "Tabel Datar CSV/Excel";
+
+      const BATCH_SIZE = 100;
+      let totalInserted = 0;
+      let totalUpdated = 0;
+      let totalFailed = 0;
+
+      setImportProgress({ active: true, processed: 0, total: rows.length, formatLabel });
+
+      for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
+        const chunk = rows.slice(offset, offset + BATCH_SIZE);
+        const res = await fetch("/api/ar/invoices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "BULK_IMPORT", rows: chunk }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json.error || `Gagal menyimpan batch baris ${offset + 1}-${offset + chunk.length}.`);
+        }
+        totalInserted += Number(json.inserted || 0);
+        totalUpdated += Number(json.updated || 0);
+        totalFailed += Number(json.failed || 0);
+
+        setImportProgress({
+          active: true,
+          processed: Math.min(rows.length, offset + chunk.length),
+          total: rows.length,
+          formatLabel,
+        });
+      }
+
+      setStatusMsg(
+        `Import selesai (${formatLabel}): Berhasil mengimpor ${totalInserted.toLocaleString("id-ID")} invoice baru, ${totalUpdated.toLocaleString("id-ID")} diperbarui/dilewati${totalFailed > 0 ? `, ${totalFailed} gagal` : ""}.`
+      );
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal membaca atau mengimpor file Excel/CSV.");
     } finally {
+      setImportProgress(null);
       if (importInputRef.current) importInputRef.current.value = "";
     }
   }
@@ -300,14 +329,45 @@ export default function ArInvoicePage() {
             <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
           </button>
           <input ref={importInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleImportFile} className="hidden" />
-          <button type="button" onClick={() => importInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Import Excel/CSV
+          <button
+            type="button"
+            disabled={Boolean(importProgress?.active)}
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            {importProgress?.active ? "Mengimpor..." : "Import Excel/CSV"}
           </button>
           <button type="button" onClick={openNewForm} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] cursor-pointer">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Buat Invoice
           </button>
         </div>
       </div>
+
+      {importProgress?.active && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 space-y-2 print:hidden">
+          <div className="flex items-center justify-between text-xs font-bold text-[#0F1C2E]">
+            <span>
+              {importProgress.total > 0
+                ? `Mengimpor ${importProgress.processed.toLocaleString("id-ID")} / ${importProgress.total.toLocaleString("id-ID")} invoice (${importProgress.formatLabel})...`
+                : `${importProgress.formatLabel}`}
+            </span>
+            {importProgress.total > 0 && (
+              <span className="text-sky-800">
+                {Math.round((importProgress.processed / importProgress.total) * 100)}%
+              </span>
+            )}
+          </div>
+          {importProgress.total > 0 && (
+            <div className="w-full h-2 rounded-full bg-sky-200 overflow-hidden">
+              <div
+                className="h-full bg-[#00A8E8] transition-all duration-200"
+                style={{ width: `${Math.min(100, Math.round((importProgress.processed / importProgress.total) * 100))}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {hasNoBranch && (
         <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 flex items-start gap-2 print:hidden">
