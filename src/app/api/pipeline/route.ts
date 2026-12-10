@@ -1,9 +1,115 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
 import { getMarketingAllowedSalesIds, isAllowedForMarketing } from "@/lib/marketing-access";
 import { pushPipelineToSheet } from "@/lib/gsheet-sync";
+
+function getAdminSupabase() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
+
+function getJakartaTodayIso(): string {
+  const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
+}
+
+async function syncPipelineRowToClosing(
+  row: Record<string, unknown>,
+  actorId: string,
+  forceTodayDate: boolean
+): Promise<{ data?: Record<string, unknown>; error?: string }> {
+  if (row.nurturing !== "Closing") return {};
+  const admin = getAdminSupabase();
+  const todayIso = getJakartaTodayIso();
+  const yyyy = todayIso.slice(0, 4);
+  const mm = todayIso.slice(5, 7);
+
+  const category =
+    (typeof row.closing_category === "string" && row.closing_category) ||
+    (row.minat === "Sewa" ? "SEWA_BW" : "JUAL_BARU");
+  const jenisTransaksi =
+    row.minat === "Sewa" || String(category).startsWith("SEWA") ? "SEWA" : "JUAL";
+  const unitCount = Math.max(1, Number(row.closing_unit) || 1);
+
+  const { data: existing, error: findErr } = await admin
+    .from("sales_transactions")
+    .select("*")
+    .eq("pipeline_id", String(row.id))
+    .maybeSingle();
+
+  if (findErr) return { error: findErr.message };
+
+  const generateSoNumber = async () => {
+    const { count } = await admin
+      .from("sales_transactions")
+      .select("id", { count: "exact", head: true })
+      .gte("transaction_date", `${yyyy}-${mm}-01`)
+      .lte("transaction_date", `${yyyy}-${mm}-31`);
+    const seq = String((count || 0) + 1).padStart(4, "0");
+    return `SO/AJI/${yyyy}/${mm}/${seq}`;
+  };
+
+  if (existing) {
+    const soNumber = existing.so_number || (await generateSoNumber());
+    const { data: updated, error: updErr } = await admin
+      .from("sales_transactions")
+      .update({
+        sales_id: row.sales_id,
+        transaction_date: forceTodayDate ? todayIso : existing.transaction_date || todayIso,
+        category,
+        jenis_transaksi: existing.jenis_transaksi || jenisTransaksi,
+        unit_count: unitCount,
+        customer_name: String(row.nama || "").trim() || null,
+        instansi: String(row.instansi || "").trim() || null,
+        so_number: soNumber,
+        status_pengiriman: existing.status_pengiriman || "BELUM_DIKIRIM",
+        status_kontrak_sewa: existing.status_kontrak_sewa || "BELUM_TERIMA",
+        status_pembayaran: existing.status_pembayaran || "BELUM_LUNAS",
+        so_approval_status: existing.so_approval_status || "PENDING_MANAGER",
+        proof_url: row.proof_url || existing.proof_url || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id)
+      .select("*")
+      .single();
+    if (updErr) return { error: updErr.message };
+    return { data: updated };
+  }
+
+  const soNumber = await generateSoNumber();
+  const { data: inserted, error: insErr } = await admin
+    .from("sales_transactions")
+    .insert({
+      pipeline_id: row.id,
+      sales_id: row.sales_id,
+      transaction_date: todayIso,
+      category,
+      jenis_transaksi: jenisTransaksi,
+      unit_count: unitCount,
+      nilai_transaksi: 0,
+      customer_name: String(row.nama || "").trim() || null,
+      instansi: String(row.instansi || "").trim() || null,
+      status_pengiriman: "BELUM_DIKIRIM",
+      status_kontrak_sewa: "BELUM_TERIMA",
+      status_pembayaran: "BELUM_LUNAS",
+      so_number: soNumber,
+      so_approval_status: "PENDING_MANAGER",
+      notes: "Otomatis dari Pipeline",
+      proof_url: row.proof_url || null,
+      created_by: actorId,
+    })
+    .select("*")
+    .single();
+
+  if (insErr) return { error: insErr.message };
+  return { data: inserted };
+}
 
 const pipelineSchema = z.object({
   sales_id: z.string().uuid().optional(),
@@ -180,6 +286,20 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  let closingData: Record<string, unknown> | undefined;
+  if (data.nurturing === "Closing") {
+    const syncRes = await syncPipelineRowToClosing(data, profile.id, true);
+    if (syncRes.error) {
+      // Rollback agar tidak terjadi status Closing palsu tanpa data di Data Closing
+      await supabase.from("sales_pipeline").delete().eq("id", data.id);
+      return NextResponse.json(
+        { error: `Gagal memasukkan ke Data Closing: ${syncRes.error}` },
+        { status: 500 }
+      );
+    }
+    closingData = syncRes.data;
+  }
+
   await pushPipelineToSheet({
     salesId: targetSalesId,
     action: "UPSERT",
@@ -188,7 +308,7 @@ export async function POST(request: Request) {
   });
 
   await logAudit({ actor: profile, action: "CREATE", entity_type: "sales_pipeline", entity_id: data.id, new_data: data });
-  return NextResponse.json({ data }, { status: 201 });
+  return NextResponse.json({ data, closing: closingData }, { status: 201 });
 }
 
 const pipelineUpdateSchema = pipelineSchema.omit({ sales_id: true }).partial();
@@ -217,10 +337,37 @@ export async function PATCH(request: Request) {
   };
 
   const supabase = await createServerSupabase();
+  let existingQuery = supabase.from("sales_pipeline").select("*").eq("id", id);
+  if (profile.role === "SALES" && profile.sales_id) existingQuery = existingQuery.eq("sales_id", profile.sales_id);
+  const { data: existingLead } = await existingQuery.maybeSingle();
+  if (!existingLead) return NextResponse.json({ error: "Data pipeline tidak ditemukan." }, { status: 404 });
+
   let query = supabase.from("sales_pipeline").update(safeFields).eq("id", id);
   if (profile.role === "SALES" && profile.sales_id) query = query.eq("sales_id", profile.sales_id);
   const { data, error } = await query.select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  let closingData: Record<string, unknown> | undefined;
+  if (data.nurturing === "Closing") {
+    const transitionedToClosing = existingLead.nurturing !== "Closing";
+    const syncRes = await syncPipelineRowToClosing(data, profile.id, transitionedToClosing);
+    if (syncRes.error) {
+      // Rollback status pipeline jika INSERT/UPSERT ke Data Closing gagal
+      await supabase
+        .from("sales_pipeline")
+        .update({
+          nurturing: existingLead.nurturing,
+          closing_category: existingLead.closing_category,
+          closing_unit: existingLead.closing_unit,
+        })
+        .eq("id", id);
+      return NextResponse.json(
+        { error: `Gagal memindahkan ke Data Closing: ${syncRes.error}` },
+        { status: 500 }
+      );
+    }
+    closingData = syncRes.data;
+  }
 
   const syncKey = data.sync_key || data.id;
   await pushPipelineToSheet({
@@ -231,7 +378,7 @@ export async function PATCH(request: Request) {
   });
 
   await logAudit({ actor: profile, action: "UPDATE", entity_type: "sales_pipeline", entity_id: id, new_data: safeFields });
-  return NextResponse.json({ data });
+  return NextResponse.json({ data, closing: closingData });
 }
 
 export async function DELETE(request: Request) {

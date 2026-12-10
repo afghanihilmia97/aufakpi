@@ -3,6 +3,7 @@
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
@@ -56,6 +57,7 @@ export default function PipelinePage() {
   const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "name_asc">("date_desc");
   const [quickTab, setQuickTab] = useState<"ALL" | "INBOUND" | "OUTBOUND" | "HOT_MONTH" | "STALE_7D">("ALL");
   const [activityLead, setActivityLead] = useState<SalesPipeline | null>(null);
+  const [closingToast, setClosingToast] = useState<{ type: "success" | "error"; message: string; soNumber?: string } | null>(null);
   const [importMsg, setImportMsg] = useState("");
   const [deletingAll, setDeletingAll] = useState(false);
 
@@ -205,6 +207,7 @@ export default function PipelinePage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setClosingToast(null);
     const payload = editingId
       ? { id: editingId, ...form }
       : { ...form, ...(viewer?.role === "ADMIN" && selectedSalesId ? { sales_id: selectedSalesId } : {}) };
@@ -213,10 +216,26 @@ export default function PipelinePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
+      if (form.nurturing === "Closing") {
+        const soNo = json.closing?.so_number || "";
+        setClosingToast({
+          type: "success",
+          message: soNo
+            ? `Berhasil dipindahkan ke Data Closing (${soNo}) untuk periode bulan berjalan.`
+            : "Berhasil dipindahkan ke Data Closing untuk periode bulan berjalan.",
+          soNumber: soNo,
+        });
+      }
       setEditingId(null);
       setForm(emptyForm);
       await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+    } else {
+      setClosingToast({
+        type: "error",
+        message: json.error || "Gagal menyimpan data pipeline.",
+      });
     }
   }
 
@@ -734,6 +753,35 @@ export default function PipelinePage() {
       )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        {closingToast && (
+          <div
+            role="alert"
+            className={`rounded-xl border px-4 py-3 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
+              closingToast.type === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{closingToast.message}</span>
+              {closingToast.type === "success" && (
+                <Link
+                  href="/closing-mesin"
+                  className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800"
+                >
+                  Buka Data Closing →
+                </Link>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setClosingToast(null)}
+              className="text-slate-500 hover:text-slate-800 font-bold cursor-pointer"
+            >
+              &times;
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
@@ -865,11 +913,11 @@ export default function PipelinePage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto pb-2 -mx-1 px-1">
         <table className="w-full text-xs text-left whitespace-nowrap">
           <thead className="bg-[#0B1F3A] text-white">
             <tr>
-              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Nama &amp; Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber &amp; Tipe</th><th className="p-2.5">Minat</th><th className="p-2.5">Readiness</th><th className="p-2.5">Posisi / Nurturing</th><th className="p-2.5">Pain Poin &amp; Alasan Belum Closing</th><th className="p-2.5 text-center">Aksi</th>
+              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Nama &amp; Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber &amp; Tipe</th><th className="p-2.5">Minat</th><th className="p-2.5">Readiness</th><th className="p-2.5">Posisi / Nurturing</th><th className="p-2.5">Pain Poin &amp; Alasan Belum Closing</th><th className="p-2.5 text-center min-w-[235px]">Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -923,8 +971,8 @@ export default function PipelinePage() {
                     </div>
                   )}
                 </td>
-                <td className="p-2 text-center">
-                  <div className="flex flex-wrap items-center justify-center gap-1">
+                <td className="p-2 text-center min-w-[235px] whitespace-nowrap">
+                  <div className="inline-flex items-center justify-center gap-1">
                     <button
                       type="button"
                       onClick={() => setActivityLead(r)}
@@ -936,17 +984,41 @@ export default function PipelinePage() {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm(`Pindahkan "${r.nama}" (${r.instansi}) ke Data Closing?`)) return;
+                          if (!window.confirm(`Pindahkan "${r.nama}" (${r.instansi}) ke Data Closing bulan ini?`)) return;
+                          setClosingToast(null);
                           const cat: TransactionCategory = r.minat === "Sewa" ? "SEWA_BW" : "JUAL_BARU";
-                          const res = await fetch("/api/pipeline", {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ id: r.id, nurturing: "Closing", closing_category: cat, closing_unit: 1 }),
-                          });
-                          if (res.ok) fetchPipelineForSales(selectedSalesId || undefined, true, true);
+                          try {
+                            const res = await fetch("/api/pipeline", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: r.id, nurturing: "Closing", closing_category: cat, closing_unit: 1 }),
+                            });
+                            const json = await res.json().catch(() => ({}));
+                            if (res.ok) {
+                              const soNo = json.closing?.so_number || "";
+                              setClosingToast({
+                                type: "success",
+                                message: soNo
+                                  ? `Berhasil dipindahkan ke Data Closing (${soNo}) untuk "${r.nama}".`
+                                  : `Berhasil dipindahkan ke Data Closing untuk "${r.nama}".`,
+                                soNumber: soNo,
+                              });
+                              await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+                            } else {
+                              setClosingToast({
+                                type: "error",
+                                message: json.error || "Gagal memindahkan ke Data Closing.",
+                              });
+                            }
+                          } catch {
+                            setClosingToast({
+                              type: "error",
+                              message: "Kesalahan jaringan saat memindahkan ke Data Closing.",
+                            });
+                          }
                         }}
                         className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
-                        title="Otomatis masuk ke Data Closing Mesin"
+                        title="Otomatis masuk ke Data Closing Mesin bulan ini"
                       >
                         Closing
                       </button>
