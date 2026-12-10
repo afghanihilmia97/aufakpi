@@ -219,6 +219,19 @@ const MANAGER_ROLES = [
   "MANAGER_FINANCE",
 ];
 
+function isRegionalMatch(userRole: string, rowRegional?: string | null): boolean {
+  const reg = String(rowRegional || "").trim().toUpperCase();
+  if (!reg || reg === "PUSAT") return true;
+  return reg === userRole;
+}
+
+function getTargetRegionalRoles(rowRegional?: string | null): string[] {
+  const reg = String(rowRegional || "").trim().toUpperCase();
+  if (reg === "REGIONAL_1") return ["REGIONAL_1"];
+  if (reg === "REGIONAL_2") return ["REGIONAL_2"];
+  return ["REGIONAL_1", "REGIONAL_2"];
+}
+
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -276,10 +289,7 @@ export async function GET(request: Request) {
       return r.approval_status === "PENDING_MANAGER" && r.target_manager_role === role;
     }
     if (isRegional) {
-      return (
-        r.approval_status === "PENDING_REGIONAL" &&
-        (r.regional === role || (role === "REGIONAL_1" && r.regional === "PUSAT"))
-      );
+      return r.approval_status === "PENDING_REGIONAL" && isRegionalMatch(role, r.regional);
     }
     if (role === "HRD") {
       return r.approval_status === "PENDING_HRD";
@@ -370,11 +380,11 @@ export async function POST(request: Request) {
   const payload = {
     request_number: requestNumber,
     user_id: profile.id,
-    employee_name: profile.full_name,
+    employee_name: (profile.full_name || "").trim() || "Karyawan",
     employee_role: profile.role,
-    division,
-    branch_name: branchName,
-    regional,
+    division: division || "UMUM",
+    branch_name: branchName || "Pusat",
+    regional: regional || "PUSAT",
     leave_type: parsed.data.leave_type,
     start_date: parsed.data.start_date,
     end_date: parsed.data.end_date,
@@ -400,20 +410,20 @@ export async function POST(request: Request) {
       admin,
       [targetManagerRole],
       profile.id,
-      `Pengajuan Cuti Baru: ${profile.full_name}`,
+      `Pengajuan Cuti Baru: ${payload.employee_name}`,
       `${requestNumber} • ${parsed.data.leave_type} (${totalDays} hari: ${parsed.data.start_date} s/d ${parsed.data.end_date}) menunggu ACC Manager.`,
       "/cuti",
       data.id
     );
   } else {
-    const regRole = regional === "REGIONAL_2" ? "REGIONAL_2" : "REGIONAL_1";
+    const regRoles = getTargetRegionalRoles(payload.regional);
     await notifyUsersByRole(
       admin,
-      [regRole],
+      regRoles,
       profile.id,
-      `Pengajuan Cuti Baru: ${profile.full_name}`,
-      `${requestNumber} • ${parsed.data.leave_type} (${totalDays} hari) langsung masuk antrean Regional Head.`,
-      "/cuti",
+      `Pengajuan Cuti Baru: ${payload.employee_name}`,
+      `${requestNumber} • ${parsed.data.leave_type} (${totalDays} hari) menunggu persetujuan Regional Head.`,
+      "/approval-center",
       data.id
     );
   }
@@ -549,10 +559,7 @@ export async function PATCH(request: Request) {
       extraUpdates.manager_approved_at = nowIso;
     }
   } else if (cur === "PENDING_REGIONAL") {
-    const regOk =
-      profile.role === "ADMIN" ||
-      profile.role === existing.regional ||
-      (profile.role === "REGIONAL_1" && existing.regional === "PUSAT");
+    const regOk = profile.role === "ADMIN" || isRegionalMatch(profile.role, existing.regional);
     if (!regOk) return NextResponse.json({ error: "Bukan wewenang Regional Head wilayah ini." }, { status: 403 });
     stageName = "REGIONAL";
     nextStatus = action === "APPROVE" ? "PENDING_HRD" : action === "REVISION" ? "REVISION" : "REJECTED";
@@ -628,14 +635,14 @@ export async function PATCH(request: Request) {
 
   // Kirim notifikasi lonceng ke tahap berikutnya atau pengaju
   if (nextStatus === "PENDING_REGIONAL") {
-    const regRole = existing.regional === "REGIONAL_2" ? "REGIONAL_2" : "REGIONAL_1";
+    const regRoles = getTargetRegionalRoles(existing.regional);
     await notifyUsersByRole(
       admin,
-      [regRole],
+      regRoles,
       profile.id,
       `Cuti Menunggu ACC Regional: ${existing.employee_name}`,
       `${existing.request_number} telah disetujui Manager (${profile.full_name}), menunggu persetujuan Regional Head.`,
-      "/cuti",
+      "/approval-center",
       id
     );
   } else if (nextStatus === "PENDING_HRD") {

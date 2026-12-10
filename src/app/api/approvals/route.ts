@@ -2,7 +2,30 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
 
-const ALLOWED_ROLES = ["ADMIN", "MANAGER_SALES", "REGIONAL_1", "REGIONAL_2", "HRD"];
+const ALLOWED_ROLES = [
+  "ADMIN",
+  "MANAGER_SALES",
+  "MANAGER_MARKETING",
+  "MANAGER_TEKNISI",
+  "MANAGER_AR",
+  "MANAGER_FINANCE",
+  "REGIONAL_1",
+  "REGIONAL_2",
+  "HRD",
+];
+
+function isRegionalMatch(userRole: string, rowRegional?: string | null): boolean {
+  const reg = String(rowRegional || "").trim().toUpperCase();
+  if (!reg || reg === "PUSAT") return true;
+  return reg === userRole;
+}
+
+function getTargetRegionalRoles(rowRegional?: string | null): string[] {
+  const reg = String(rowRegional || "").trim().toUpperCase();
+  if (reg === "REGIONAL_1") return ["REGIONAL_1"];
+  if (reg === "REGIONAL_2") return ["REGIONAL_2"];
+  return ["REGIONAL_1", "REGIONAL_2"];
+}
 
 function getAdminSupabase() {
   return createClient(
@@ -73,10 +96,10 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(200),
     admin
-      .from("hrd_leave_requests")
+      .from("employee_leave_requests")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(300),
+      .limit(500),
     admin
       .from("sales_approval_logs")
       .select("*")
@@ -97,11 +120,9 @@ export async function GET() {
     so_approval_status: r.so_approval_status || "PENDING_MANAGER",
   }));
   let incentiveBatches = batchRes.error ? [] : batchRes.data || [];
-  let leaveRequests = (leaveRes.data || []).map((r) => ({
+  let leaveRequests = (leaveRes.error ? [] : leaveRes.data || []).map((r) => ({
     ...r,
-    approval_stage:
-      r.approval_stage ||
-      (r.status === "DISETUJUI" ? "APPROVED" : r.status === "DITOLAK" ? "REVISION" : "PENDING_MANAGER"),
+    approval_stage: r.approval_status || "PENDING_MANAGER",
   }));
 
   if (profile.role === "REGIONAL_1" || profile.role === "REGIONAL_2") {
@@ -111,7 +132,9 @@ export async function GET() {
       return !s?.regional_id || s.regional_id === regId;
     });
     incentiveBatches = incentiveBatches.filter((b) => !b.regional_id || b.regional_id === regId);
-    leaveRequests = leaveRequests.filter((l) => !l.regional_id || l.regional_id === regId);
+    leaveRequests = leaveRequests.filter((l) => isRegionalMatch(profile.role, l.regional));
+  } else if (profile.role.startsWith("MANAGER_")) {
+    leaveRequests = leaveRequests.filter((l) => l.target_manager_role === profile.role);
   }
 
   return NextResponse.json({
@@ -151,6 +174,7 @@ export async function POST(request: Request) {
   let currentStage = "PENDING_MANAGER";
   let label = entityId;
 
+  let leaveRowData: Record<string, unknown> | null = null;
   if (entityType === "SALES_ORDER") {
     const { data: row } = await admin
       .from("sales_transactions")
@@ -171,21 +195,27 @@ export async function POST(request: Request) {
     label = row.batch_number;
   } else {
     const { data: row } = await admin
-      .from("hrd_leave_requests")
-      .select("id, employee_name, approval_stage, status")
+      .from("employee_leave_requests")
+      .select("*")
       .eq("id", entityId)
       .maybeSingle();
     if (!row) return NextResponse.json({ error: "Pengajuan Cuti tidak ditemukan." }, { status: 404 });
-    currentStage =
-      row.approval_stage ||
-      (row.status === "DISETUJUI" ? "APPROVED" : row.status === "DITOLAK" ? "REVISION" : "PENDING_MANAGER");
-    label = row.employee_name;
+    if (row.user_id === profile.id && profile.role !== "ADMIN") {
+      return NextResponse.json({ error: "Anda tidak dapat menyetujui pengajuan cuti Anda sendiri." }, { status: 403 });
+    }
+    leaveRowData = row;
+    currentStage = row.approval_status || "PENDING_MANAGER";
+    label = `${row.request_number || ""} - ${row.employee_name || ""}`.trim();
   }
 
   // Validasi kewenangan tahap saat ini
+  const managerRolesForStage =
+    entityType === "LEAVE_REQUEST" && leaveRowData?.target_manager_role
+      ? ["ADMIN", String(leaveRowData.target_manager_role)]
+      : ["ADMIN", "MANAGER_SALES"];
   const stageMeta =
     currentStage === "PENDING_MANAGER"
-      ? { stageName: "MANAGER", nextStage: "PENDING_REGIONAL", roles: ["ADMIN", "MANAGER_SALES"] }
+      ? { stageName: "MANAGER", nextStage: "PENDING_REGIONAL", roles: managerRolesForStage }
       : currentStage === "PENDING_REGIONAL"
         ? { stageName: "REGIONAL", nextStage: "PENDING_HRD", roles: ["ADMIN", "REGIONAL_1", "REGIONAL_2"] }
         : currentStage === "PENDING_HRD"
@@ -200,6 +230,14 @@ export async function POST(request: Request) {
       { error: `Role Anda (${profile.role}) tidak berwenang memproses tahap ${stageMeta.stageName}.` },
       { status: 403 }
     );
+  }
+  if (
+    entityType === "LEAVE_REQUEST" &&
+    stageMeta.stageName === "REGIONAL" &&
+    profile.role !== "ADMIN" &&
+    !isRegionalMatch(profile.role, String(leaveRowData?.regional || ""))
+  ) {
+    return NextResponse.json({ error: "Pengajuan cuti ini berada di luar wilayah Regional Anda." }, { status: 403 });
   }
 
   const nextStatus = action === "APPROVE" ? stageMeta.nextStage : "REVISION";
@@ -225,28 +263,81 @@ export async function POST(request: Request) {
       .eq("id", entityId);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   } else {
+    const nowIso = new Date().toISOString();
     const leaveUpdates: Record<string, unknown> = {
-      approval_stage: nextStatus,
+      approval_status: nextStatus,
       revision_notes: action === "REVISION" ? notes : null,
+      rejected_by_role: action === "REVISION" ? profile.role : null,
+      updated_at: nowIso,
     };
-    if (nextStatus === "APPROVED") {
-      leaveUpdates.status = "DISETUJUI";
-      leaveUpdates.approved_by = profile.id;
-      leaveUpdates.approved_at = new Date().toISOString();
-    } else if (nextStatus === "REVISION") {
-      leaveUpdates.status = "DITOLAK";
-      leaveUpdates.approved_by = profile.id;
-      leaveUpdates.approved_at = new Date().toISOString();
+    if (action === "APPROVE" && stageMeta.stageName === "MANAGER") {
+      leaveUpdates.manager_approved_by = profile.id;
+      leaveUpdates.manager_approved_name = profile.full_name;
+      leaveUpdates.manager_approved_at = nowIso;
+    } else if (action === "APPROVE" && stageMeta.stageName === "REGIONAL") {
+      leaveUpdates.regional_approved_by = profile.id;
+      leaveUpdates.regional_approved_name = profile.full_name;
+      leaveUpdates.regional_approved_at = nowIso;
+    } else if (action === "APPROVE" && stageMeta.stageName === "HRD") {
+      leaveUpdates.hrd_approved_by = profile.id;
+      leaveUpdates.hrd_approved_name = profile.full_name;
+      leaveUpdates.hrd_approved_at = nowIso;
     }
     const { error } = await admin
-      .from("hrd_leave_requests")
+      .from("employee_leave_requests")
       .update(leaveUpdates)
       .eq("id", entityId);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    // Jika APPROVED final oleh HRD dan jenis Cuti Tahunan -> potong kuota
+    if (nextStatus === "APPROVED" && leaveRowData?.leave_type === "Cuti Tahunan" && leaveRowData?.user_id) {
+      const yr = Number(String(leaveRowData.start_date || "").slice(0, 4)) || new Date().getFullYear();
+      const { data: q } = await admin
+        .from("employee_leave_quotas")
+        .select("annual_quota, used_days")
+        .eq("user_id", String(leaveRowData.user_id))
+        .eq("year", yr)
+        .maybeSingle();
+      await admin.from("employee_leave_quotas").upsert(
+        {
+          user_id: String(leaveRowData.user_id),
+          year: yr,
+          annual_quota: Number(q?.annual_quota ?? 12),
+          used_days: Number(q?.used_days ?? 0) + Number(leaveRowData.total_days || 1),
+          updated_at: nowIso,
+        },
+        { onConflict: "user_id,year" }
+      );
+    }
+
+    // Notifikasi lonceng ke pengaju jika APPROVED final atau REVISION
+    if ((nextStatus === "APPROVED" || nextStatus === "REVISION") && leaveRowData?.user_id) {
+      try {
+        await admin.from("user_notifications").insert({
+          user_id: String(leaveRowData.user_id),
+          type: "LEAVE_STATUS",
+          title:
+            nextStatus === "APPROVED"
+              ? `Pengajuan Cuti Disetujui (${String(leaveRowData.request_number || "")})`
+              : `Pengajuan Cuti Perlu Revisi (${String(leaveRowData.request_number || "")})`,
+          message:
+            nextStatus === "APPROVED"
+              ? "Cuti Anda telah disetujui final oleh HRD. Form Cuti PDF siap diunduh di /cuti."
+              : `Catatan dari ${profile.full_name} (${stageMeta.stageName}): ${notes}`,
+          reference_id: entityId,
+          link_url: "/cuti",
+          is_read: false,
+          created_by: profile.id,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
   }
 
   await admin.from("sales_approval_logs").insert({
     entity_type: entityType,
+    document_type: entityType,
     entity_id: entityId,
     stage: stageMeta.stageName,
     action,
@@ -257,14 +348,39 @@ export async function POST(request: Request) {
   });
 
   if (action === "APPROVE") {
-    await notifyNextStage(
-      admin,
-      nextStatus,
-      profile.id,
-      `Approval Menunggu (${entityType.replace("_", " ")}): ${label}`,
-      `Telah disetujui ${stageMeta.stageName} (${profile.full_name}), kini menunggu persetujuan Anda.`,
-      entityId
-    );
+    if (entityType === "LEAVE_REQUEST" && nextStatus === "PENDING_REGIONAL") {
+      const regRoles = getTargetRegionalRoles(String(leaveRowData?.regional || ""));
+      try {
+        const { data: users } = await admin.from("users").select("id").in("role", regRoles).eq("is_active", true);
+        if (users && users.length > 0) {
+          await admin.from("user_notifications").insert(
+            users
+              .filter((u) => u.id !== profile.id)
+              .map((u) => ({
+                user_id: u.id,
+                type: "APPROVAL_QUEUE",
+                title: `Cuti Menunggu ACC Regional: ${label}`,
+                message: `Telah disetujui ${stageMeta.stageName} (${profile.full_name}), kini menunggu persetujuan Regional Head.`,
+                reference_id: entityId,
+                link_url: "/approval-center",
+                is_read: false,
+                created_by: profile.id,
+              }))
+          );
+        }
+      } catch {
+        // Non-blocking
+      }
+    } else {
+      await notifyNextStage(
+        admin,
+        nextStatus,
+        profile.id,
+        `Approval Menunggu (${entityType.replace("_", " ")}): ${label}`,
+        `Telah disetujui ${stageMeta.stageName} (${profile.full_name}), kini menunggu persetujuan Anda.`,
+        entityId
+      );
+    }
   }
 
   await logAudit({

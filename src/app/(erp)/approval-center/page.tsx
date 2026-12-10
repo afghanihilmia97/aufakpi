@@ -45,9 +45,11 @@ interface BatchItem {
 
 interface LeaveItem {
   id: string;
+  request_number?: string;
   employee_name: string;
   division: string | null;
   branch_name: string;
+  regional?: string | null;
   leave_type: string;
   start_date: string;
   end_date: string;
@@ -61,7 +63,7 @@ function canRoleActOnStage(role: string, stageStatus: string): boolean {
   if (role === "ADMIN" && ["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(stageStatus)) {
     return true;
   }
-  if (stageStatus === "PENDING_MANAGER" && role === "MANAGER_SALES") return true;
+  if (stageStatus === "PENDING_MANAGER" && role.startsWith("MANAGER_")) return true;
   if (stageStatus === "PENDING_REGIONAL" && (role === "REGIONAL_1" || role === "REGIONAL_2")) return true;
   if (stageStatus === "PENDING_HRD" && role === "HRD") return true;
   return false;
@@ -366,8 +368,12 @@ export default function ApprovalCenterPage() {
                   <div key={lv.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="text-sm font-bold text-[#0F1C2E]">
-                          {lv.employee_name} <span className="text-xs font-normal text-slate-500">({lv.division || "-"} • {lv.branch_name})</span>
+                        <div className="text-sm font-bold text-[#0F1C2E] flex flex-wrap items-center gap-2">
+                          {lv.request_number && <span className="font-mono text-xs text-[#00A8E8]">{lv.request_number}</span>}
+                          <span>{lv.employee_name}</span>
+                          <span className="text-xs font-normal text-slate-500">
+                            ({lv.division || "-"} • {lv.branch_name}{lv.regional ? ` • ${lv.regional}` : ""})
+                          </span>
                         </div>
                         <div className="text-xs text-slate-700">
                           {lv.leave_type} • {lv.start_date} s/d {lv.end_date} ({lv.total_days} hari)
