@@ -248,15 +248,32 @@ export default function AbsensiHarianPage() {
   const startCamera = useCallback(async () => {
     setCameraError("");
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Browser tidak mendukung kamera live. Gunakan tombol ambil foto di bawah.");
+      setCameraError(
+        "Browser tidak mendukung kamera live. Gunakan tombol Fallback Kamera HP / Upload Foto di bawah."
+      );
       return;
     }
     try {
       stopCamera();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 540 } },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false,
+        });
+      } catch (firstErr) {
+        const firstName = firstErr instanceof DOMException ? firstErr.name : "";
+        if (firstName === "OverconstrainedError" || firstName === "NotFoundError") {
+          // Fallback untuk webcam PC/laptop yang tidak mendukung constraint facingMode: 'user'
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -268,10 +285,25 @@ export default function AbsensiHarianPage() {
         URL.revokeObjectURL(fallbackPreviewUrl);
         setFallbackPreviewUrl(null);
       }
-    } catch {
-      setCameraError(
-        "Akses kamera live diblokir atau tidak tersedia. Silakan izinkan kamera atau gunakan tombol Upload/Kamera HP di bawah."
-      );
+    } catch (err) {
+      const errName = err instanceof DOMException || err instanceof Error ? err.name : "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setCameraError(
+          "Izin kamera ditolak browser. Klik ikon setelan di sebelah kiri URL lalu pilih Izinkan Kamera, kemudian klik Buka Kamera Live."
+        );
+      } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+        setCameraError(
+          "Perangkat kamera tidak ditemukan di komputer/HP ini. Gunakan tombol Fallback Kamera HP / Upload Foto."
+        );
+      } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+        setCameraError(
+          "Kamera sedang digunakan aplikasi lain. Tutup aplikasi lain lalu coba lagi."
+        );
+      } else {
+        setCameraError(
+          `Gagal membuka kamera live${errName ? ` (${errName})` : ""}. Gunakan tombol Fallback Kamera HP / Upload Foto di bawah.`
+        );
+      }
       setCameraActive(false);
     }
   }, [stopCamera, fallbackPreviewUrl]);
@@ -635,7 +667,7 @@ export default function AbsensiHarianPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Fallback Kamera HP
+                  Fallback Kamera HP / Upload Foto
                 </button>
                 <input
                   ref={fallbackInputRef}
