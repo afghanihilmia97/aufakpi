@@ -380,7 +380,7 @@ const HRD_GROUPS: NavGroup[] = [
       { href: "/hrd/karyawan", label: "Data Karyawan", icon: UsersRound, roles: HRD_ALL_ROLES },
       { href: "/hrd/absensi", label: "Absensi & Kehadiran", icon: Fingerprint, roles: HRD_ALL_ROLES },
       { href: "/hrd/cuti", label: "Cuti & Izin", icon: CalendarOff, roles: HRD_ALL_ROLES, badgeKey: "hrd_pending_leaves" },
-      { href: "/approval-center", label: "Antrean Approval (Tahap 3)", icon: ClipboardCheck, roles: HRD_ALL_ROLES },
+      { href: "/approval-center", label: "Antrean Approval (Tahap 3)", icon: ClipboardCheck, roles: HRD_ALL_ROLES, badgeKey: "hrd_pending_leaves" },
       { href: "/hrd/kontrak", label: "Kontrak PKWT", icon: FileBadge2, roles: HRD_ALL_ROLES },
     ],
   },

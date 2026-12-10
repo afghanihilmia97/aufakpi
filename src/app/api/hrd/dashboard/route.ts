@@ -36,18 +36,19 @@ export async function GET(req: NextRequest) {
 
   if (summaryOnly) {
     const { count } = await admin
-      .from("hrd_leave_requests")
+      .from("employee_leave_requests")
       .select("id", { count: "exact", head: true })
-      .eq("status", "MENUNGGU");
+      .eq("approval_status", "PENDING_HRD");
     return NextResponse.json({ pendingLeavesCount: count || 0 });
   }
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const todayIso = wibNow.toISOString().slice(0, 10);
 
   const [empRes, attRes, leaveRes, branchRes] = await Promise.all([
     admin.from("hrd_employees").select("*").order("full_name", { ascending: true }).limit(3000),
     admin.from("hrd_attendance").select("*").eq("attendance_date", todayIso).limit(3000),
-    admin.from("hrd_leave_requests").select("*").order("created_at", { ascending: false }).limit(500),
+    admin.from("employee_leave_requests").select("*").order("created_at", { ascending: false }).limit(1000),
     admin.from("tech_branches").select("id, code, name").eq("is_active", true).order("name", { ascending: true }),
   ]);
 
@@ -76,17 +77,29 @@ export async function GET(req: NextRequest) {
     .map(([division, total]) => ({ division, total }))
     .sort((a, b) => b.total - a.total);
 
-  // Kehadiran Hari Ini
+  // Kehadiran Hari Ini (angka Cuti dihitung dari employee_leave_requests APPROVED yang mencakup hari ini)
   const hadirToday = todayAttendance.filter((a) => a.status === "HADIR" || a.status === "DINAS_LUAR").length;
   const izinToday = todayAttendance.filter((a) => a.status === "IZIN" || a.status === "SAKIT").length;
-  const cutiToday = todayAttendance.filter((a) => a.status === "CUTI").length;
+  const approvedLeavesToday = leaves.filter(
+    (l) =>
+      l.approval_status === "APPROVED" &&
+      String(l.start_date || "") <= todayIso &&
+      String(l.end_date || "") >= todayIso
+  ).length;
+  const attCutiToday = todayAttendance.filter((a) => a.status === "CUTI").length;
+  const cutiToday = Math.max(approvedLeavesToday, attCutiToday);
   const attendancePct =
     activeEmployees.length > 0
       ? Math.min(100, Math.round((hadirToday / activeEmployees.length) * 1000) / 10)
       : 0;
 
-  // Pengajuan Cuti Menunggu
-  const pendingLeaves = leaves.filter((l) => l.status === "MENUNGGU");
+  // Pengajuan Cuti Menunggu Tahap 3 HRD (dari employee_leave_requests)
+  const pendingLeaves = leaves
+    .filter((l) => l.approval_status === "PENDING_HRD")
+    .map((l) => ({
+      ...l,
+      status: l.approval_status,
+    }));
 
   // Kontrak PKWT Habis (H-30 atau sudah lewat)
   const expiringContracts = activeEmployees

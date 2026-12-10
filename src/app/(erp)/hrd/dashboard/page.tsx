@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
+import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
 
 interface BranchItem {
   id: string;
@@ -143,21 +144,31 @@ export default function HrdDashboardPage() {
   }, [fetchDashboard]);
 
   const handleLeaveDecision = async (id: string, status: "DISETUJUI" | "DITOLAK") => {
+    let notes = "";
+    if (status === "DITOLAK") {
+      const input = window.prompt("Masukkan alasan penolakan pengajuan cuti (minimal 3 karakter):");
+      if (!input || input.trim().length < 3) return;
+      notes = input.trim();
+    }
     setActionId(id);
     setNotice("");
     setError("");
     try {
-      const res = await fetch("/api/hrd/cuti", {
+      const res = await fetch("/api/cuti", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify({
+          id,
+          action: status === "DISETUJUI" ? "APPROVE" : "REJECT",
+          notes: notes || undefined,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Gagal memperbarui status pengajuan");
       setNotice(
         status === "DISETUJUI"
-          ? "Pengajuan cuti/izin berhasil disetujui."
-          : "Pengajuan cuti/izin telah ditolak."
+          ? "Pengajuan cuti disetujui final oleh HRD & kuota cuti otomatis diperbarui."
+          : "Pengajuan cuti telah ditolak dan notifikasi dikirim ke karyawan."
       );
       await fetchDashboard();
     } catch (err) {
@@ -493,10 +504,13 @@ export default function HrdDashboardPage() {
         <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#0B1F3A]">
-              Pengajuan Cuti & Izin Menunggu Approval
+              Antrean Persetujuan Cuti (Tahap 3 — HRD)
             </h2>
             <p className="text-xs text-slate-500">
-              Setujui atau tolak langsung dari dashboard, atau buka menu Cuti & Izin untuk riwayat lengkap.
+              Pengajuan cuti seluruh divisi berstatus PENDING_HRD yang siap di-ACC final, atau buka{" "}
+              <Link href="/hrd/cuti" className="font-semibold text-sky-700 hover:underline">
+                Cuti &amp; Izin →
+              </Link>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -555,7 +569,20 @@ export default function HrdDashboardPage() {
                     <td className="px-4 py-3 text-slate-500 tabular-nums">
                       {pagination.startIndex + idx + 1}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-[#0B1F3A]">{row.employee_name}</td>
+                    <td className="px-4 py-3 font-semibold text-[#0B1F3A]">
+                      <div>{row.employee_name}</div>
+                      <div className="mt-1">
+                        <ApprovalStepper
+                          status={(row as unknown as { approval_status?: string }).approval_status || "PENDING_HRD"}
+                          compact
+                          stage1Label={getStage1ManagerLabel({
+                            targetManagerRole: (row as unknown as { target_manager_role?: string | null }).target_manager_role,
+                            requesterRole: (row as unknown as { employee_role?: string | null }).employee_role,
+                            division: row.division,
+                          })}
+                        />
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-slate-600">
                       {row.division || "-"} / {row.branch_name}
                     </td>
@@ -582,8 +609,14 @@ export default function HrdDashboardPage() {
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Setujui
+                          Approve Final
                         </button>
+                        <Link
+                          href="/hrd/cuti"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                        >
+                          Tinjau
+                        </Link>
                         <button
                           type="button"
                           disabled={actionId === row.id}

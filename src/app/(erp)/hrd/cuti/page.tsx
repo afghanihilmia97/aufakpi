@@ -5,514 +5,485 @@ import {
   CalendarClock,
   Plus,
   Search,
-  Download,
   CheckCircle2,
-  XCircle,
-  Trash2,
+  FileSpreadsheet,
+  FileText,
+  SlidersHorizontal,
   X,
-  Building2,
-  Paperclip,
+  Eye,
   Upload,
 } from "lucide-react";
 import { YearMonthFilter } from "@/components/teknisi/MonthPeriodFilter";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
-import { CentralizedLeaveHrdPanel } from "@/components/hrd/CentralizedLeaveHrdPanel";
+import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
+import { NumericInput } from "@/components/ui/NumericInput";
+import {
+  exportLeaveRequestsExcel,
+  generateLeaveFormPdf,
+  type LeaveRequestDoc,
+} from "@/lib/leave-documents";
+import { matchesYearMonth } from "@/lib/month-filter";
 
-interface BranchItem {
+interface LeaveRow extends LeaveRequestDoc {
   id: string;
-  code: string;
-  name: string;
-}
-
-interface EmployeeOption {
-  id: string;
-  full_name: string;
-  division: string;
-  branch_name: string;
-}
-
-interface LeaveRow {
-  id: string;
-  employee_id: string | null;
-  employee_name: string;
-  division: string | null;
-  branch_name: string;
-  leave_type: string;
-  start_date: string;
-  end_date: string;
-  total_days: number;
-  reason: string | null;
-  status: string;
-  attachment_url: string | null;
+  user_id: string;
+  attachment_url?: string | null;
+  revision_notes?: string | null;
+  rejected_by_role?: string | null;
   created_at: string;
 }
 
-const LEAVE_TYPES = [
-  { value: "CUTI_TAHUNAN", label: "Cuti Tahunan" },
-  { value: "IZIN", label: "Izin" },
-  { value: "SAKIT", label: "Sakit" },
-  { value: "CUTI_KHUSUS", label: "Cuti Khusus" },
-];
-
-function calcDays(start: string, end: string): number {
-  if (!start || !end) return 1;
-  const s = new Date(`${start}T00:00:00Z`).getTime();
-  const e = new Date(`${end}T00:00:00Z`).getTime();
-  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 1;
-  return Math.floor((e - s) / 86400000) + 1;
+interface QuotaItem {
+  user_id: string;
+  full_name: string;
+  role: string;
+  annual_quota: number;
+  used_days: number;
 }
 
-function labelLeaveType(val: string): string {
-  return LEAVE_TYPES.find((t) => t.value === val)?.label || val;
-}
+const LEAVE_TYPES = ["Cuti Tahunan", "Cuti Sakit", "Izin Khusus", "Cuti Melahirkan", "Lainnya"] as const;
 
 export default function HrdCutiPage() {
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [rows, setRows] = useState<LeaveRow[]>([]);
-  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [quotas, setQuotas] = useState<QuotaItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [actionId, setActionId] = useState<string | null>(null);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
 
-  const [branch, setBranch] = useState("ALL");
-  const [status, setStatus] = useState("ALL");
-  const [year, setYear] = useState("");
-  const [month, setMonth] = useState("");
+  // Filter terpadu
   const [search, setSearch] = useState("");
+  const [branchFilter, setBranchFilter] = useState("ALL");
+  const [divFilter, setDivFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [yearFilter, setYearFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
 
-  const today = new Date().toISOString().slice(0, 10);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({
-    employee_id: "",
-    employee_name: "",
-    division: "",
-    branch_name: "Pusat",
-    leave_type: "CUTI_TAHUNAN",
-    start_date: today,
-    end_date: today,
+  // Aksi HRD
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [actionModal, setActionModal] = useState<{ row: LeaveRow; mode: "REVISION" | "REJECT" } | null>(null);
+  const [actionNotes, setActionNotes] = useState("");
+
+  // Modal Buat Pengajuan (langsung simpan ke employee_leave_requests via POST /api/cuti)
+  const [createOpen, setCreateOpen] = useState(false);
+  const [savingCreate, setSavingCreate] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    leave_type: "Cuti Tahunan" as (typeof LEAVE_TYPES)[number],
+    start_date: todayIso,
+    end_date: todayIso,
     reason: "",
+    pic_pengganti: "",
     attachment_url: "",
   });
 
-  const fetchData = useCallback(async () => {
+  // Modal Penyesuaian Kuota Cuti
+  const [quotaOpen, setQuotaOpen] = useState(false);
+  const [quotaUserId, setQuotaUserId] = useState("");
+  const [quotaAnnual, setQuotaAnnual] = useState(12);
+  const [quotaUsed, setQuotaUsed] = useState(0);
+  const [savingQuota, setSavingQuota] = useState(false);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams();
-      if (branch !== "ALL") qs.set("branch", branch);
-      if (status !== "ALL") qs.set("status", status);
-      if (year) qs.set("year", year);
-      if (month) qs.set("month", month);
-      const res = await fetch(`/api/hrd/cuti?${qs.toString()}`, { cache: "no-store" });
+      const res = await fetch("/api/cuti?scope=hrd");
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Gagal memuat data cuti");
-      setRows(json.data || []);
-      setEmployees(json.employees || []);
-      setBranches(json.branches || []);
+      if (!res.ok) throw new Error(json.error || "Gagal memuat data pengajuan cuti.");
+      setRows(json.allRequests || []);
+      setQuotas(json.quotas || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setError(err instanceof Error ? err.message : "Gagal memuat data cuti.");
     } finally {
       setLoading(false);
     }
-  }, [branch, status, year, month]);
+  }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    loadData();
+  }, [loadData]);
+
+  const divisions = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.division).filter(Boolean))).sort(),
+    [rows]
+  );
+  const branches = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.branch_name).filter(Boolean))).sort(),
+    [rows]
+  );
+
+  // 4 Kartu KPI langsung dari 1 sumber kebenaran: employee_leave_requests
+  const kpi = useMemo(() => {
+    const pendingAll = rows.filter((r) =>
+      ["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(r.approval_status)
+    ).length;
+    const pendingHrd = rows.filter((r) => r.approval_status === "PENDING_HRD").length;
+    const approvedRows = rows.filter((r) => r.approval_status === "APPROVED");
+    const rejectedOrRev = rows.filter((r) =>
+      ["REJECTED", "REVISION"].includes(r.approval_status)
+    ).length;
+    const totalApprovedDays = approvedRows.reduce((acc, r) => acc + Number(r.total_days || 0), 0);
+    return {
+      pendingAll,
+      pendingHrd,
+      approvedCount: approvedRows.length,
+      rejectedOrRev,
+      totalApprovedDays,
+    };
+  }, [rows]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        String(r.employee_name || "").toLowerCase().includes(q) ||
-        String(r.division || "").toLowerCase().includes(q) ||
-        String(r.branch_name || "").toLowerCase().includes(q) ||
-        String(r.reason || "").toLowerCase().includes(q)
-    );
-  }, [rows, search]);
+    return rows.filter((r) => {
+      if (branchFilter !== "ALL" && r.branch_name !== branchFilter) return false;
+      if (divFilter !== "ALL" && r.division !== divFilter) return false;
+      if (statusFilter !== "ALL") {
+        if (statusFilter === "PENDING_ANY") {
+          if (!["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(r.approval_status)) return false;
+        } else if (r.approval_status !== statusFilter) {
+          return false;
+        }
+      }
+      if ((yearFilter || monthFilter) && !matchesYearMonth(r.start_date, yearFilter, monthFilter)) {
+        return false;
+      }
+      if (q) {
+        return (
+          String(r.request_number || "").toLowerCase().includes(q) ||
+          String(r.employee_name || "").toLowerCase().includes(q) ||
+          String(r.division || "").toLowerCase().includes(q) ||
+          String(r.branch_name || "").toLowerCase().includes(q) ||
+          String(r.reason || "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [rows, branchFilter, divFilter, statusFilter, yearFilter, monthFilter, search]);
 
   const pagination = useTablePagination(filteredRows, 20);
 
-  const summary = useMemo(() => {
-    const pending = filteredRows.filter((r) => r.status === "MENUNGGU").length;
-    const approved = filteredRows.filter((r) => r.status === "DISETUJUI").length;
-    const rejected = filteredRows.filter((r) => r.status === "DITOLAK").length;
-    const totalDays = filteredRows
-      .filter((r) => r.status === "DISETUJUI")
-      .reduce((s, r) => s + Number(r.total_days || 0), 0);
-    return { pending, approved, rejected, totalDays };
-  }, [filteredRows]);
-
-  const handleSelectEmployee = (empId: string) => {
-    const emp = employees.find((e) => e.id === empId);
-    if (!emp) {
-      setForm({ ...form, employee_id: "", employee_name: "" });
-      return;
+  async function handleApproverAction(id: string, action: "APPROVE" | "REVISION" | "REJECT", notes?: string) {
+    setProcessingId(id);
+    setNotice("");
+    setError("");
+    try {
+      const res = await fetch("/api/cuti", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action, notes }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Gagal memproses persetujuan.");
+      setNotice(
+        action === "APPROVE"
+          ? "Pengajuan cuti disetujui final oleh HRD & kuota otomatis diperbarui."
+          : action === "REVISION"
+            ? "Pengajuan dikembalikan ke karyawan untuk revisi."
+            : "Pengajuan cuti ditolak."
+      );
+      setActionModal(null);
+      setActionNotes("");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memproses pengajuan.");
+    } finally {
+      setProcessingId(null);
     }
-    setForm({
-      ...form,
-      employee_id: emp.id,
-      employee_name: emp.full_name,
-      division: emp.division,
-      branch_name: emp.branch_name,
-    });
-  };
+  }
 
-  const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  async function handleUploadAttachment(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    setError("");
+    const fd = new FormData();
+    fd.append("file", file);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Gagal mengunggah lampiran");
-      setForm((prev) => ({ ...prev, attachment_url: json.url || "" }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload gagal");
+      if (res.ok && json.url) setCreateForm((p) => ({ ...p, attachment_url: json.url }));
+      else setError(json.error || "Gagal mengunggah lampiran.");
     } finally {
       setUploading(false);
     }
-  };
+  }
 
-  const handleSave = async (e: React.FormEvent) => {
+  async function handleCreateLeave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
-    setError("");
+    setSavingCreate(true);
     setNotice("");
+    setError("");
     try {
-      const totalDays = calcDays(form.start_date, form.end_date);
-      const res = await fetch("/api/hrd/cuti", {
+      const res = await fetch("/api/cuti", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, total_days: totalDays }),
+        body: JSON.stringify(createForm),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Gagal membuat pengajuan cuti");
-      setModalOpen(false);
-      setNotice("Pengajuan cuti/izin berhasil dibuat.");
-      await fetchData();
+      if (!res.ok) throw new Error(json.error || "Gagal membuat pengajuan cuti.");
+      setNotice(`Pengajuan cuti ${json.data?.request_number || ""} berhasil dibuat.`);
+      setCreateOpen(false);
+      setCreateForm({
+        leave_type: "Cuti Tahunan",
+        start_date: todayIso,
+        end_date: todayIso,
+        reason: "",
+        pic_pengganti: "",
+        attachment_url: "",
+      });
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan");
+      setError(err instanceof Error ? err.message : "Gagal membuat pengajuan cuti.");
     } finally {
-      setSaving(false);
+      setSavingCreate(false);
     }
-  };
+  }
 
-  const handleDecision = async (id: string, nextStatus: "DISETUJUI" | "DITOLAK") => {
-    setActionId(id);
-    setError("");
+  async function handleSaveQuota(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quotaUserId) return;
+    setSavingQuota(true);
     setNotice("");
+    setError("");
     try {
-      const res = await fetch("/api/hrd/cuti", {
+      const res = await fetch("/api/cuti", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status: nextStatus }),
+        body: JSON.stringify({
+          action: "ADJUST_QUOTA",
+          user_id: quotaUserId,
+          year: new Date().getFullYear(),
+          annual_quota: quotaAnnual,
+          used_days: quotaUsed,
+        }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Gagal memperbarui status");
-      setNotice(
-        nextStatus === "DISETUJUI"
-          ? "Pengajuan berhasil disetujui."
-          : "Pengajuan berhasil ditolak."
-      );
-      await fetchData();
+      if (!res.ok) throw new Error(json.error || "Gagal menyimpan kuota cuti.");
+      setNotice("Kuota cuti tahunan karyawan berhasil diperbarui.");
+      setQuotaOpen(false);
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memperbarui");
+      setError(err instanceof Error ? err.message : "Gagal menyimpan kuota.");
     } finally {
-      setActionId(null);
+      setSavingQuota(false);
     }
-  };
-
-  const handleDelete = async (r: LeaveRow) => {
-    if (!confirm(`Hapus pengajuan cuti ${r.employee_name}?`)) return;
-    try {
-      const res = await fetch(`/api/hrd/cuti?id=${encodeURIComponent(r.id)}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Gagal menghapus pengajuan");
-      setNotice("Pengajuan dihapus.");
-      await fetchData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menghapus");
-    }
-  };
-
-  const exportCsv = () => {
-    const headers = ["Karyawan", "Divisi", "Cabang", "Jenis", "Mulai", "Selesai", "Hari", "Alasan", "Status"];
-    const dataRows = filteredRows.map((r) => [
-      r.employee_name,
-      r.division || "-",
-      r.branch_name,
-      labelLeaveType(r.leave_type),
-      r.start_date,
-      r.end_date,
-      String(r.total_days),
-      r.reason || "",
-      r.status,
-    ]);
-    const csv = [headers, ...dataRows]
-      .map((line) => line.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `hrd-cuti-izin-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const computedDays = calcDays(form.start_date, form.end_date);
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#0B1F3A] tracking-tight">
-            Pengajuan Cuti & Izin
+          <h1 className="text-2xl font-bold text-[#0F1C2E] flex items-center gap-2">
+            <CalendarClock className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" />
+            Cuti &amp; Izin Karyawan (Terpusat Seluruh Divisi)
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Kelola pengajuan cuti tahunan, izin, sakit, dan lampiran surat dokter dengan persetujuan cepat.
+          <p className="text-sm text-slate-600 mt-0.5">
+            Satu sumber kebenaran pengajuan cuti seluruh divisi dengan approval 3 tahap (Manager Divisi &gt; Regional Head &gt; HRD).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={exportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            onClick={() => setQuotaOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0F1C2E] hover:bg-slate-50 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Sesuaikan Kuota Cuti
           </button>
           <button
             type="button"
-            onClick={() => {
-              setForm({
-                employee_id: "",
-                employee_name: "",
-                division: "",
-                branch_name: "Pusat",
-                leave_type: "CUTI_TAHUNAN",
-                start_date: today,
-                end_date: today,
-                reason: "",
-                attachment_url: "",
-              });
-              setModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132f57] cursor-pointer"
+            disabled={filteredRows.length === 0}
+            onClick={() => exportLeaveRequestsExcel(filteredRows)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Buat Pengajuan
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Export Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Buat Pengajuan
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800 flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} className="cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
       )}
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {notice}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 flex items-center justify-between">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} className="cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
       )}
 
-      {/* Panel Pengajuan Cuti Terpusat Seluruh Divisi (Approval 3 Tahap) */}
-      <CentralizedLeaveHrdPanel />
-
-      {/* Summary */}
+      {/* 4 Kartu KPI Terhubung Langsung ke employee_leave_requests */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
           <p className="text-xs font-semibold text-amber-800">Menunggu Approval</p>
-          <p className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">{summary.pending}</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">{loading ? "..." : kpi.pendingAll}</p>
+          <p className="text-[11px] font-semibold text-amber-900 mt-1 tabular-nums">
+            {kpi.pendingHrd} siap ACC Final HRD
+          </p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Disetujui</p>
-          <p className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">{summary.approved}</p>
+        <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold text-slate-600">Disetujui</p>
+          <p className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">{loading ? "..." : kpi.approvedCount}</p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Ditolak</p>
-          <p className="text-2xl font-bold text-rose-700 mt-1 tabular-nums">{summary.rejected}</p>
+        <div className="rounded-2xl border border-rose-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold text-slate-600">Ditolak / Revisi</p>
+          <p className="text-2xl font-bold text-rose-700 mt-1 tabular-nums">{loading ? "..." : kpi.rejectedOrRev}</p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">Total Hari Disetujui</p>
-          <p className="text-2xl font-bold text-[#0B1F3A] mt-1 tabular-nums">{summary.totalDays} hr</p>
+        <div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold text-slate-600">Total Hari Disetujui</p>
+          <p className="text-2xl font-bold text-[#0F1C2E] mt-1 tabular-nums">{loading ? "..." : kpi.totalApprovedDays} Hari</p>
         </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari karyawan / alasan..."
-                className="pl-8 pr-3 py-2 rounded-xl border border-slate-300 text-xs w-48 focus:ring-2 focus:ring-sky-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="inline-flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <select
-                aria-label="Filter Cabang"
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-                className="px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] cursor-pointer"
-              >
-                <option value="ALL">Semua Cabang</option>
-                <option value="Pusat">Pusat</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.name}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <select
-              aria-label="Filter Status"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F3A] cursor-pointer"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="MENUNGGU">Menunggu</option>
-              <option value="DISETUJUI">Disetujui</option>
-              <option value="DITOLAK">Ditolak</option>
-            </select>
-
-            <YearMonthFilter
-              year={year}
-              month={month}
-              onYearChange={setYear}
-              onMonthChange={setMonth}
-              idPrefix="hrd-cuti-period"
+      {/* 1 Tabel Utama Terpadu */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari No. Cuti, nama karyawan, divisi, alasan..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-sky-500 focus:outline-none"
             />
           </div>
 
-          <PageSizeSelect value={pagination.pageSize} onChange={pagination.setPageSize} id="hrd-cuti-page-size" />
+          <div className="flex flex-wrap items-center gap-2">
+            <YearMonthFilter
+              idPrefix="hrd-cuti"
+              year={yearFilter}
+              month={monthFilter}
+              onYearChange={setYearFilter}
+              onMonthChange={setMonthFilter}
+            />
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
+              <option value="ALL">Semua Status ({rows.length})</option>
+              <option value="PENDING_HRD">Siap ACC HRD ({kpi.pendingHrd})</option>
+              <option value="PENDING_ANY">Semua Menunggu ({kpi.pendingAll})</option>
+              <option value="PENDING_REGIONAL">Menunggu Regional</option>
+              <option value="PENDING_MANAGER">Menunggu Manager</option>
+              <option value="APPROVED">Disetujui Final</option>
+              <option value="REVISION">Revisi</option>
+              <option value="REJECTED">Ditolak</option>
+            </select>
+            <select value={divFilter} onChange={(e) => setDivFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer">
+              <option value="ALL">Semua Divisi</option>
+              {divisions.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} className="px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer">
+              <option value="ALL">Semua Cabang</option>
+              {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <PageSizeSelect id="hrd-cuti-pagesize" value={pagination.pageSize} onChange={pagination.setPageSize} />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+          <table className="w-full text-xs text-left whitespace-nowrap">
+            <thead className="bg-[#0F1C2E] text-white">
               <tr>
-                <th className="px-4 py-3 w-12">No</th>
-                <th className="px-4 py-3">Karyawan</th>
-                <th className="px-4 py-3">Divisi / Cabang</th>
-                <th className="px-4 py-3">Jenis</th>
-                <th className="px-4 py-3">Periode</th>
-                <th className="px-4 py-3 text-center">Hari</th>
-                <th className="px-4 py-3">Alasan & Lampiran</th>
-                <th className="px-4 py-3 text-center">Status</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
+                <th className="p-2.5">No</th>
+                <th className="p-2.5">No. Pengajuan</th>
+                <th className="p-2.5">Karyawan &amp; Divisi</th>
+                <th className="p-2.5">Jenis &amp; Periode</th>
+                <th className="p-2.5">Alasan</th>
+                <th className="p-2.5">Progress 3 Tahap</th>
+                <th className="p-2.5 text-center">Aksi HRD</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
-                    Memuat data pengajuan cuti...
-                  </td>
-                </tr>
-              ) : pagination.paginatedItems.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
-                    Belum ada pengajuan cuti atau izin pada filter ini.
-                  </td>
-                </tr>
+                <tr><td colSpan={7} className="p-6 text-center text-slate-500">Memuat data pengajuan cuti...</td></tr>
+              ) : filteredRows.length === 0 ? (
+                <tr><td colSpan={7} className="p-6 text-center text-slate-500">Belum ada pengajuan cuti pada filter ini.</td></tr>
               ) : (
                 pagination.paginatedItems.map((r, idx) => (
-                  <tr key={r.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 text-slate-500 tabular-nums">
-                      {pagination.startIndex + idx + 1}
+                  <tr key={r.id} className="border-b hover:bg-slate-50/70 align-top">
+                    <td className="p-2.5 tabular-nums">{pagination.startIndex + idx + 1}</td>
+                    <td className="p-2.5">
+                      <div className="font-mono font-bold text-[#0F1C2E]">{r.request_number}</div>
+                      <div className="text-[10px] text-slate-500">{r.regional}</div>
                     </td>
-                    <td className="px-4 py-3 font-semibold text-[#0B1F3A]">{r.employee_name}</td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {r.division || "-"} / {r.branch_name}
+                    <td className="p-2.5">
+                      <div className="font-bold text-[#0F1C2E]">{r.employee_name}</div>
+                      <div className="text-[11px] text-slate-500">{r.division} • {r.branch_name}</div>
                     </td>
-                    <td className="px-4 py-3 font-medium text-slate-700">
-                      {labelLeaveType(r.leave_type)}
+                    <td className="p-2.5">
+                      <div className="font-semibold text-sky-900">{r.leave_type} ({r.total_days} hari)</div>
+                      <div className="text-[11px] text-slate-500">{r.start_date} s/d {r.end_date}</div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap tabular-nums text-slate-600">
-                      {r.start_date} s/d {r.end_date}
+                    <td className="p-2.5 whitespace-normal max-w-[230px]">
+                      <div>{r.reason}</div>
+                      {r.pic_pengganti && <div className="text-[10px] text-slate-500 mt-0.5">PIC: {r.pic_pengganti}</div>}
+                      {r.revision_notes && <div className="text-[10px] text-rose-700 font-semibold mt-0.5">Catatan: {r.revision_notes}</div>}
                     </td>
-                    <td className="px-4 py-3 text-center font-bold text-[#0B1F3A] tabular-nums">
-                      {r.total_days} hr
+                    <td className="p-2.5">
+                      <ApprovalStepper
+                        status={r.approval_status}
+                        compact
+                        stage1Label={getStage1ManagerLabel({
+                          targetManagerRole: r.target_manager_role,
+                          requesterRole: r.employee_role,
+                          division: r.division,
+                        })}
+                      />
                     </td>
-                    <td className="px-4 py-3 text-slate-600 max-w-[220px]">
-                      <p className="truncate" title={r.reason || ""}>
-                        {r.reason || "-"}
-                      </p>
-                      {r.attachment_url && (
-                        <a
-                          href={r.attachment_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline mt-0.5"
-                        >
-                          <Paperclip className="w-3 h-3" /> Lihat Lampiran
-                        </a>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-semibold ${
-                          r.status === "DISETUJUI"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : r.status === "DITOLAK"
-                              ? "bg-rose-100 text-rose-800"
-                              : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="p-2.5 text-center">
                       <div className="inline-flex items-center gap-1">
-                        {r.status === "MENUNGGU" && (
+                        {r.attachment_url && (
+                          <a href={r.attachment_url} target="_blank" rel="noreferrer" className="px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200" title="Lihat Lampiran">
+                            <Eye className="w-3 h-3 inline" />
+                          </a>
+                        )}
+                        {r.approval_status === "PENDING_HRD" && (
                           <>
                             <button
                               type="button"
-                              disabled={actionId === r.id}
-                              onClick={() => handleDecision(r.id, "DISETUJUI")}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                              disabled={processingId === r.id}
+                              onClick={() => handleApproverAction(r.id, "APPROVE")}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
                             >
-                              <CheckCircle2 className="w-3 h-3" />
-                              Setujui
+                              <CheckCircle2 className="w-3 h-3" /> Approve Final
                             </button>
                             <button
                               type="button"
-                              disabled={actionId === r.id}
-                              onClick={() => handleDecision(r.id, "DITOLAK")}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                              disabled={processingId === r.id}
+                              onClick={() => { setActionModal({ row: r, mode: "REVISION" }); setActionNotes(""); }}
+                              className="px-2 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 font-semibold cursor-pointer"
                             >
-                              <XCircle className="w-3 h-3" />
+                              Revisi
+                            </button>
+                            <button
+                              type="button"
+                              disabled={processingId === r.id}
+                              onClick={() => { setActionModal({ row: r, mode: "REJECT" }); setActionNotes(""); }}
+                              className="px-2 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 font-semibold cursor-pointer"
+                            >
                               Tolak
                             </button>
                           </>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(r)}
-                          aria-label="Hapus pengajuan"
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {r.approval_status === "APPROVED" && (
+                          <button
+                            type="button"
+                            onClick={() => generateLeaveFormPdf(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F1C2E] text-white font-semibold hover:bg-[#192F4D] cursor-pointer"
+                          >
+                            <FileText className="w-3 h-3" /> PDF
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -522,145 +493,141 @@ export default function HrdCutiPage() {
           </table>
         </div>
 
-        <TablePaginationBar
-          currentPage={pagination.currentPage}
-          totalPages={pagination.totalPages}
-          totalItems={pagination.totalItems}
-          startIndex={pagination.startIndex}
-          endIndex={pagination.endIndex}
-          pageSize={pagination.pageSize}
-          onPageChange={pagination.setCurrentPage}
-        />
+        {!loading && (
+          <TablePaginationBar
+            currentPage={pagination.currentPage}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setCurrentPage}
+            className="px-0 pb-0"
+          />
+        )}
       </div>
 
-      {/* Modal Buat Pengajuan */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-[#0B1F3A]" />
-                <h2 className="text-base font-bold text-[#0B1F3A]">
-                  Buat Pengajuan Cuti / Izin
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                aria-label="Tutup"
-                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Modal Buat Pengajuan (Langsung ke employee_leave_requests) */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setCreateOpen(false)}>
+          <form onSubmit={handleCreateLeave} onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h2 className="text-sm font-bold text-[#0F1C2E]">Buat Pengajuan Cuti Baru</h2>
+              <button type="button" onClick={() => setCreateOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
-
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Jenis Cuti *</label>
+                <select value={createForm.leave_type} onChange={(e) => setCreateForm({ ...createForm, leave_type: e.target.value as typeof createForm.leave_type })} className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer">
+                  {LEAVE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Karyawan <span className="text-rose-600">*</span>
-                </label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Mulai *</label>
+                <input type="date" required value={createForm.start_date} onChange={(e) => setCreateForm({ ...createForm, start_date: e.target.value, end_date: e.target.value > createForm.end_date ? e.target.value : createForm.end_date })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Selesai *</label>
+                <input type="date" required min={createForm.start_date} value={createForm.end_date} onChange={(e) => setCreateForm({ ...createForm, end_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Alasan *</label>
+                <textarea rows={2} required value={createForm.reason} onChange={(e) => setCreateForm({ ...createForm, reason: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs" placeholder="Keperluan cuti / izin..." />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">PIC Pengganti (Opsional)</label>
+                <input type="text" value={createForm.pic_pengganti} onChange={(e) => setCreateForm({ ...createForm, pic_pengganti: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1"><Upload className="w-3 h-3" /> Lampiran</label>
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={handleUploadAttachment} className="w-full text-xs border rounded-xl p-1.5" />
+                {uploading && <span className="text-[10px] text-sky-700">Mengunggah...</span>}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" disabled={savingCreate || uploading} className="flex-1 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer">
+                {savingCreate ? "Menyimpan..." : "Kirim Pengajuan"}
+              </button>
+              <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 rounded-xl border text-xs cursor-pointer">Batal</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Revisi / Tolak */}
+      {actionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setActionModal(null)}>
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleApproverAction(actionModal.row.id, actionModal.mode, actionNotes);
+            }}
+            className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-sm font-bold text-[#0F1C2E]">
+              {actionModal.mode === "REVISION" ? "Catatan Revisi HRD" : "Alasan Penolakan HRD"} ({actionModal.row.request_number})
+            </h3>
+            <textarea rows={3} required minLength={3} value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} className="w-full px-3 py-2 rounded-xl border text-xs" placeholder="Tuliskan catatan untuk karyawan..." />
+            <div className="flex gap-2">
+              <button type="submit" disabled={Boolean(processingId)} className="flex-1 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold cursor-pointer">Simpan</button>
+              <button type="button" onClick={() => setActionModal(null)} className="px-4 py-2 rounded-xl border text-xs cursor-pointer">Batal</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Penyesuaian Kuota Cuti */}
+      {quotaOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={() => setQuotaOpen(false)}>
+          <form onSubmit={handleSaveQuota} onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h3 className="text-sm font-bold text-[#0F1C2E]">Sesuaikan Kuota Cuti Tahunan ({new Date().getFullYear()})</h3>
+              <button type="button" onClick={() => setQuotaOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Pilih Akun Karyawan *</label>
                 <select
                   required
-                  value={form.employee_id}
-                  onChange={(e) => handleSelectEmployee(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white cursor-pointer"
+                  value={quotaUserId}
+                  onChange={(e) => {
+                    const uid = e.target.value;
+                    setQuotaUserId(uid);
+                    const found = quotas.find((q) => q.user_id === uid);
+                    if (found) {
+                      setQuotaAnnual(found.annual_quota);
+                      setQuotaUsed(found.used_days);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
                 >
-                  <option value="">-- Pilih Karyawan Aktif --</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} ({emp.division} / {emp.branch_name})
+                  <option value="">-- Pilih Karyawan --</option>
+                  {quotas.map((q) => (
+                    <option key={q.user_id} value={q.user_id}>
+                      {q.full_name} ({q.role}) — Kuota {q.annual_quota} / Terpakai {q.used_days}
                     </option>
                   ))}
                 </select>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Jenis Pengajuan</label>
-                  <select
-                    value={form.leave_type}
-                    onChange={(e) => setForm({ ...form, leave_type: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white cursor-pointer"
-                  >
-                    {LEAVE_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Kuota Tahunan (Hari)</label>
+                  <NumericInput min={0} max={60} value={quotaAnnual} onValueChange={setQuotaAnnual} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Mulai</label>
-                  <input
-                    type="date"
-                    required
-                    value={form.start_date}
-                    onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Selesai</label>
-                  <input
-                    type="date"
-                    required
-                    min={form.start_date}
-                    value={form.end_date}
-                    onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Sudah Terpakai (Hari)</label>
+                  <NumericInput min={0} max={60} value={quotaUsed} onValueChange={setQuotaUsed} className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums" />
                 </div>
               </div>
-
-              <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-sky-800 font-semibold tabular-nums">
-                Durasi otomatis: {computedDays} hari kerja/kalender
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Alasan</label>
-                <textarea
-                  rows={2}
-                  value={form.reason}
-                  onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                  placeholder="Tuliskan keterangan cuti / izin..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Lampiran Surat Dokter / Bukti (Opsional)
-                </label>
-                <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 cursor-pointer font-semibold text-slate-700">
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploading ? "Mengunggah..." : form.attachment_url ? "Ganti Lampiran" : "Pilih File"}
-                  <input type="file" onChange={handleUploadAttachment} className="hidden" />
-                </label>
-                {form.attachment_url && (
-                  <p className="text-[11px] text-emerald-700 mt-1">
-                    Lampiran terunggah siap disimpan.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || uploading}
-                  className="px-4 py-2 rounded-xl bg-[#0B1F3A] text-white font-semibold hover:bg-[#132f57] disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? "Menyimpan..." : "Kirim Pengajuan"}
-                </button>
-              </div>
-            </form>
-          </div>
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" disabled={savingQuota || !quotaUserId} className="flex-1 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer">
+                {savingQuota ? "Menyimpan..." : "Simpan Kuota"}
+              </button>
+              <button type="button" onClick={() => setQuotaOpen(false)} className="px-4 py-2 rounded-xl border text-xs cursor-pointer">Batal</button>
+            </div>
+          </form>
         </div>
       )}
     </div>
