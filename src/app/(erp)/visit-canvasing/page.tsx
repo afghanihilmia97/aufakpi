@@ -1,24 +1,29 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MapPin,
   CheckCircle2,
-  Image as ImageIcon,
   X,
   Navigation,
   ExternalLink,
   Calendar,
-  ArrowUpRight,
+  Clock,
+  Briefcase,
+  UserCheck,
+  AlertTriangle,
+  Upload,
+  Pencil,
+  Trash2,
+  Send,
   Link2,
+  Image as ImageIcon,
 } from "lucide-react";
-import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
-import { TablePaginationBar } from "@/components/ui/TablePagination";
-import { useTablePagination } from "@/hooks/useTablePagination";
+import { invalidateCache } from "@/lib/client-cache";
 
 type VisitType = "VISIT" | "CANVASING";
 type VisitStatus = "TERJADWAL" | "SELESAI" | "BATAL";
-type DateQuickFilter = "ALL" | "TODAY" | "TOMORROW";
+type QuickTab = "ALL" | "MANAGER" | "MANDIRI" | "TERJADWAL" | "SELESAI";
 
 const VISIT_OUTCOMES = [
   "Minta Penawaran",
@@ -40,6 +45,7 @@ interface VisitItem {
   instansi: string;
   phone?: string | null;
   location: string;
+  tujuan_visit?: string | null;
   status: VisitStatus;
   notes?: string | null;
   proof_url?: string | null;
@@ -49,6 +55,8 @@ interface VisitItem {
   outcome?: VisitOutcome | null;
   follow_up_date?: string | null;
   pipeline_id?: string | null;
+  assigned_by_name?: string | null;
+  assigned_by_role?: string | null;
   sales?: { id: string; name: string; sales_code: string; regional_id: number } | null;
 }
 
@@ -66,7 +74,6 @@ interface PipelineOption {
   instansi: string;
   no_wha: string;
   tanggal_masuk: string;
-  kualifikasi?: string;
 }
 
 interface ViewerInfo {
@@ -75,25 +82,9 @@ interface ViewerInfo {
   full_name: string;
 }
 
-const STATUS_BADGE: Record<VisitStatus, string> = {
-  TERJADWAL: "bg-amber-100 text-amber-900 border-amber-200",
-  SELESAI: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  BATAL: "bg-rose-100 text-rose-800 border-rose-200",
-};
-
-const OUTCOME_BADGE: Record<VisitOutcome, string> = {
-  "Minta Penawaran": "bg-sky-100 text-sky-900 border-sky-200",
-  "Butuh Demo Mesin": "bg-indigo-100 text-indigo-900 border-indigo-200",
-  Negosiasi: "bg-amber-100 text-amber-900 border-amber-200",
-  "Closing / Deal": "bg-emerald-100 text-emerald-900 border-emerald-200",
-  "Belum Minat": "bg-slate-100 text-slate-700 border-slate-300",
-};
-
-function toLocalDateStr(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+function getTodayWib(): string {
+  const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
 }
 
 function formatCheckinTime(iso?: string | null): string {
@@ -103,698 +94,565 @@ function formatCheckinTime(iso?: string | null): string {
   return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 }
 
-export default function VisitCanvasingPage() {
+function isManagerTask(v: VisitItem): boolean {
+  return v.assigned_by_role === "MANAGER_SALES" || v.assigned_by_role === "ADMIN";
+}
+
+export default function ScheduleTugasVisitPage() {
   const [items, setItems] = useState<VisitItem[]>([]);
   const [salesList, setSalesList] = useState<SalesOption[]>([]);
   const [pipelineList, setPipelineList] = useState<PipelineOption[]>([]);
   const [viewer, setViewer] = useState<ViewerInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  const [filterDate, setFilterDate] = useState<DateQuickFilter>("ALL");
-  const [filterStatus, setFilterStatus] = useState<"ALL" | VisitStatus>("ALL");
-  const [filterType, setFilterType] = useState<"ALL" | VisitType>("ALL");
-  const [filterSalesId, setFilterSalesId] = useState<string>("ALL");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [checkingInId, setCheckingInId] = useState<string | null>(null);
-  const [syncingPipelineId, setSyncingPipelineId] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const [quickTab, setQuickTab] = useState<QuickTab>("ALL");
+  const [filterSalesId, setFilterSalesId] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  const todayStr = useMemo(() => toLocalDateStr(new Date()), []);
-  const tomorrowStr = useMemo(() => {
-    const t = new Date();
-    t.setDate(t.getDate() + 1);
-    return toLocalDateStr(t);
-  }, []);
+  const todayStr = useMemo(() => getTodayWib(), []);
 
-  const emptyForm = {
-    sales_id: "",
-    visit_date: todayStr,
-    visit_time: "09:00",
-    visit_type: "VISIT" as VisitType,
-    customer_name: "",
-    instansi: "",
-    phone: "",
-    location: "",
-    status: "TERJADWAL" as VisitStatus,
-    outcome: "" as "" | VisitOutcome,
-    follow_up_date: "",
-    pipeline_id: "",
-    notes: "",
-    proof_url: "",
-  };
+  const emptyForm = useMemo(
+    () => ({
+      sales_id: "",
+      visit_date: todayStr,
+      visit_time: "09:00",
+      visit_type: "VISIT" as VisitType,
+      customer_name: "",
+      instansi: "",
+      phone: "",
+      location: "",
+      tujuan_visit: "",
+      pipeline_id: "",
+      notes: "",
+    }),
+    [todayStr]
+  );
   const [form, setForm] = useState(emptyForm);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 200);
-    return () => clearTimeout(t);
-  }, [search]);
+  // Modal Check-In GPS & Selesaikan Visit
+  const [checkinTarget, setCheckinTarget] = useState<VisitItem | null>(null);
+  const [checkinGps, setCheckinGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [checkinGpsStatus, setCheckinGpsStatus] = useState<"idle" | "loading" | "ok" | "denied">("idle");
+  const [checkinOutcome, setCheckinOutcome] = useState<"" | VisitOutcome>("Minta Penawaran");
+  const [checkinNotes, setCheckinNotes] = useState("");
+  const [checkinFollowUp, setCheckinFollowUp] = useState("");
+  const [checkinProofUrl, setCheckinProofUrl] = useState("");
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [completing, setCompleting] = useState(false);
 
-  useEffect(() => {
-    if (!previewUrl) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setPreviewUrl(null);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewUrl]);
-
-  async function loadData(bypass = false) {
-    const cacheKey = `visits:${filterSalesId}`;
-    setLoadError("");
-    if (!bypass) {
-      const cached = getCached<{
-        data: VisitItem[];
-        viewer?: ViewerInfo;
-        sales?: SalesOption[];
-        pipelines?: PipelineOption[];
-      }>(cacheKey);
-      if (cached) {
-        setItems(cached.data || []);
-        if (cached.viewer) setViewer(cached.viewer);
-        if (cached.sales) setSalesList(cached.sales);
-        if (cached.pipelines) setPipelineList(cached.pipelines);
-        setLoading(false);
-      } else {
-        setLoading(true);
-      }
-    } else {
-      invalidateCache("visits:");
-      setLoading(true);
-    }
-
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
     try {
       const qs = new URLSearchParams();
       if (filterSalesId !== "ALL") qs.set("salesId", filterSalesId);
       const qSuffix = qs.toString() ? `?${qs.toString()}` : "";
 
       const [vRes, sRes, pRes] = await Promise.all([
-        fetch(`/api/visit-canvasing${qSuffix}`),
-        fetch("/api/sales"),
-        fetch(`/api/pipeline${qSuffix}`),
+        fetch(`/api/visit-canvasing${qSuffix}`, { cache: "no-store" }),
+        fetch("/api/sales", { cache: "no-store" }),
+        fetch(`/api/pipeline${qSuffix}`, { cache: "no-store" }),
       ]);
-
-      const [vJson, sJson, pJson] = await Promise.all([
-        vRes.json(),
-        sRes.json(),
-        pRes.json(),
-      ]);
-
-      if (!vRes.ok) {
-        setLoadError(vJson.error || "Gagal memuat data kunjungan.");
-      }
+      const [vJson, sJson, pJson] = await Promise.all([vRes.json(), sRes.json(), pRes.json()]);
+      if (!vRes.ok) throw new Error(vJson.error || "Gagal memuat jadwal visit.");
 
       const loadedSales: SalesOption[] = sJson.data || [];
-      const loadedPipelines: PipelineOption[] = pRes.ok ? pJson.data || [] : [];
-
       setItems(vJson.data || []);
       if (vJson.viewer) setViewer(vJson.viewer);
       setSalesList(loadedSales);
-      setPipelineList(loadedPipelines);
+      setPipelineList(pRes.ok ? pJson.data || [] : []);
       if (!form.sales_id && loadedSales[0]?.id) {
         setForm((prev) => ({ ...prev, sales_id: loadedSales[0].id }));
       }
-      setCached(cacheKey, {
-        data: vJson.data || [],
-        viewer: vJson.viewer,
-        sales: loadedSales,
-        pipelines: loadedPipelines,
-      });
-    } catch {
-      setLoadError("Koneksi terganggu saat memuat data kunjungan.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Terjadi kesalahan memuat data.");
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterSalesId]);
 
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const isManagerOrAdmin = viewer?.role === "MANAGER_SALES" || viewer?.role === "ADMIN";
+  const canCreateOrEdit = viewer?.role === "SALES" || isManagerOrAdmin;
+
   const availablePipelines = useMemo(() => {
-    if (viewer?.role === "ADMIN" && form.sales_id) {
+    if (isManagerOrAdmin && form.sales_id) {
       const matched = pipelineList.filter((p) => p.sales_id === form.sales_id);
       return matched.length > 0 ? matched : pipelineList;
     }
     return pipelineList;
-  }, [pipelineList, viewer?.role, form.sales_id]);
+  }, [pipelineList, isManagerOrAdmin, form.sales_id]);
 
-  function handleSelectPipeline(pipelineId: string) {
-    if (!pipelineId) {
+  function handleSelectPipeline(pid: string) {
+    const p = pipelineList.find((x) => x.id === pid);
+    if (!p) {
       setForm((prev) => ({ ...prev, pipeline_id: "" }));
       return;
     }
-    const found = pipelineList.find((p) => p.id === pipelineId);
-    if (!found) return;
     setForm((prev) => ({
       ...prev,
-      pipeline_id: found.id,
-      customer_name: found.nama || prev.customer_name,
-      instansi: found.instansi || prev.instansi,
-      phone: found.no_wha || prev.phone,
-      ...(viewer?.role === "ADMIN" && found.sales_id ? { sales_id: found.sales_id } : {}),
+      pipeline_id: p.id,
+      customer_name: p.nama || prev.customer_name,
+      instansi: p.instansi || prev.instansi,
+      phone: p.no_wha || prev.phone,
     }));
-  }
-
-  async function handleProofUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setStatusMsg("");
-    setErrorMsg("");
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setForm((prev) => ({ ...prev, proof_url: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah foto bukti kunjungan.");
-      }
-    } catch {
-      setErrorMsg("Gagal mengunggah foto bukti kunjungan.");
-    } finally {
-      setUploading(false);
-    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    setStatusMsg("");
     setErrorMsg("");
+    setStatusMsg("");
     try {
       const url = editingId ? `/api/visit-canvasing/${editingId}` : "/api/visit-canvasing";
       const method = editingId ? "PATCH" : "POST";
-      const payload = {
-        visit_date: form.visit_date,
-        visit_time: form.visit_time.slice(0, 5),
-        visit_type: form.visit_type,
-        customer_name: form.customer_name,
-        instansi: form.instansi || "Pribadi",
-        phone: form.phone || null,
-        location: form.location,
-        status: form.status,
-        outcome: form.outcome || null,
-        follow_up_date: form.follow_up_date || null,
-        pipeline_id: form.pipeline_id || null,
-        notes: form.notes || null,
-        proof_url: form.proof_url || null,
-        ...(viewer?.role === "ADMIN" && form.sales_id ? { sales_id: form.sales_id } : {}),
+      const bodyPayload = {
+        ...form,
+        instansi: form.instansi.trim() || "Pribadi",
+        sales_id: isManagerOrAdmin ? form.sales_id : undefined,
       };
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(bodyPayload),
       });
       const json = await res.json();
-      if (res.ok) {
-        setStatusMsg(editingId ? "Jadwal kunjungan berhasil diperbarui." : "Jadwal kunjungan berhasil disimpan.");
-        setEditingId(null);
-        setForm({ ...emptyForm, sales_id: form.sales_id });
-        loadData(true);
-      } else {
-        setErrorMsg(json.error || "Gagal menyimpan jadwal kunjungan.");
-      }
-    } catch {
-      setErrorMsg("Terjadi kesalahan jaringan saat menyimpan jadwal.");
+      if (!res.ok) throw new Error(json.error || "Gagal menyimpan jadwal visit.");
+
+      invalidateCache("visits:");
+      setEditingId(null);
+      setForm({ ...emptyForm, sales_id: form.sales_id });
+      setStatusMsg(
+        editingId
+          ? "Jadwal visit berhasil diperbarui."
+          : isManagerOrAdmin
+            ? "Tugas visit berhasil dibuat & notifikasi lonceng telah dikirim ke Sales terkait."
+            : "Jadwal visit mandiri berhasil disimpan."
+      );
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menyimpan jadwal.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleCheckInGps(id: string) {
-    setStatusMsg("");
-    setErrorMsg("");
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setErrorMsg("Browser atau perangkat ini tidak mendukung GPS Geolocation.");
-      return;
-    }
-
-    setCheckingInId(id);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await fetch(`/api/visit-canvasing/${id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              checkin_lat: pos.coords.latitude,
-              checkin_lng: pos.coords.longitude,
-              checkin_at: new Date().toISOString(),
-              status: "SELESAI",
-            }),
-          });
-          const json = await res.json();
-          if (res.ok) {
-            setStatusMsg("Check-In GPS berhasil disimpan dan status diubah menjadi SELESAI.");
-            loadData(true);
-          } else {
-            setErrorMsg(json.error || "Gagal menyimpan koordinat Check-In GPS.");
-          }
-        } catch {
-          setErrorMsg("Gagal mengirim data Check-In GPS ke server.");
-        } finally {
-          setCheckingInId(null);
-        }
-      },
-      (geoErr) => {
-        setCheckingInId(null);
-        if (geoErr.code === geoErr.PERMISSION_DENIED) {
-          setErrorMsg("Izin lokasi ditolak. Aktifkan izin GPS pada browser lalu coba lagi.");
-        } else if (geoErr.code === geoErr.POSITION_UNAVAILABLE) {
-          setErrorMsg("Lokasi GPS tidak tersedia. Pastikan layanan lokasi perangkat aktif.");
-        } else if (geoErr.code === geoErr.TIMEOUT) {
-          setErrorMsg("Waktu pencarian sinyal GPS habis. Coba lagi di area terbuka.");
-        } else {
-          setErrorMsg("Gagal mengambil lokasi GPS.");
-        }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
-  }
-
-  async function handleMarkDone(id: string) {
-    setStatusMsg("");
-    setErrorMsg("");
-    const res = await fetch(`/api/visit-canvasing/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "SELESAI" }),
+  function startEdit(v: VisitItem) {
+    setEditingId(v.id);
+    setForm({
+      sales_id: v.sales_id,
+      visit_date: v.visit_date,
+      visit_time: (v.visit_time || "09:00").slice(0, 5),
+      visit_type: v.visit_type,
+      customer_name: v.customer_name,
+      instansi: v.instansi,
+      phone: v.phone || "",
+      location: v.location,
+      tujuan_visit: v.tujuan_visit || "",
+      pipeline_id: v.pipeline_id || "",
+      notes: v.notes || "",
     });
-    if (res.ok) {
-      setStatusMsg("Status kunjungan ditandai SELESAI.");
-      loadData(true);
-    } else {
-      const json = await res.json().catch(() => ({}));
-      setErrorMsg(json.error || "Gagal memperbarui status kunjungan.");
-    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function handlePushToPipeline(it: VisitItem) {
-    setSyncingPipelineId(it.id);
-    setStatusMsg("");
+  async function handleCancelVisit(v: VisitItem) {
+    if (!window.confirm(`Batalkan jadwal visit ke "${v.customer_name}" (${v.instansi})?`)) return;
     setErrorMsg("");
     try {
-      const cleanPhone = (it.phone || "").trim();
-      const noWha = cleanPhone.length >= 6 ? cleanPhone : "Belum ada WA";
-      const kualifikasi =
-        it.outcome === "Closing / Deal" || it.outcome === "Negosiasi"
-          ? "HOT"
-          : it.outcome === "Minta Penawaran" || it.outcome === "Butuh Demo Mesin"
-            ? "WARM"
-            : "COLD";
-      const nurturing =
-        it.outcome === "Minta Penawaran"
-          ? "Kirim Penawaran"
-          : it.outcome === "Negosiasi"
-            ? "Penawaran Final"
-            : "Follow Up";
-      const painPoin = `[${it.visit_type}] ${it.location}${it.notes ? ` - ${it.notes}` : ""}`.slice(0, 1000);
-
-      const createRes = await fetch("/api/pipeline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sales_id: it.sales_id,
-          tanggal_masuk: it.visit_date,
-          waktu: String(it.visit_time || "09:00").slice(0, 5),
-          nama: it.customer_name,
-          instansi: it.instansi || "Pribadi",
-          no_wha: noWha,
-          sumber_lead: it.visit_type === "CANVASING" ? "Canvasing Lapangan" : "Visit Prospek",
-          minat: "Beli",
-          prospektif: it.outcome === "Belum Minat" ? "Non Prospek" : "Prospek",
-          kualifikasi,
-          nurturing,
-          pain_poin: painPoin,
-          proof_url: it.proof_url || "",
-        }),
-      });
-      const createJson = await createRes.json();
-      if (!createRes.ok || !createJson.data?.id) {
-        setErrorMsg(createJson.error || "Gagal memasukkan kunjungan ke Pipeline Sales.");
-        return;
-      }
-
-      const patchRes = await fetch(`/api/visit-canvasing/${it.id}`, {
+      const res = await fetch(`/api/visit-canvasing/${v.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pipeline_id: createJson.data.id }),
+        body: JSON.stringify({ status: "BATAL" }),
       });
-      const patchJson = await patchRes.json();
-      if (!patchRes.ok) {
-        setErrorMsg(patchJson.error || "Pipeline berhasil dibuat, tetapi gagal menautkan ID ke kunjungan.");
-        return;
-      }
-
-      invalidateCache("pipeline:");
-      setStatusMsg(`Prospek "${it.customer_name}" berhasil dimasukkan ke Pipeline Sales.`);
-      loadData(true);
-    } catch {
-      setErrorMsg("Terjadi kesalahan jaringan saat sinkron ke Pipeline Sales.");
-    } finally {
-      setSyncingPipelineId(null);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Gagal membatalkan jadwal.");
+      setStatusMsg(`Jadwal visit ke ${v.customer_name} dibatalkan.`);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal membatalkan.");
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!window.confirm("Hapus jadwal kunjungan ini?")) return;
-    setStatusMsg("");
+  async function handleDelete(v: VisitItem) {
+    if (!window.confirm(`Hapus permanen jadwal visit "${v.customer_name}"?`)) return;
     setErrorMsg("");
-    const res = await fetch(`/api/visit-canvasing/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setStatusMsg("Jadwal kunjungan dihapus.");
-      loadData(true);
-    } else {
-      const json = await res.json().catch(() => ({}));
-      setErrorMsg(json.error || "Gagal menghapus jadwal kunjungan.");
+    try {
+      const res = await fetch(`/api/visit-canvasing/${v.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || "Gagal menghapus jadwal.");
+      }
+      setStatusMsg("Jadwal visit berhasil dihapus.");
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menghapus.");
     }
   }
 
-  const counts = useMemo(() => {
-    let scheduled = 0;
-    let done = 0;
-    let canvasing = 0;
-    let today = 0;
-    let tomorrow = 0;
-    for (const it of items) {
-      if (it.status === "TERJADWAL") scheduled++;
-      else if (it.status === "SELESAI") done++;
-      if (it.visit_type === "CANVASING") canvasing++;
-      if (it.visit_date === todayStr) today++;
-      else if (it.visit_date === tomorrowStr) tomorrow++;
+  function openCheckinModal(v: VisitItem) {
+    setCheckinTarget(v);
+    setCheckinOutcome(v.outcome || "Minta Penawaran");
+    setCheckinNotes(v.notes || "");
+    setCheckinFollowUp(v.follow_up_date || "");
+    setCheckinProofUrl(v.proof_url || "");
+    setCheckinGps(null);
+
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      setCheckinGpsStatus("loading");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCheckinGps({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          setCheckinGpsStatus("ok");
+        },
+        () => {
+          setCheckinGps(null);
+          setCheckinGpsStatus("denied");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      );
+    } else {
+      setCheckinGpsStatus("denied");
     }
-    return { total: items.length, scheduled, done, canvasing, today, tomorrow };
-  }, [items, todayStr, tomorrowStr]);
+  }
+
+  async function handleProofUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingProof(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const json = await res.json();
+      if (res.ok && json.url) setCheckinProofUrl(json.url);
+    } finally {
+      setUploadingProof(false);
+    }
+  }
+
+  async function handleConfirmCheckin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!checkinTarget) return;
+    setCompleting(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const res = await fetch(`/api/visit-canvasing/${checkinTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "SELESAI",
+          checkin_at: new Date().toISOString(),
+          checkin_lat: checkinGps?.lat ?? null,
+          checkin_lng: checkinGps?.lng ?? null,
+          outcome: checkinOutcome || null,
+          notes: checkinNotes.trim() || null,
+          follow_up_date: checkinFollowUp || null,
+          proof_url: checkinProofUrl || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Gagal menyelesaikan visit.");
+
+      setCheckinTarget(null);
+      setStatusMsg(
+        checkinTarget.pipeline_id
+          ? `Visit ke ${checkinTarget.customer_name} selesai & otomatis tercatat ke Riwayat Activity Pipeline.`
+          : `Visit ke ${checkinTarget.customer_name} berhasil diselesaikan.`
+      );
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menyelesaikan visit.");
+    } finally {
+      setCompleting(false);
+    }
+  }
+
+  const tabCounts = useMemo(() => {
+    const manager = items.filter((v) => isManagerTask(v)).length;
+    const mandiri = items.length - manager;
+    const terjadwal = items.filter((v) => v.status === "TERJADWAL").length;
+    const selesai = items.filter((v) => v.status === "SELESAI").length;
+    return { all: items.length, manager, mandiri, terjadwal, selesai };
+  }, [items]);
 
   const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    return items.filter((it) => {
-      if (filterDate === "TODAY" && it.visit_date !== todayStr) return false;
-      if (filterDate === "TOMORROW" && it.visit_date !== tomorrowStr) return false;
-      if (filterStatus !== "ALL" && it.status !== filterStatus) return false;
-      if (filterType !== "ALL" && it.visit_type !== filterType) return false;
+    const q = search.trim().toLowerCase();
+    return items.filter((v) => {
+      if (quickTab === "MANAGER" && !isManagerTask(v)) return false;
+      if (quickTab === "MANDIRI" && isManagerTask(v)) return false;
+      if (quickTab === "TERJADWAL" && v.status !== "TERJADWAL") return false;
+      if (quickTab === "SELESAI" && v.status !== "SELESAI") return false;
       if (q) {
-        return `${it.customer_name} ${it.instansi} ${it.location} ${it.notes || ""} ${it.outcome || ""} ${it.sales?.name || ""}`
-          .toLowerCase()
-          .includes(q);
+        const match =
+          (v.customer_name || "").toLowerCase().includes(q) ||
+          (v.instansi || "").toLowerCase().includes(q) ||
+          (v.location || "").toLowerCase().includes(q) ||
+          (v.tujuan_visit || "").toLowerCase().includes(q) ||
+          (v.notes || "").toLowerCase().includes(q) ||
+          (v.sales?.name || "").toLowerCase().includes(q);
+        if (!match) return false;
       }
       return true;
     });
-  }, [items, filterDate, todayStr, tomorrowStr, filterStatus, filterType, debouncedSearch]);
+  }, [items, quickTab, search]);
 
-  const pagination = useTablePagination(filtered, 20);
+  // Pengelompokan rapi: Hari Ini & Terlewat, Mendatang, Riwayat / Selesai
+  const grouped = useMemo(() => {
+    const todayAndOverdue: VisitItem[] = [];
+    const upcoming: VisitItem[] = [];
+    const history: VisitItem[] = [];
 
-  const canEdit = viewer?.role === "SALES" || viewer?.role === "ADMIN";
-  const isSalesRole = viewer?.role === "SALES";
+    for (const v of filtered) {
+      if (v.status === "SELESAI" || v.status === "BATAL") {
+        history.push(v);
+      } else if (v.visit_date <= todayStr) {
+        todayAndOverdue.push(v);
+      } else {
+        upcoming.push(v);
+      }
+    }
+
+    todayAndOverdue.sort((a, b) => `${a.visit_date} ${a.visit_time}`.localeCompare(`${b.visit_date} ${b.visit_time}`));
+    upcoming.sort((a, b) => `${a.visit_date} ${a.visit_time}`.localeCompare(`${b.visit_date} ${b.visit_time}`));
+    history.sort((a, b) => `${b.visit_date} ${b.visit_time}`.localeCompare(`${a.visit_date} ${a.visit_time}`));
+
+    return { todayAndOverdue, upcoming, history };
+  }, [filtered, todayStr]);
+
+  function renderVisitCard(v: VisitItem) {
+    const overdue = v.status === "TERJADWAL" && v.visit_date < todayStr;
+    const fromManager = isManagerTask(v);
+
+    return (
+      <div
+        key={v.id}
+        className={`rounded-2xl border p-4 bg-white shadow-sm transition space-y-3 ${
+          overdue
+            ? "border-rose-300 bg-rose-50/30"
+            : fromManager
+              ? "border-sky-200"
+              : "border-slate-200"
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {overdue ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                  <AlertTriangle className="w-3 h-3" />
+                  TERLEWAT / OVERDUE
+                </span>
+              ) : v.status === "TERJADWAL" ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900 border border-sky-200">
+                  <Calendar className="w-3 h-3" />
+                  TERJADWAL
+                </span>
+              ) : v.status === "SELESAI" ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3" />
+                  SELESAI
+                </span>
+              ) : (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  DIBATALKAN
+                </span>
+              )}
+
+              {fromManager ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0F1C2E] text-white">
+                  <Briefcase className="w-3 h-3 text-[#00A8E8]" />
+                  Tugas Manager{v.assigned_by_name ? ` (${v.assigned_by_name})` : ""}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                  <UserCheck className="w-3 h-3" />
+                  Jadwal Mandiri
+                </span>
+              )}
+
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                {v.visit_type}
+              </span>
+
+              {v.pipeline_id && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <Link2 className="w-3 h-3" /> Terhubung Pipeline
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-2 pt-0.5">
+              <h3 className="text-sm font-bold text-[#0F1C2E]">{v.customer_name}</h3>
+              <span className="text-xs font-semibold text-slate-500">• {v.instansi}</span>
+              {v.sales?.name && (
+                <span className="text-xs font-bold text-[#00A8E8]">Sales: {v.sales.name}</span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1 font-semibold text-[#0F1C2E]">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                {v.visit_date}
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                {(v.visit_time || "09:00").slice(0, 5)} WIB
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                {v.location}
+              </span>
+            </div>
+
+            {v.tujuan_visit && (
+              <p className="text-xs text-slate-700">
+                <strong className="text-[#0F1C2E]">Tujuan:</strong> {v.tujuan_visit}
+              </p>
+            )}
+
+            {v.status === "SELESAI" && (
+              <div className="mt-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  {v.outcome && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-700 text-white text-[11px] font-bold">
+                      Hasil: {v.outcome}
+                    </span>
+                  )}
+                  {v.checkin_at && (
+                    <span className="text-emerald-900 font-semibold">
+                      Check-In: {formatCheckinTime(v.checkin_at)} WIB
+                    </span>
+                  )}
+                  {v.checkin_lat !== null && v.checkin_lat !== undefined && v.checkin_lng !== null && v.checkin_lng !== undefined && (
+                    <a
+                      href={`https://maps.google.com/?q=${v.checkin_lat},${v.checkin_lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[#0284C7] font-bold hover:underline"
+                    >
+                      <Navigation className="w-3 h-3" /> Titik GPS <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  {v.proof_url && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewUrl(v.proof_url!)}
+                      className="inline-flex items-center gap-1 text-[#0F1C2E] font-bold hover:underline cursor-pointer"
+                    >
+                      <ImageIcon className="w-3 h-3" /> Lihat Foto
+                    </button>
+                  )}
+                </div>
+                {v.notes && <p className="text-slate-700">{v.notes}</p>}
+                {v.follow_up_date && (
+                  <p className="text-[11px] font-semibold text-sky-800">
+                    Jadwal Follow-Up Berikutnya: {v.follow_up_date}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {v.status !== "SELESAI" && v.notes && (
+              <p className="text-xs text-slate-500">Catatan: {v.notes}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {v.status === "TERJADWAL" && canCreateOrEdit && (
+              <button
+                type="button"
+                onClick={() => openCheckinModal(v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                Check-In GPS &amp; Selesaikan Visit
+              </button>
+            )}
+            {canCreateOrEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => startEdit(v)}
+                  title="Edit / Reschedule"
+                  className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-[#00A8E8] hover:bg-sky-50 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                {v.status === "TERJADWAL" && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelVisit(v)}
+                    className="px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDelete(v)}
+                  title="Hapus"
+                  className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#0B1F3A] flex items-center gap-2">
-          <MapPin className="w-6 h-6 text-sky-600" aria-hidden="true" /> Visit &amp; Canvasing Sales
-        </h1>
-        <p className="text-sm text-slate-600">
-          Jadwalkan kunjungan prospek &amp; canvasing lapangan harian lengkap dengan Check-In GPS, hasil kunjungan, follow-up, dan sinkron Pipeline Sales.
-        </p>
-      </div>
-
-      {/* Ringkasan Jadwal */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs text-slate-600">Total Jadwal</div>
-          <div className="text-2xl font-extrabold text-[#0B1F3A] mt-0.5">{counts.total}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-amber-200 p-4">
-          <div className="text-xs text-amber-800 font-semibold">Terjadwal</div>
-          <div className="text-2xl font-extrabold text-amber-800 mt-0.5">{counts.scheduled}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-emerald-200 p-4">
-          <div className="text-xs text-emerald-800 font-semibold">Selesai Dikunjungi</div>
-          <div className="text-2xl font-extrabold text-emerald-800 mt-0.5">{counts.done}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-sky-200 p-4">
-          <div className="text-xs text-sky-800 font-semibold">Canvasing Lapangan</div>
-          <div className="text-2xl font-extrabold text-sky-800 mt-0.5">{counts.canvasing}</div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0F1C2E]">Schedule Tugas Visit &amp; Canvasing</h1>
+          <p className="text-sm text-slate-500">
+            {isManagerOrAdmin
+              ? "Buat penugasan visit ke tim Sales (otomatis kirim notifikasi lonceng) & pantau realisasi Check-In GPS."
+              : "Kelola jadwal visit mandiri maupun tugas visit dari Manager Sales lengkap dengan Check-In GPS."}
+          </p>
         </div>
       </div>
 
-      {/* Banner Notifikasi / Error */}
-      {(statusMsg || errorMsg || loadError) && (
-        <div className="space-y-2">
-          {statusMsg && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
-              <span>{statusMsg}</span>
-              <button
-                type="button"
-                onClick={() => setStatusMsg("")}
-                aria-label="Tutup pesan sukses"
-                className="p-1 rounded hover:bg-emerald-100 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {(errorMsg || loadError) && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 flex items-center justify-between gap-2">
-              <span>{errorMsg || loadError}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg("");
-                  setLoadError("");
-                }}
-                aria-label="Tutup pesan error"
-                className="p-1 rounded hover:bg-rose-100 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold">
+          {errorMsg}
+        </div>
+      )}
+      {statusMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-semibold">
+          {statusMsg}
         </div>
       )}
 
-      {/* Form Penjadwalan */}
-      {canEdit && (
-        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      {/* Form Buat Jadwal Mandiri / Penugasan Manager */}
+      {canCreateOrEdit && (
+        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#0B1F3A]">
-              {editingId ? "Edit Jadwal Kunjungan" : "Jadwalkan Visit / Canvasing Baru"}
+            <h2 className="text-sm font-bold text-[#0F1C2E] flex items-center gap-2">
+              {isManagerOrAdmin ? (
+                <Briefcase className="w-4 h-4 text-[#00A8E8]" />
+              ) : (
+                <Calendar className="w-4 h-4 text-[#00A8E8]" />
+              )}
+              {editingId
+                ? "Edit / Reschedule Jadwal Visit"
+                : isManagerOrAdmin
+                  ? "Buat Penugasan Visit ke Sales (Kirim Notifikasi)"
+                  : "Buat Jadwal Visit Mandiri"}
             </h2>
-            {form.pipeline_id && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
-                <Link2 className="w-3 h-3" aria-hidden="true" /> Terhubung ke Pipeline Sales
-              </span>
-            )}
-          </div>
-
-          {/* Tarik dari Pipeline Sales */}
-          <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3">
-            <label htmlFor="pipeline-picker" className="block text-[11px] font-semibold text-[#0B1F3A] mb-1">
-              Tarik dari Pipeline Sales (Opsional)
-            </label>
-            <select
-              id="pipeline-picker"
-              value={form.pipeline_id}
-              onChange={(e) => handleSelectPipeline(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white cursor-pointer"
-            >
-              <option value="">Pilih prospek dari Pipeline untuk isi otomatis PIC, Instansi, dan No. WA...</option>
-              {availablePipelines.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nama} ({p.instansi}) {p.no_wha ? `- ${p.no_wha}` : ""} [{p.tanggal_masuk}]
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {!isSalesRole && (
-              <div>
-                <label htmlFor="visit-sales" className="block text-[11px] font-semibold text-slate-600 mb-1">Sales</label>
-                <select
-                  id="visit-sales"
-                  value={form.sales_id}
-                  onChange={(e) => setForm({ ...form, sales_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-                >
-                  {salesList.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.sales_code})</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div>
-              <label htmlFor="visit-date" className="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Kunjungan</label>
-              <input
-                id="visit-date"
-                type="date"
-                required
-                value={form.visit_date}
-                onChange={(e) => setForm({ ...form, visit_date: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label htmlFor="visit-time" className="block text-[11px] font-semibold text-slate-600 mb-1">Jam</label>
-              <input
-                id="visit-time"
-                type="time"
-                required
-                value={form.visit_time}
-                onChange={(e) => setForm({ ...form, visit_time: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label htmlFor="visit-type" className="block text-[11px] font-semibold text-slate-600 mb-1">Jenis Aktivitas</label>
-              <select
-                id="visit-type"
-                value={form.visit_type}
-                onChange={(e) => setForm({ ...form, visit_type: e.target.value as VisitType })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
-              >
-                <option value="VISIT">Visit Prospek</option>
-                <option value="CANVASING">Canvasing Lapangan</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="visit-status" className="block text-[11px] font-semibold text-slate-600 mb-1">Status</label>
-              <select
-                id="visit-status"
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as VisitStatus })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
-              >
-                <option value="TERJADWAL">Terjadwal</option>
-                <option value="SELESAI">Selesai</option>
-                <option value="BATAL">Batal</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="visit-customer" className="block text-[11px] font-semibold text-slate-600 mb-1">Nama PIC / Customer</label>
-              <input
-                id="visit-customer"
-                type="text"
-                required
-                placeholder="Nama customer / PIC"
-                value={form.customer_name}
-                onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label htmlFor="visit-instansi" className="block text-[11px] font-semibold text-slate-600 mb-1">Instansi / Perusahaan / Toko</label>
-              <input
-                id="visit-instansi"
-                type="text"
-                required
-                placeholder="Contoh: CV Maju Jaya / Fotocopy Berkah"
-                value={form.instansi}
-                onChange={(e) => setForm({ ...form, instansi: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label htmlFor="visit-phone" className="block text-[11px] font-semibold text-slate-600 mb-1">No. WA / Telp (Opsional)</label>
-              <input
-                id="visit-phone"
-                type="text"
-                placeholder="0812..."
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label htmlFor="visit-outcome" className="block text-[11px] font-semibold text-slate-600 mb-1">Hasil Kunjungan (Outcome)</label>
-              <select
-                id="visit-outcome"
-                value={form.outcome}
-                onChange={(e) => setForm({ ...form, outcome: e.target.value as "" | VisitOutcome })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-              >
-                <option value="">Pilih hasil kunjungan (opsional)</option>
-                {VISIT_OUTCOMES.map((out) => (
-                  <option key={out} value={out}>{out}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="visit-followup" className="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Follow-Up (Opsional)</label>
-              <input
-                id="visit-followup"
-                type="date"
-                value={form.follow_up_date}
-                onChange={(e) => setForm({ ...form, follow_up_date: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="visit-location" className="block text-[11px] font-semibold text-slate-600 mb-1">Alamat / Lokasi Kunjungan</label>
-              <input
-                id="visit-location"
-                type="text"
-                required
-                placeholder="Contoh: Jl. Ahmad Yani No. 12, Bekasi"
-                value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="visit-notes" className="block text-[11px] font-semibold text-slate-600 mb-1">Tujuan / Hasil Kunjungan</label>
-              <input
-                id="visit-notes"
-                type="text"
-                placeholder="Demo mesin, antar penawaran, follow-up PO, dll..."
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="visit-proof" className="block text-[11px] font-semibold text-slate-600 mb-1">Foto Bukti Kunjungan (JPG/PNG/WebP/PDF)</label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="visit-proof"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,.pdf"
-                  onChange={handleProofUpload}
-                  className="text-xs w-full"
-                />
-                {uploading && <span className="text-[11px] text-sky-700 shrink-0">Mengunggah...</span>}
-                {form.proof_url && (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewUrl(form.proof_url)}
-                    className="text-[11px] font-semibold text-emerald-700 underline shrink-0 cursor-pointer"
-                  >
-                    Lihat Foto
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={saving || uploading}
-              className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-            >
-              {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "+ Simpan Jadwal"}
-            </button>
             {editingId && (
               <button
                 type="button"
@@ -802,321 +660,420 @@ export default function VisitCanvasingPage() {
                   setEditingId(null);
                   setForm({ ...emptyForm, sales_id: form.sales_id });
                 }}
-                className="px-4 py-2 rounded-xl border text-xs hover:bg-slate-50 cursor-pointer"
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
               >
-                Batal
+                Batal Edit
               </button>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {isManagerOrAdmin && (
+              <div>
+                <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                  Tugaskan ke Sales <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  required
+                  value={form.sales_id}
+                  onChange={(e) => setForm({ ...form, sales_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+                >
+                  <option value="">-- Pilih Sales --</option>
+                  {salesList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.sales_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Tanggal Rencana Visit <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={form.visit_date}
+                onChange={(e) => setForm({ ...form, visit_date: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Jam Rencana <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="time"
+                required
+                value={form.visit_time}
+                onChange={(e) => setForm({ ...form, visit_time: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jenis Aktivitas</label>
+              <select
+                value={form.visit_type}
+                onChange={(e) => setForm({ ...form, visit_type: e.target.value as VisitType })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+              >
+                <option value="VISIT">Visit Klien</option>
+                <option value="CANVASING">Canvasing Lapangan</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Hubungkan ke Leads Pipeline (Opsional)
+              </label>
+              <select
+                value={form.pipeline_id}
+                onChange={(e) => handleSelectPipeline(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+              >
+                <option value="">-- Tanpa tautan leads / ketik manual --</option>
+                {availablePipelines.slice(0, 150).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nama} — {p.instansi} ({p.tanggal_masuk})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Nama Klien / PIC <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Nama PIC / Klien"
+                value={form.customer_name}
+                onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Instansi / PT <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Nama PT / Instansi"
+                value={form.instansi}
+                onChange={(e) => setForm({ ...form, instansi: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">No. HP / WhatsApp</label>
+              <input
+                type="text"
+                placeholder="08..."
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Alamat / Lokasi Visit <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Alamat lengkap / area kunjungan"
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Tujuan Visit</label>
+              <input
+                type="text"
+                placeholder="Demo mesin / Negosiasi / Follow-up"
+                value={form.tujuan_visit}
+                onChange={(e) => setForm({ ...form, tujuan_visit: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Catatan Tambahan (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Instruksi khusus atau catatan persiapan visit..."
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] disabled:opacity-50 text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5 text-[#00A8E8]" />
+              {saving
+                ? "Menyimpan..."
+                : editingId
+                  ? "Simpan Perubahan Jadwal"
+                  : isManagerOrAdmin
+                    ? "Tugaskan Visit & Kirim Notifikasi"
+                    : "Simpan Jadwal Visit"}
+            </button>
           </div>
         </form>
       )}
 
-      {/* Filter & Tabel */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-        {/* Filter Cepat Tanggal */}
-        <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 mr-1">
-            <Calendar className="w-3.5 h-3.5 text-sky-600" aria-hidden="true" /> Jadwal:
-          </span>
+      {/* Filter Tab Cepat & Search */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { key: "ALL", label: `Semua Tanggal (${counts.total})` },
-              { key: "TODAY", label: `Hari Ini (${counts.today})` },
-              { key: "TOMORROW", label: `Besok (${counts.tomorrow})` },
-            ] as const
-          ).map((d) => (
+              { id: "ALL", label: `Semua Jadwal (${tabCounts.all})` },
+              { id: "MANAGER", label: `Tugas dari Manager (${tabCounts.manager})` },
+              { id: "MANDIRI", label: `Jadwal Mandiri (${tabCounts.mandiri})` },
+              { id: "TERJADWAL", label: `Terjadwal (${tabCounts.terjadwal})` },
+              { id: "SELESAI", label: `Selesai (${tabCounts.selesai})` },
+            ] as { id: QuickTab; label: string }[]
+          ).map((t) => (
             <button
-              key={d.key}
+              key={t.id}
               type="button"
-              onClick={() => setFilterDate(d.key)}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                filterDate === d.key
-                  ? "bg-sky-600 text-white border-sky-600"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+              onClick={() => setQuickTab(t.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                quickTab === t.id
+                  ? "bg-[#0F1C2E] text-white border-[#0F1C2E]"
+                  : "bg-[#F5F7FA] text-slate-700 border-slate-200 hover:bg-slate-100"
               }`}
             >
-              {d.label}
+              {t.label}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["ALL", "TERJADWAL", "SELESAI", "BATAL"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setFilterStatus(st)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  filterStatus === st
-                    ? "bg-[#0B1F3A] text-white border-[#0B1F3A]"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {st === "ALL" ? `Semua (${counts.total})` : st}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter jenis aktivitas"
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value as "ALL" | VisitType)}
-              className="px-3 py-1.5 rounded-xl border text-xs bg-white cursor-pointer"
-            >
-              <option value="ALL">Semua Jenis</option>
-              <option value="VISIT">Visit Prospek</option>
-              <option value="CANVASING">Canvasing</option>
-            </select>
-            {!isSalesRole && (
-              <select
-                aria-label="Filter berdasarkan Sales"
-                value={filterSalesId}
-                onChange={(e) => setFilterSalesId(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border text-xs bg-white cursor-pointer"
-              >
-                <option value="ALL">Semua Sales</option>
-                {salesList.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} (R{s.regional_id})</option>
-                ))}
-              </select>
-            )}
-            <input
-              type="text"
-              aria-label="Cari jadwal kunjungan"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari PIC, instansi, lokasi..."
-              className="px-3 py-1.5 rounded-xl border text-xs bg-white w-52"
-            />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left whitespace-nowrap">
-            <thead className="bg-[#0B1F3A] text-white">
-              <tr>
-                <th className="p-2.5">No</th>
-                <th className="p-2.5">Jadwal</th>
-                {!isSalesRole && <th className="p-2.5">Sales</th>}
-                <th className="p-2.5">Jenis</th>
-                <th className="p-2.5">PIC &amp; Instansi</th>
-                <th className="p-2.5">Lokasi, GPS &amp; Catatan</th>
-                <th className="p-2.5">Outcome &amp; Follow-Up</th>
-                <th className="p-2.5">Status &amp; Pipeline</th>
-                <th className="p-2.5">Bukti</th>
-                {canEdit && <th className="p-2.5 text-center">Aksi</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={canEdit ? 10 : 9} className="p-6 text-center text-slate-500">Memuat jadwal kunjungan...</td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={canEdit ? 10 : 9} className="p-6 text-center text-slate-500">Belum ada jadwal visit / canvasing sesuai filter.</td>
-                </tr>
-              ) : pagination.paginatedItems.map((it, idx) => {
-                const hasGps = it.checkin_lat != null && it.checkin_lng != null;
-                const checkinTimeStr = formatCheckinTime(it.checkin_at);
-                return (
-                  <tr key={it.id} className="border-b hover:bg-slate-50/70 align-top">
-                    <td className="p-2.5">{pagination.startIndex + idx + 1}</td>
-                    <td className="p-2.5">
-                      <div className="font-semibold text-[#0B1F3A]">{it.visit_date}</div>
-                      <div className="text-[11px] text-slate-500">{String(it.visit_time).slice(0, 5)}</div>
-                    </td>
-                    {!isSalesRole && <td className="p-2.5 font-semibold text-[#0B1F3A]">{it.sales?.name || "-"}</td>}
-                    <td className="p-2.5">
-                      <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${it.visit_type === "CANVASING" ? "bg-sky-100 text-sky-900 border-sky-200" : "bg-indigo-100 text-indigo-900 border-indigo-200"}`}>
-                        {it.visit_type}
-                      </span>
-                    </td>
-                    <td className="p-2.5">
-                      <div className="font-semibold text-[#0B1F3A]">{it.customer_name}</div>
-                      <div className="text-[11px] text-slate-600">{it.instansi}{it.phone ? ` • ${it.phone}` : ""}</div>
-                    </td>
-                    <td className="p-2.5 min-w-[220px] max-w-[320px] whitespace-normal break-words">
-                      <div className="text-[#0B1F3A]">{it.location}</div>
-                      {it.notes && <div className="text-[11px] text-slate-600 mt-0.5">{it.notes}</div>}
-                      {hasGps && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <a
-                            href={`https://www.google.com/maps?q=${it.checkin_lat},${it.checkin_lng}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                          >
-                            <MapPin className="w-3 h-3" aria-hidden="true" /> Lihat Maps
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                          {checkinTimeStr && (
-                            <span className="text-[11px] text-slate-600">Check-in {checkinTimeStr}</span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="p-2.5">
-                      <div className="flex flex-col items-start gap-1">
-                        {it.outcome ? (
-                          <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${OUTCOME_BADGE[it.outcome] || "bg-slate-100 text-slate-700 border-slate-200"}`}>
-                            {it.outcome}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                        {it.follow_up_date && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-                            <Calendar className="w-3 h-3" aria-hidden="true" /> FU: {it.follow_up_date}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-2.5">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${STATUS_BADGE[it.status]}`}>
-                          {it.status}
-                        </span>
-                        {it.pipeline_id ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
-                            <Link2 className="w-3 h-3" aria-hidden="true" /> Sudah di Pipeline
-                          </span>
-                        ) : canEdit ? (
-                          <button
-                            type="button"
-                            disabled={syncingPipelineId === it.id}
-                            onClick={() => handlePushToPipeline(it)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
-                            {syncingPipelineId === it.id ? "Menyimpan..." : "+ Masuk Pipeline"}
-                          </button>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="p-2.5">
-                      {it.proof_url ? (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewUrl(it.proof_url!)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" /> Lihat
-                        </button>
-                      ) : <span className="text-slate-400">-</span>}
-                    </td>
-                    {canEdit && (
-                      <td className="p-2.5 text-center">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          {it.status === "TERJADWAL" && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={checkingInId === it.id}
-                                onClick={() => handleCheckInGps(it.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-600 text-white font-semibold hover:bg-sky-700 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-                                title="Check-In dengan lokasi GPS perangkat"
-                              >
-                                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
-                                {checkingInId === it.id ? "GPS..." : "Check-In GPS"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleMarkDone(it.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
-                                title="Tandai Selesai"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Selesai
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(it.id);
-                              setForm({
-                                sales_id: it.sales_id,
-                                visit_date: it.visit_date,
-                                visit_time: String(it.visit_time).slice(0, 5),
-                                visit_type: it.visit_type,
-                                customer_name: it.customer_name,
-                                instansi: it.instansi,
-                                phone: it.phone || "",
-                                location: it.location,
-                                status: it.status,
-                                outcome: (it.outcome || "") as "" | VisitOutcome,
-                                follow_up_date: it.follow_up_date || "",
-                                pipeline_id: it.pipeline_id || "",
-                                notes: it.notes || "",
-                                proof_url: it.proof_url || "",
-                              });
-                              window.scrollTo({ top: 0, behavior: "smooth" });
-                            }}
-                            className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold hover:bg-sky-100 cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(it.id)}
-                            className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
-                          >
-                            Hapus
-                          </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {!loading && (
-          <TablePaginationBar
-            currentPage={pagination.currentPage}
-            totalPages={pagination.totalPages}
-            totalItems={pagination.totalItems}
-            startIndex={pagination.startIndex}
-            endIndex={pagination.endIndex}
-            pageSize={pagination.pageSize}
-            onPageChange={pagination.setCurrentPage}
-            onPageSizeChange={pagination.setPageSize}
-            showPageSizeSelect={true}
-            className="px-0 pb-0"
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari klien, instansi, lokasi, tujuan visit, atau nama sales..."
+            className="flex-1 min-w-[220px] px-3.5 py-2 rounded-xl border border-slate-200 text-xs bg-white"
           />
-        )}
+          {isManagerOrAdmin && (
+            <select
+              value={filterSalesId}
+              onChange={(e) => setFilterSalesId(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+            >
+              <option value="ALL">Semua Sales</option>
+              {salesList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
-      {/* Modal Preview Bukti */}
+      {/* Daftar Jadwal Terkelompok */}
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">
+          Memuat jadwal visit...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+          Belum ada jadwal tugas visit yang sesuai filter.
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {grouped.todayAndOverdue.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-[#0F1C2E] uppercase tracking-wide flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                Hari Ini &amp; Terlewat ({grouped.todayAndOverdue.length})
+              </h2>
+              <div className="space-y-2.5">{grouped.todayAndOverdue.map(renderVisitCard)}</div>
+            </section>
+          )}
+
+          {grouped.upcoming.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-[#0F1C2E] uppercase tracking-wide flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#00A8E8]" />
+                Jadwal Mendatang ({grouped.upcoming.length})
+              </h2>
+              <div className="space-y-2.5">{grouped.upcoming.map(renderVisitCard)}</div>
+            </section>
+          )}
+
+          {grouped.history.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-bold text-[#0F1C2E] uppercase tracking-wide flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                Riwayat &amp; Selesai ({grouped.history.length})
+              </h2>
+              <div className="space-y-2.5">{grouped.history.map(renderVisitCard)}</div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Modal Check-In GPS & Selesaikan Visit */}
+      {checkinTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#0F1C2E] text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-sm">Check-In GPS &amp; Selesaikan Visit</h3>
+                <p className="text-[11px] text-slate-300">
+                  {checkinTarget.customer_name} • {checkinTarget.instansi}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckinTarget(null)}
+                className="p-1 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCheckin} className="p-5 space-y-4">
+              <div className="p-3 rounded-xl bg-[#F5F7FA] border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#0F1C2E] flex items-center gap-1.5">
+                  <Navigation className="w-4 h-4 text-[#00A8E8]" />
+                  Status Lokasi GPS
+                </span>
+                {checkinGpsStatus === "ok" && checkinGps ? (
+                  <span className="text-emerald-700 font-bold">
+                    Aktif ({checkinGps.lat.toFixed(5)}, {checkinGps.lng.toFixed(5)})
+                  </span>
+                ) : checkinGpsStatus === "loading" ? (
+                  <span className="text-slate-500 animate-pulse">Mendeteksi GPS...</span>
+                ) : (
+                  <span className="text-amber-700 font-semibold">GPS tidak aktif (tetap dapat disimpan)</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#0F1C2E] mb-1">Hasil / Outcome Visit</label>
+                  <select
+                    value={checkinOutcome}
+                    onChange={(e) => setCheckinOutcome(e.target.value as VisitOutcome)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                  >
+                    {VISIT_OUTCOMES.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0F1C2E] mb-1">
+                    Jadwal Follow-Up Berikutnya (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    value={checkinFollowUp}
+                    onChange={(e) => setCheckinFollowUp(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0F1C2E] mb-1">
+                  Hasil Visit &amp; Catatan <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={checkinNotes}
+                  onChange={(e) => setCheckinNotes(e.target.value)}
+                  placeholder="Tuliskan ringkasan hasil pertemuan, kebutuhan klien, dan langkah selanjutnya..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0F1C2E] mb-1">
+                  Upload Foto Bukti Visit (Opsional)
+                </label>
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingProof ? "Mengunggah..." : checkinProofUrl ? "Ganti Foto Bukti" : "Pilih Foto Bukti"}
+                  <input type="file" accept="image/*" onChange={handleProofUpload} className="hidden" />
+                </label>
+                {checkinProofUrl && (
+                  <span className="ml-2 text-xs text-emerald-700 font-semibold">Foto terunggah ✓</span>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCheckinTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={completing || uploadingProof}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  {completing ? "Menyimpan..." : "Simpan & Selesaikan Visit"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview Foto */}
       {previewUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
           onClick={() => setPreviewUrl(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Preview Bukti Kunjungan"
         >
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b pb-2">
-              <span className="font-bold text-sm text-[#0B1F3A]">Preview Bukti Kunjungan</span>
+          <div
+            className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <span className="font-bold text-sm text-[#0F1C2E]">Foto Bukti Visit</span>
               <button
                 type="button"
                 onClick={() => setPreviewUrl(null)}
-                aria-label="Tutup preview"
-                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                className="p-1 rounded-lg hover:bg-slate-100"
               >
-                <X className="w-4 h-4" aria-hidden="true" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            {previewUrl.toLowerCase().endsWith(".pdf") ? (
-              <iframe src={previewUrl} className="w-full h-[70vh] rounded-xl border" title="Preview PDF" />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={previewUrl} alt="Bukti Kunjungan" className="max-h-[70vh] mx-auto rounded-xl object-contain" />
-            )}
+            <div className="p-3 bg-slate-950 flex justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={previewUrl} alt="Bukti Visit" className="max-h-[75vh] rounded-lg object-contain" />
+            </div>
           </div>
         </div>
       )}

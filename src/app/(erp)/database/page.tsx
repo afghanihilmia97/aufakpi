@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { BookUser, Download, Lock, Phone, RotateCcw, Search, Upload } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
@@ -445,6 +446,23 @@ export default function DatabasePage() {
 
   return (
     <div className="space-y-6">
+      <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <p className="text-sm font-bold text-[#0F1C2E]">
+            Menu Database &amp; Pipeline Kini Tergabung di &ldquo;Data Leads &amp; Pipeline&rdquo;
+          </p>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Input leads Inbound &amp; Outbound baru dilakukan di halaman Data Leads &amp; Pipeline. Data arsip database lama tetap aman dan dapat dilihat di halaman ini.
+          </p>
+        </div>
+        <Link
+          href="/pipeline"
+          className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#173252] text-white text-xs font-bold shrink-0"
+        >
+          Buka Data Leads &amp; Pipeline →
+        </Link>
+      </div>
+
       {/* Header & Ringkasan */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>

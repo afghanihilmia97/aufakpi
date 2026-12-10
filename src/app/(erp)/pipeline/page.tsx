@@ -4,13 +4,17 @@ import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ChevronDown, ChevronRight, Database, Inbox, Send, FolderArchive } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
-import { TablePaginationBar } from "@/components/ui/TablePagination";
-import { useTablePagination } from "@/hooks/useTablePagination";
 import { PipelineActivityDrawer, getReadinessBadge } from "@/components/sales/PipelineActivityDrawer";
 
-const PLATFORM_SOURCES = ["Google Ads", "Meta Ads", "TikTok Ads", "Web Lokal", "Web Acoid", "Website", "Instagram / FB Ads"];
+const INBOUND_SOURCES = ["Google Ads", "Meta Ads", "TikTok Ads", "Web Lokal", "Web Acoid", "Website", "Instagram / FB Ads", "WhatsApp"];
+const OUTBOUND_SOURCES = ["Canvassing", "Cold Call", "Referensi", "Database Pribadi", "Pameran / Event", "Lainnya"];
+const MONTH_NAMES = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
 const isMediaOrWebSource = (src?: string | null) => {
   const s = (src || "").toLowerCase();
   return /ads|web|meta|tiktok|google|ig|fb|instagram|facebook|acoid/.test(s);
@@ -56,6 +60,8 @@ export default function PipelinePage() {
   const [filterEnd, setFilterEnd] = useState("");
   const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "name_asc">("date_desc");
   const [quickTab, setQuickTab] = useState<"ALL" | "INBOUND" | "OUTBOUND" | "HOT_MONTH" | "STALE_7D">("ALL");
+  const [selectedYear, setSelectedYear] = useState<string>(() => String(new Date().getFullYear()));
+  const [openMonths, setOpenMonths] = useState<Set<number>>(() => new Set());
   const [activityLead, setActivityLead] = useState<SalesPipeline | null>(null);
   const [closingToast, setClosingToast] = useState<{ type: "success" | "error"; message: string; soNumber?: string } | null>(null);
   const [importMsg, setImportMsg] = useState("");
@@ -183,7 +189,45 @@ export default function PipelinePage() {
     setFilterStart("");
     setFilterEnd("");
     setSortBy("date_desc");
-    setPage(1);
+  }
+
+  function handleSwitchDbTab(tab: "ALL" | "INBOUND" | "OUTBOUND") {
+    setQuickTab(tab);
+    if (!editingId) {
+      if (tab === "INBOUND") {
+        setForm((prev) => ({
+          ...prev,
+          database_type: "INBOUND",
+          acquisition_type: "ADS",
+          sumber_lead: INBOUND_SOURCES.includes(prev.sumber_lead) ? prev.sumber_lead : "Google Ads",
+        }));
+      } else if (tab === "OUTBOUND") {
+        setForm((prev) => ({
+          ...prev,
+          database_type: "OUTBOUND",
+          acquisition_type: "ORGANIC",
+          account_name: "",
+          sumber_lead: OUTBOUND_SOURCES.includes(prev.sumber_lead) ? prev.sumber_lead : "Canvassing",
+        }));
+      }
+    }
+  }
+
+  function toggleMonth(monthIdx: number) {
+    setOpenMonths((prev) => {
+      const next = new Set(prev);
+      if (next.has(monthIdx)) next.delete(monthIdx);
+      else next.add(monthIdx);
+      return next;
+    });
+  }
+
+  function expandAllMonths() {
+    setOpenMonths(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
+  }
+
+  function collapseAllMonths() {
+    setOpenMonths(new Set());
   }
 
   async function handleSelectSales(salesId: string) {
@@ -488,10 +532,31 @@ export default function PipelinePage() {
     return { sumberCounts, minatCounts, prospCounts, kualCounts, nurtCounts, salesSpecificSources };
   }, [rows]);
 
+  const availableYears = useMemo(() => {
+    const s = new Set<string>(["2025", "2026", "2027", String(new Date().getFullYear())]);
+    for (const r of rows) {
+      const y = String(r.tanggal_masuk || "").slice(0, 4);
+      if (/^\d{4}$/.test(y)) s.add(y);
+    }
+    return Array.from(s).sort((a, b) => Number(b) - Number(a));
+  }, [rows]);
+
+  const dbTypeCounts = useMemo(() => {
+    let inbound = 0;
+    let outbound = 0;
+    for (const r of rows) {
+      if (selectedYear !== "ALL" && String(r.tanggal_masuk || "").slice(0, 4) !== selectedYear) continue;
+      if (r.database_type === "OUTBOUND") outbound++;
+      else inbound++;
+    }
+    return { total: inbound + outbound, inbound, outbound };
+  }, [rows, selectedYear]);
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     return rows
       .filter((r) => {
+        if (selectedYear !== "ALL" && String(r.tanggal_masuk || "").slice(0, 4) !== selectedYear) return false;
         if (filterSumber !== "ALL" && r.sumber_lead !== filterSumber) return false;
         if (filterMinat !== "ALL" && r.minat !== filterMinat) return false;
         if (filterProsp !== "ALL" && r.prospektif !== filterProsp) return false;
@@ -500,13 +565,13 @@ export default function PipelinePage() {
         if (filterStart && r.tanggal_masuk < filterStart) return false;
         if (filterEnd && r.tanggal_masuk > filterEnd) return false;
         if (q) {
-          return (
+          const matchQ =
             (r.nama || "").toLowerCase().includes(q) ||
             (r.instansi || "").toLowerCase().includes(q) ||
             (r.no_wha || "").toLowerCase().includes(q) ||
             (r.sumber_lead || "").toLowerCase().includes(q) ||
-            (r.pain_poin || "").toLowerCase().includes(q)
-          );
+            (r.pain_poin || "").toLowerCase().includes(q);
+          if (!matchQ) return false;
         }
         if (quickTab === "INBOUND" && (r.database_type || "INBOUND") !== "INBOUND") return false;
         if (quickTab === "OUTBOUND" && r.database_type !== "OUTBOUND") return false;
@@ -530,19 +595,59 @@ export default function PipelinePage() {
         if (sortBy === "name_asc") return (a.nama || "").localeCompare(b.nama || "");
         return `${b.tanggal_masuk} ${b.waktu}`.localeCompare(`${a.tanggal_masuk} ${a.waktu}`);
       });
-  }, [rows, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy, quickTab]);
+  }, [rows, selectedYear, filterSumber, filterMinat, filterProsp, filterKual, filterNurt, filterStart, filterEnd, debouncedSearch, sortBy, quickTab]);
 
-  const pagination = useTablePagination(filtered, 20);
-  const setPage = pagination.setCurrentPage;
-  const pagedRows = pagination.paginatedItems;
+  // Kelompokkan leads per bulan (0 = Januari ... 11 = Desember)
+  const monthlyGroups = useMemo(() => {
+    const buckets: SalesPipeline[][] = Array.from({ length: 12 }, () => []);
+    for (const r of filtered) {
+      const mStr = String(r.tanggal_masuk || "").slice(5, 7);
+      const mIdx = Number(mStr) - 1;
+      if (mIdx >= 0 && mIdx <= 11) {
+        buckets[mIdx].push(r);
+      }
+    }
+    return MONTH_NAMES.map((monthName, idx) => {
+      const items = buckets[idx];
+      const prospek = items.filter((r) => r.prospektif === "Prospek").length;
+      const hot = items.filter((r) => r.kualifikasi === "HOT" || Number(r.readiness_score || 0) >= 70).length;
+      const closing = items.filter((r) => r.nurturing === "Closing").length;
+      return {
+        monthIdx: idx,
+        monthName,
+        items,
+        total: items.length,
+        prospek,
+        hot,
+        closing,
+      };
+    });
+  }, [filtered]);
 
   const canEdit = viewer?.role === "ADMIN" || viewer?.role === "SALES";
 
+  const formSourceOptions = useMemo(() => {
+    const base = form.database_type === "OUTBOUND" ? OUTBOUND_SOURCES : INBOUND_SOURCES;
+    const merged = new Set<string>([...base, ...sources.map((s) => s.name)]);
+    return Array.from(merged);
+  }, [form.database_type, sources]);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#0B1F3A]">Pipeline &amp; Prospek Sales</h1>
-        <p className="text-sm text-slate-500">Mode 1 Sales = 1 Filter khusus. Input prospek otomatis terhitung ke Dashboard &amp; Ranking.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0F1C2E]">Data Leads &amp; Pipeline</h1>
+          <p className="text-sm text-slate-500">
+            Satu pusat pengelolaan Database Inbound, Database Outbound, dan Pipeline Prospek Sales per bulan.
+          </p>
+        </div>
+        <Link
+          href="/database"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 self-start sm:self-auto"
+        >
+          <FolderArchive className="w-3.5 h-3.5" />
+          Arsip Database Lama
+        </Link>
       </div>
 
       {/* PANEL FILTER 1 SALES = 1 FILTER */}
@@ -606,26 +711,239 @@ export default function PipelinePage() {
         )}
       </div>
 
+      {/* PEMILIH BESAR JENIS DATABASE (Semua / Inbound / Outbound) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => handleSwitchDbTab("ALL")}
+          className={`p-4 rounded-2xl border text-left transition cursor-pointer flex items-start gap-3 ${
+            quickTab === "ALL"
+              ? "bg-[#0F1C2E] text-white border-[#0F1C2E] shadow-md"
+              : "bg-white text-[#0F1C2E] border-slate-200 hover:border-[#00A8E8]"
+          }`}
+        >
+          <div className={`p-2.5 rounded-xl shrink-0 ${quickTab === "ALL" ? "bg-white/10 text-[#00A8E8]" : "bg-[#F5F7FA] text-[#0F1C2E]"}`}>
+            <Database className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm">Semua Leads</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${quickTab === "ALL" ? "bg-[#00A8E8] text-white" : "bg-slate-100 text-slate-700"}`}>
+                {dbTypeCounts.total}
+              </span>
+            </div>
+            <p className={`text-[11px] mt-1 ${quickTab === "ALL" ? "text-slate-300" : "text-slate-500"}`}>
+              Gabungan seluruh leads Inbound &amp; Outbound tahun {selectedYear === "ALL" ? "semua" : selectedYear}.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSwitchDbTab("INBOUND")}
+          className={`p-4 rounded-2xl border text-left transition cursor-pointer flex items-start gap-3 ${
+            quickTab === "INBOUND"
+              ? "bg-[#0F1C2E] text-white border-[#0F1C2E] shadow-md"
+              : "bg-white text-[#0F1C2E] border-slate-200 hover:border-[#00A8E8]"
+          }`}
+        >
+          <div className={`p-2.5 rounded-xl shrink-0 ${quickTab === "INBOUND" ? "bg-white/10 text-[#00A8E8]" : "bg-sky-50 text-sky-600"}`}>
+            <Inbox className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm">Database Inbound</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${quickTab === "INBOUND" ? "bg-[#00A8E8] text-white" : "bg-sky-100 text-sky-800"}`}>
+                {dbTypeCounts.inbound}
+              </span>
+            </div>
+            <p className={`text-[11px] mt-1 ${quickTab === "INBOUND" ? "text-slate-300" : "text-slate-500"}`}>
+              Ads (Google/Meta/TikTok), Web, atau leads yang menghubungi duluan.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSwitchDbTab("OUTBOUND")}
+          className={`p-4 rounded-2xl border text-left transition cursor-pointer flex items-start gap-3 ${
+            quickTab === "OUTBOUND"
+              ? "bg-[#0F1C2E] text-white border-[#0F1C2E] shadow-md"
+              : "bg-white text-[#0F1C2E] border-slate-200 hover:border-[#00A8E8]"
+          }`}
+        >
+          <div className={`p-2.5 rounded-xl shrink-0 ${quickTab === "OUTBOUND" ? "bg-white/10 text-[#00A8E8]" : "bg-indigo-50 text-indigo-600"}`}>
+            <Send className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm">Database Outbound</span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${quickTab === "OUTBOUND" ? "bg-[#00A8E8] text-white" : "bg-indigo-100 text-indigo-800"}`}>
+                {dbTypeCounts.outbound}
+              </span>
+            </div>
+            <p className={`text-[11px] mt-1 ${quickTab === "OUTBOUND" ? "text-slate-300" : "text-slate-500"}`}>
+              Prospecting mandiri sales: Canvassing, Cold Call, Referensi.
+            </p>
+          </div>
+        </button>
+      </div>
+
       {canEdit && (
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#0B1F3A]">
-              {editingId ? "Edit Prospek" : "Input Prospek Baru"}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#0F1C2E]">
+              {editingId ? "Edit Data Leads" : "Input Leads Baru"}
               {activeSalesObj ? ` — ${activeSalesObj.name}` : ""}
             </h2>
           </div>
+
+          {/* Langkah 1: Pilih Jenis Database (Inbound vs Outbound) */}
+          <div className="p-3.5 rounded-xl bg-[#F5F7FA] border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#0F1C2E]">
+                1. Pilih Jenis Database:
+              </span>
+              <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      database_type: "INBOUND",
+                      acquisition_type: "ADS",
+                      sumber_lead: INBOUND_SOURCES.includes(prev.sumber_lead) ? prev.sumber_lead : "Google Ads",
+                    }))
+                  }
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    form.database_type === "INBOUND"
+                      ? "bg-[#0F1C2E] text-white shadow-sm"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Inbound (Ads / Web)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      database_type: "OUTBOUND",
+                      acquisition_type: "ORGANIC",
+                      account_name: "",
+                      sumber_lead: OUTBOUND_SOURCES.includes(prev.sumber_lead) ? prev.sumber_lead : "Canvassing",
+                    }))
+                  }
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    form.database_type === "OUTBOUND"
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Outbound (Canvassing / Cold Call)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {form.database_type === "INBOUND" ? (
+                <>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Tipe Akuisisi Inbound</label>
+                    <select
+                      value={form.acquisition_type}
+                      onChange={(e) => setForm({ ...form, acquisition_type: e.target.value as "ADS" | "ORGANIC" })}
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
+                    >
+                      <option value="ADS">ADS (Google / Meta / TikTok)</option>
+                      <option value="ORGANIC">ORGANIC (Web Lokal / SEO / WA)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Sumber Platform</label>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={form.sumber_lead}
+                        onChange={(e) => setForm({ ...form, sumber_lead: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                      >
+                        {formSourceOptions.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={() => setShowSrcMgr(!showSrcMgr)} className="px-2.5 py-2 rounded-xl bg-sky-100 text-[#0B1F3A] text-xs font-bold shrink-0">Kelola</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                      Nama Akun {isMediaOrWebSource(form.sumber_lead) ? "(Media / Web)" : "(Opsional)"}
+                    </label>
+                    <input
+                      type="text"
+                      value={form.account_name}
+                      onChange={(e) => setForm({ ...form, account_name: e.target.value })}
+                      placeholder="Contoh: FJN / Web Acoid"
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Sumber Outbound</label>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={form.sumber_lead}
+                        onChange={(e) => setForm({ ...form, sumber_lead: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                      >
+                        {formSourceOptions.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={() => setShowSrcMgr(!showSrcMgr)} className="px-2.5 py-2 rounded-xl bg-sky-100 text-[#0B1F3A] text-xs font-bold shrink-0">Kelola</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Keterangan Sumber (Opsional)</label>
+                    <input
+                      type="text"
+                      value={form.account_name}
+                      onChange={(e) => setForm({ ...form, account_name: e.target.value })}
+                      placeholder="Contoh: Area Sudirman / Referensi Pak Budi"
+                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
+                    />
+                  </div>
+                </>
+              )}
+              <div>
+                <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jadwal FU &amp; Target Closing</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="date"
+                    title="Jadwal Follow-Up Berikutnya"
+                    value={form.next_followup_date}
+                    onChange={(e) => setForm({ ...form, next_followup_date: e.target.value })}
+                    className="px-2 py-2 rounded-xl border text-[11px] bg-white"
+                  />
+                  <input
+                    type="month"
+                    title="Target Bulan Closing"
+                    value={form.target_closing_month}
+                    onChange={(e) => setForm({ ...form, target_closing_month: e.target.value })}
+                    className="px-2 py-2 rounded-xl border text-[11px] bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input type="date" required value={form.tanggal_masuk} onChange={(e) => setForm({ ...form, tanggal_masuk: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="time" required value={form.waktu} onChange={(e) => setForm({ ...form, waktu: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="text" required placeholder="Nama Prospek" value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="text" required placeholder="Instansi" value={form.instansi} onChange={(e) => setForm({ ...form, instansi: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
             <input type="text" required placeholder="No. Wha" value={form.no_wha} onChange={(e) => setForm({ ...form, no_wha: e.target.value })} className="px-3 py-2 rounded-xl border text-xs" />
-            <div className="flex gap-1.5">
-              <select value={form.sumber_lead} onChange={(e) => setForm({ ...form, sumber_lead: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs bg-white">
-                {sources.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-              </select>
-              <button type="button" onClick={() => setShowSrcMgr(!showSrcMgr)} className="px-2.5 py-2 rounded-xl bg-sky-100 text-[#0B1F3A] text-xs font-bold shrink-0">Kelola</button>
-            </div>
             <select value={form.minat} onChange={(e) => setForm({ ...form, minat: e.target.value as "Beli" | "Sewa" })} className="px-3 py-2 rounded-xl border text-xs bg-white">
               <option value="Beli">Beli</option><option value="Sewa">Sewa</option>
             </select>
@@ -639,72 +957,13 @@ export default function PipelinePage() {
               <option value="Edukasi">Edukasi</option><option value="Kirim Penawaran">Kirim Penawaran</option><option value="Penawaran Final">Penawaran Final</option><option value="Follow Up">Follow Up</option><option value="Closing">Closing</option>
             </select>
             <input type="text" required placeholder="Pain Poin" value={form.pain_poin} onChange={(e) => setForm({ ...form, pain_poin: e.target.value })} className="px-3 py-2 rounded-xl border text-xs sm:col-span-2" />
-          </div>
-
-          {/* Klasifikasi Database Call: Inbound/Outbound, Ads/Organic, Akun & Target */}
-          <div className="p-3.5 rounded-xl bg-[#F5F7FA] border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jenis Database (Inbound / Outbound)</label>
-              <select
-                value={form.database_type}
-                onChange={(e) => setForm({ ...form, database_type: e.target.value as "INBOUND" | "OUTBOUND" })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
-              >
-                <option value="INBOUND">INBOUND (Leads masuk duluan / Ads)</option>
-                <option value="OUTBOUND">OUTBOUND (Prospecting / Canvassing)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Tipe Akuisisi</label>
-              <select
-                value={form.acquisition_type}
-                onChange={(e) => setForm({ ...form, acquisition_type: e.target.value as "ADS" | "ORGANIC" })}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer"
-              >
-                <option value="ADS">ADS (Berbayar: Google/Meta/TikTok)</option>
-                <option value="ORGANIC">ORGANIC (Web Lokal/Canvassing/Ref)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
-                Nama Akun {isMediaOrWebSource(form.sumber_lead) ? "(Media / Web)" : "(Opsional)"}
-              </label>
-              <input
-                type="text"
-                value={form.account_name}
-                onChange={(e) => setForm({ ...form, account_name: e.target.value })}
-                placeholder={isMediaOrWebSource(form.sumber_lead) ? "Contoh: FJN / Web Acoid" : "Opsional"}
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[#0F1C2E] mb-1">Jadwal FU &amp; Target Closing</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  type="date"
-                  title="Jadwal Follow-Up Berikutnya"
-                  value={form.next_followup_date}
-                  onChange={(e) => setForm({ ...form, next_followup_date: e.target.value })}
-                  className="px-2 py-2 rounded-xl border text-[11px] bg-white"
-                />
-                <input
-                  type="month"
-                  title="Target Bulan Closing"
-                  value={form.target_closing_month}
-                  onChange={(e) => setForm({ ...form, target_closing_month: e.target.value })}
-                  className="px-2 py-2 rounded-xl border text-[11px] bg-white"
-                />
-              </div>
-            </div>
-            <div className="sm:col-span-2 lg:col-span-4">
-              <input
-                type="text"
-                value={form.blocking_reason}
-                onChange={(e) => setForm({ ...form, blocking_reason: e.target.value })}
-                placeholder="Alasan Belum Closing (opsional, misal: Menunggu ACC direktur / bandingkan harga)"
-                className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-              />
-            </div>
+            <input
+              type="text"
+              value={form.blocking_reason}
+              onChange={(e) => setForm({ ...form, blocking_reason: e.target.value })}
+              placeholder="Alasan Belum Closing (opsional)"
+              className="px-3 py-2 rounded-xl border text-xs bg-white"
+            />
           </div>
 
           {form.nurturing === "Closing" && (
@@ -817,41 +1076,77 @@ export default function PipelinePage() {
           </button>
         </div>
 
-        {/* TAB FILTER CEPAT SALES JOURNEY */}
-        <div className="flex flex-wrap items-center gap-1.5 pb-1">
-          {[
-            { id: "ALL", label: "Semua" },
-            { id: "INBOUND", label: "Inbound" },
-            { id: "OUTBOUND", label: "Outbound" },
-            { id: "HOT_MONTH", label: "Hot / Potensial Bulan Ini" },
-            { id: "STALE_7D", label: "Lama Belum Di-FU (>7 Hari)" },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => { setQuickTab(t.id as typeof quickTab); setPage(1); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                quickTab === t.id
-                  ? t.id === "STALE_7D"
-                    ? "bg-rose-600 text-white border-rose-600"
-                    : "bg-[#0F1C2E] text-white border-[#0F1C2E]"
-                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-              }`}
+        {/* TAB FILTER CEPAT + FILTER TAHUN + BUKA/TUTUP SEMUA ACCORDION */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL", label: "Semua" },
+              { id: "INBOUND", label: "Inbound" },
+              { id: "OUTBOUND", label: "Outbound" },
+              { id: "HOT_MONTH", label: "Hot / Potensial Bulan Ini" },
+              { id: "STALE_7D", label: "Lama Belum Di-FU (>7 Hari)" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  if (t.id === "ALL" || t.id === "INBOUND" || t.id === "OUTBOUND") {
+                    handleSwitchDbTab(t.id);
+                  } else {
+                    setQuickTab(t.id as typeof quickTab);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  quickTab === t.id
+                    ? t.id === "STALE_7D"
+                      ? "bg-rose-600 text-white border-rose-600"
+                      : "bg-[#0F1C2E] text-white border-[#0F1C2E]"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              aria-label="Filter Tahun"
+              className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-[#0F1C2E] bg-white cursor-pointer"
             >
-              {t.label}
+              <option value="ALL">Semua Tahun</option>
+              {availableYears.map((y) => (
+                <option key={y} value={y}>Tahun {y}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={expandAllMonths}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              Buka Semua
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={collapseAllMonths}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              Tutup Semua
+            </button>
+          </div>
         </div>
 
         {/* FILTER SPESIFIK UNTUK 1 SALES AKTIF */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
           <div className="md:col-span-4 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cari Nama / Instansi / WA / Pain Poin</label>
-            <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder={`Cari di pipeline ${activeSalesObj?.name || "sales ini"}...`} className="w-full px-3 py-2 rounded-xl border text-xs bg-white" />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Cari di leads ${activeSalesObj?.name || "sales ini"}...`} className="w-full px-3 py-2 rounded-xl border text-xs bg-white" />
           </div>
           <div className="md:col-span-2 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sumber Lead</label>
-            <select value={filterSumber} onChange={(e) => { setFilterSumber(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+            <select value={filterSumber} onChange={(e) => setFilterSumber(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
               <option value="ALL">Semua Sumber ({rows.length})</option>
               {salesSpecificSources.map((s) => (
                 <option key={s} value={s}>{s} ({sumberCounts[s] || 0})</option>
@@ -860,7 +1155,7 @@ export default function PipelinePage() {
           </div>
           <div className="md:col-span-2 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Minat</label>
-            <select value={filterMinat} onChange={(e) => { setFilterMinat(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+            <select value={filterMinat} onChange={(e) => setFilterMinat(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
               <option value="ALL">Semua ({rows.length})</option>
               <option value="Beli">Beli ({minatCounts["Beli"] || 0})</option>
               <option value="Sewa">Sewa ({minatCounts["Sewa"] || 0})</option>
@@ -868,7 +1163,7 @@ export default function PipelinePage() {
           </div>
           <div className="md:col-span-2 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Prospektif</label>
-            <select value={filterProsp} onChange={(e) => { setFilterProsp(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+            <select value={filterProsp} onChange={(e) => setFilterProsp(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
               <option value="ALL">Semua ({rows.length})</option>
               <option value="Prospek">Prospek ({prospCounts["Prospek"] || 0})</option>
               <option value="Non Prospek">Non Prospek ({prospCounts["Non Prospek"] || 0})</option>
@@ -876,7 +1171,7 @@ export default function PipelinePage() {
           </div>
           <div className="md:col-span-2 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kualifikasi</label>
-            <select value={filterKual} onChange={(e) => { setFilterKual(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+            <select value={filterKual} onChange={(e) => setFilterKual(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
               <option value="ALL">Semua ({rows.length})</option>
               <option value="HOT">HOT ({kualCounts["HOT"] || 0})</option>
               <option value="WARM">WARM ({kualCounts["WARM"] || 0})</option>
@@ -886,7 +1181,7 @@ export default function PipelinePage() {
 
           <div className="md:col-span-3 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Nurturing</label>
-            <select value={filterNurt} onChange={(e) => { setFilterNurt(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
+            <select value={filterNurt} onChange={(e) => setFilterNurt(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white">
               <option value="ALL">Semua ({rows.length})</option>
               <option value="Edukasi">Edukasi ({nurtCounts["Edukasi"] || 0})</option>
               <option value="Kirim Penawaran">Kirim Penawaran ({nurtCounts["Kirim Penawaran"] || 0})</option>
@@ -897,11 +1192,11 @@ export default function PipelinePage() {
           </div>
           <div className="md:col-span-3 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Dari Tanggal</label>
-            <input type="date" value={filterStart} onChange={(e) => { setFilterStart(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+            <input type="date" value={filterStart} onChange={(e) => setFilterStart(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
           </div>
           <div className="md:col-span-3 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sampai Tanggal</label>
-            <input type="date" value={filterEnd} onChange={(e) => { setFilterEnd(e.target.value); setPage(1); }} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
+            <input type="date" value={filterEnd} onChange={(e) => setFilterEnd(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border text-xs bg-white" />
           </div>
           <div className="md:col-span-3 min-w-0">
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Urutkan</label>
@@ -913,129 +1208,279 @@ export default function PipelinePage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto pb-2 -mx-1 px-1">
-        <table className="w-full text-xs text-left whitespace-nowrap">
-          <thead className="bg-[#0B1F3A] text-white">
-            <tr>
-              <th className="p-2.5">No</th><th className="p-2.5">Tanggal</th><th className="p-2.5">Nama &amp; Instansi</th><th className="p-2.5">No. Wha</th><th className="p-2.5">Sumber &amp; Tipe</th><th className="p-2.5">Minat</th><th className="p-2.5">Readiness</th><th className="p-2.5">Posisi / Nurturing</th><th className="p-2.5">Pain Poin &amp; Alasan Belum Closing</th><th className="p-2.5 text-center min-w-[235px]">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pagedRows.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="p-6 text-center text-slate-400">
-                  {loadingRows ? "Memuat data..." : `Belum ada data pipeline untuk ${activeSalesObj?.name || "sales ini"} sesuai filter.`}
-                </td>
-              </tr>
-            ) : pagedRows.map((r, i) => {
-              const rBadge = getReadinessBadge(r.readiness_score);
+        {/* ACCORDION PER BULAN (JANUARI S/D DESEMBER — DEFAULT TERTUTUP) */}
+        <div className="space-y-2.5">
+          {loadingRows ? (
+            <div className="rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-400">
+              Memuat data leads &amp; pipeline...
+            </div>
+          ) : (
+            monthlyGroups.map((group) => {
+              const isOpen = openMonths.has(group.monthIdx);
+              const yearLabel = selectedYear === "ALL" ? "" : ` ${selectedYear}`;
               return (
-              <tr key={r.id} className={`border-b ${r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final" ? "bg-emerald-100" : "hover:bg-slate-50/70"} align-top`}>
-                <td className="p-2">{pagination.startIndex + i + 1}</td>
-                <td className="p-2 tabular-nums">
-                  <div className="font-semibold">{r.tanggal_masuk}</div>
-                  <div className="text-[10px] text-slate-500">{r.waktu}</div>
-                </td>
-                <td className="p-2">
-                  <div className="font-bold text-[#0F1C2E]">{r.nama}</div>
-                  <div className="text-[11px] text-slate-600">{r.instansi}</div>
-                </td>
-                <td className="p-2 font-mono">{r.no_wha}</td>
-                <td className="p-2">
-                  <div className="font-semibold">{r.sumber_lead}{r.account_name ? ` (${r.account_name})` : ""}</div>
-                  <div className="flex items-center gap-1 mt-0.5">
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.database_type === "OUTBOUND" ? "bg-indigo-100 text-indigo-800" : "bg-sky-100 text-sky-900"}`}>
-                      {r.database_type || "INBOUND"}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                      {r.acquisition_type || "ORGANIC"}
-                    </span>
-                  </div>
-                </td>
-                <td className="p-2">{r.minat}</td>
-                <td className="p-2">
-                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${rBadge.cls}`}>
-                    {rBadge.label}
-                  </span>
-                  <div className="text-[10px] text-slate-500 mt-0.5">{r.prospektif} • {r.kualifikasi}</div>
-                </td>
-                <td className="p-2">
-                  <div className="font-semibold">{r.nurturing}{r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}</div>
-                  {r.next_followup_date && <div className="text-[10px] text-sky-700 font-semibold">Next FU: {r.next_followup_date}</div>}
-                </td>
-                <td className="p-2 min-w-[220px] max-w-[300px] whitespace-normal break-words leading-relaxed">
-                  <div>{r.pain_poin}</div>
-                  {r.blocking_reason && (
-                    <div className="mt-1 text-[11px] font-semibold text-rose-700">
-                      Kendala: {r.blocking_reason}
+                <div
+                  key={group.monthIdx}
+                  className="rounded-xl border border-slate-200 overflow-hidden bg-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleMonth(group.monthIdx)}
+                    className={`w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left transition cursor-pointer ${
+                      isOpen
+                        ? "bg-[#0F1C2E] text-white"
+                        : "bg-[#F5F7FA] hover:bg-slate-100 text-[#0F1C2E]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-[#00A8E8] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      )}
+                      <span>
+                        {group.monthName}
+                        {yearLabel}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full ${
+                          isOpen ? "bg-white/15 text-white" : "bg-white border border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        Total Leads: {group.total}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full ${
+                          isOpen ? "bg-sky-500/25 text-sky-100" : "bg-sky-50 border border-sky-200 text-sky-800"
+                        }`}
+                      >
+                        Prospek: {group.prospek}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full ${
+                          isOpen ? "bg-amber-500/25 text-amber-100" : "bg-amber-50 border border-amber-200 text-amber-800"
+                        }`}
+                      >
+                        Hot: {group.hot}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full ${
+                          isOpen ? "bg-emerald-500/30 text-emerald-100" : "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                        }`}
+                      >
+                        Closing: {group.closing}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="overflow-x-auto border-t border-slate-200">
+                      <table className="w-full text-xs text-left whitespace-nowrap">
+                        <thead className="bg-slate-100 text-[#0F1C2E] border-b border-slate-200">
+                          <tr>
+                            <th className="p-2.5">No</th>
+                            <th className="p-2.5">Tanggal</th>
+                            <th className="p-2.5">Nama &amp; Instansi</th>
+                            <th className="p-2.5">No. Wha</th>
+                            <th className="p-2.5">Sumber &amp; Tipe</th>
+                            <th className="p-2.5">Minat</th>
+                            <th className="p-2.5">Readiness</th>
+                            <th className="p-2.5">Posisi / Nurturing</th>
+                            <th className="p-2.5">Pain Poin &amp; Alasan Belum Closing</th>
+                            <th className="p-2.5 text-center min-w-[240px]">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.items.length === 0 ? (
+                            <tr>
+                              <td colSpan={10} className="p-6 text-center text-slate-400">
+                                Belum ada data leads pada bulan {group.monthName}{yearLabel}.
+                              </td>
+                            </tr>
+                          ) : (
+                            group.items.map((r, i) => {
+                              const rBadge = getReadinessBadge(r.readiness_score);
+                              return (
+                                <tr
+                                  key={r.id}
+                                  className={`border-b ${
+                                    r.kualifikasi === "HOT" && r.nurturing === "Penawaran Final"
+                                      ? "bg-emerald-100"
+                                      : "hover:bg-slate-50/70"
+                                  } align-top`}
+                                >
+                                  <td className="p-2">{i + 1}</td>
+                                  <td className="p-2 tabular-nums">
+                                    <div className="font-semibold">{r.tanggal_masuk}</div>
+                                    <div className="text-[10px] text-slate-500">{r.waktu}</div>
+                                  </td>
+                                  <td className="p-2">
+                                    <div className="font-bold text-[#0F1C2E]">{r.nama}</div>
+                                    <div className="text-[11px] text-slate-600">{r.instansi}</div>
+                                  </td>
+                                  <td className="p-2 font-mono">{r.no_wha}</td>
+                                  <td className="p-2">
+                                    <div className="font-semibold">
+                                      {r.sumber_lead}
+                                      {r.account_name ? ` (${r.account_name})` : ""}
+                                    </div>
+                                    <div className="flex items-center gap-1 mt-0.5">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                          r.database_type === "OUTBOUND"
+                                            ? "bg-indigo-100 text-indigo-800"
+                                            : "bg-sky-100 text-sky-900"
+                                        }`}
+                                      >
+                                        {r.database_type || "INBOUND"}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                        {r.acquisition_type || "ORGANIC"}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="p-2">{r.minat}</td>
+                                  <td className="p-2">
+                                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${rBadge.cls}`}>
+                                      {rBadge.label}
+                                    </span>
+                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                      {r.prospektif} • {r.kualifikasi}
+                                    </div>
+                                  </td>
+                                  <td className="p-2">
+                                    <div className="font-semibold">
+                                      {r.nurturing}
+                                      {r.nurturing === "Closing" && r.closing_unit ? ` (${r.closing_unit} unit)` : ""}
+                                    </div>
+                                    {r.next_followup_date && (
+                                      <div className="text-[10px] text-sky-700 font-semibold">
+                                        Next FU: {r.next_followup_date}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="p-2 min-w-[220px] max-w-[300px] whitespace-normal break-words leading-relaxed">
+                                    <div>{r.pain_poin}</div>
+                                    {r.blocking_reason && (
+                                      <div className="mt-1 text-[11px] font-semibold text-rose-700">
+                                        Kendala: {r.blocking_reason}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="p-2 text-center min-w-[240px] whitespace-nowrap">
+                                    <div className="inline-flex items-center justify-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setActivityLead(r)}
+                                        className="px-2 py-1 rounded bg-[#0F1C2E] text-white font-semibold hover:bg-[#192F4D] cursor-pointer"
+                                      >
+                                        Activity
+                                      </button>
+                                      {canEdit && r.nurturing !== "Closing" && (
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            if (
+                                              !window.confirm(
+                                                `Pindahkan "${r.nama}" (${r.instansi}) ke Data Closing bulan ini?`
+                                              )
+                                            )
+                                              return;
+                                            setClosingToast(null);
+                                            const cat: TransactionCategory =
+                                              r.minat === "Sewa" ? "SEWA_BW" : "JUAL_BARU";
+                                            try {
+                                              const res = await fetch("/api/pipeline", {
+                                                method: "PATCH",
+                                                headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({
+                                                  id: r.id,
+                                                  nurturing: "Closing",
+                                                  closing_category: cat,
+                                                  closing_unit: 1,
+                                                }),
+                                              });
+                                              const json = await res.json().catch(() => ({}));
+                                              if (res.ok) {
+                                                const soNo = json.closing?.so_number || "";
+                                                setClosingToast({
+                                                  type: "success",
+                                                  message: soNo
+                                                    ? `Berhasil dipindahkan ke Data Closing (${soNo}) untuk "${r.nama}".`
+                                                    : `Berhasil dipindahkan ke Data Closing untuk "${r.nama}".`,
+                                                  soNumber: soNo,
+                                                });
+                                                await fetchPipelineForSales(selectedSalesId || undefined, true, true);
+                                              } else {
+                                                setClosingToast({
+                                                  type: "error",
+                                                  message: json.error || "Gagal memindahkan ke Data Closing.",
+                                                });
+                                              }
+                                            } catch {
+                                              setClosingToast({
+                                                type: "error",
+                                                message: "Kesalahan jaringan saat memindahkan ke Data Closing.",
+                                              });
+                                            }
+                                          }}
+                                          className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                                          title="Otomatis masuk ke Data Closing Mesin bulan ini"
+                                        >
+                                          Closing
+                                        </button>
+                                      )}
+                                      {canEdit && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingId(r.id);
+                                              setForm({
+                                                ...emptyForm,
+                                                ...r,
+                                                database_type: r.database_type || "INBOUND",
+                                                acquisition_type: r.acquisition_type || "ORGANIC",
+                                                account_name: r.account_name || "",
+                                                target_closing_month:
+                                                  r.target_closing_month || new Date().toISOString().slice(0, 7),
+                                                next_followup_date: r.next_followup_date || "",
+                                                blocking_reason: r.blocking_reason || "",
+                                                closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory,
+                                                closing_unit: r.closing_unit || 1,
+                                                proof_url: r.proof_url || "",
+                                              });
+                                              window.scrollTo({ top: 0, behavior: "smooth" });
+                                            }}
+                                            className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold cursor-pointer"
+                                          >
+                                            Edit
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDelete(r.id)}
+                                            className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold cursor-pointer"
+                                          >
+                                            Hapus
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   )}
-                </td>
-                <td className="p-2 text-center min-w-[235px] whitespace-nowrap">
-                  <div className="inline-flex items-center justify-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setActivityLead(r)}
-                      className="px-2 py-1 rounded bg-[#0F1C2E] text-white font-semibold hover:bg-[#192F4D] cursor-pointer"
-                    >
-                      Activity
-                    </button>
-                    {canEdit && r.nurturing !== "Closing" && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!window.confirm(`Pindahkan "${r.nama}" (${r.instansi}) ke Data Closing bulan ini?`)) return;
-                          setClosingToast(null);
-                          const cat: TransactionCategory = r.minat === "Sewa" ? "SEWA_BW" : "JUAL_BARU";
-                          try {
-                            const res = await fetch("/api/pipeline", {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ id: r.id, nurturing: "Closing", closing_category: cat, closing_unit: 1 }),
-                            });
-                            const json = await res.json().catch(() => ({}));
-                            if (res.ok) {
-                              const soNo = json.closing?.so_number || "";
-                              setClosingToast({
-                                type: "success",
-                                message: soNo
-                                  ? `Berhasil dipindahkan ke Data Closing (${soNo}) untuk "${r.nama}".`
-                                  : `Berhasil dipindahkan ke Data Closing untuk "${r.nama}".`,
-                                soNumber: soNo,
-                              });
-                              await fetchPipelineForSales(selectedSalesId || undefined, true, true);
-                            } else {
-                              setClosingToast({
-                                type: "error",
-                                message: json.error || "Gagal memindahkan ke Data Closing.",
-                              });
-                            }
-                          } catch {
-                            setClosingToast({
-                              type: "error",
-                              message: "Kesalahan jaringan saat memindahkan ke Data Closing.",
-                            });
-                          }
-                        }}
-                        className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
-                        title="Otomatis masuk ke Data Closing Mesin bulan ini"
-                      >
-                        Closing
-                      </button>
-                    )}
-                    {canEdit && (
-                      <>
-                        <button type="button" onClick={() => { setEditingId(r.id); setForm({ ...emptyForm, ...r, database_type: r.database_type || "INBOUND", acquisition_type: r.acquisition_type || "ORGANIC", account_name: r.account_name || "", target_closing_month: r.target_closing_month || new Date().toISOString().slice(0, 7), next_followup_date: r.next_followup_date || "", blocking_reason: r.blocking_reason || "", closing_category: (r.closing_category || "JUAL_BARU") as TransactionCategory, closing_unit: r.closing_unit || 1, proof_url: r.proof_url || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold cursor-pointer">Edit</button>
-                        <button type="button" onClick={() => handleDelete(r.id)} className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold cursor-pointer">Hapus</button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
+                </div>
               );
-            })}
-          </tbody>
-        </table>
+            })
+          )}
         </div>
 
         <PipelineActivityDrawer
@@ -1044,21 +1489,6 @@ export default function PipelinePage() {
           onClose={() => setActivityLead(null)}
           onUpdated={() => fetchPipelineForSales(selectedSalesId || undefined, false, true)}
         />
-
-        {!loadingRows && (
-          <TablePaginationBar
-            currentPage={pagination.currentPage}
-            totalPages={pagination.totalPages}
-            totalItems={pagination.totalItems}
-            startIndex={pagination.startIndex}
-            endIndex={pagination.endIndex}
-            pageSize={pagination.pageSize}
-            onPageChange={pagination.setCurrentPage}
-            onPageSizeChange={pagination.setPageSize}
-            showPageSizeSelect={true}
-            className="px-0 pb-0"
-          />
-        )}
       </div>
     </div>
   );

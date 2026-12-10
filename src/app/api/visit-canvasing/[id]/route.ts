@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+
+function getAdminSupabase() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
 
 const optionalHttpUrl = z
   .string()
@@ -28,6 +36,7 @@ const VISIT_OUTCOMES = [
 ] as const;
 
 const updateVisitSchema = z.object({
+  sales_id: z.string().uuid().optional(),
   visit_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   visit_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
   visit_type: z.enum(["VISIT", "CANVASING"]).optional(),
@@ -35,6 +44,7 @@ const updateVisitSchema = z.object({
   instansi: z.string().trim().min(1).max(160).optional(),
   phone: z.string().trim().max(40).optional().nullable(),
   location: z.string().trim().min(2).max(500).optional(),
+  tujuan_visit: optionalEmptyToNull(z.string().trim().max(300)),
   status: z.enum(["TERJADWAL", "SELESAI", "BATAL"]).optional(),
   notes: z.string().trim().max(1500).optional().nullable(),
   proof_url: optionalHttpUrl,
@@ -52,12 +62,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
+  if (!["SALES", "MANAGER_SALES", "ADMIN"].includes(profile.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const supabase = await createServerSupabase();
-  const { data: existing } = await supabase
+  const admin = getAdminSupabase();
+  const { data: existing } = await admin
     .from("sales_visits")
     .select("*")
     .eq("id", id)
@@ -76,12 +86,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     );
   }
 
+  const nowIso = new Date().toISOString();
   const updates = {
     ...parsed.data,
-    updated_at: new Date().toISOString(),
+    updated_at: nowIso,
   };
 
-  const { data, error } = await supabase
+  const { data, error } = await admin
     .from("sales_visits")
     .update(updates)
     .eq("id", id)
@@ -89,6 +100,39 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Sinkronkan otomatis ke Riwayat Activity Pipeline saat visit diselesaikan & terhubung ke leads
+  const linkedPipelineId = data.pipeline_id || existing.pipeline_id;
+  const justCompleted = parsed.data.status === "SELESAI" && existing.status !== "SELESAI";
+  if (justCompleted && linkedPipelineId) {
+    try {
+      const activityNote = [
+        data.tujuan_visit ? `Tujuan: ${data.tujuan_visit}` : null,
+        data.outcome ? `Hasil: ${data.outcome}` : null,
+        data.notes ? `Catatan: ${data.notes}` : null,
+        data.checkin_lat && data.checkin_lng
+          ? `GPS: ${Number(data.checkin_lat).toFixed(5)}, ${Number(data.checkin_lng).toFixed(5)}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" • ") || "Visit selesai dilaksanakan.";
+
+      await admin.from("sales_lead_activities").insert({
+        pipeline_id: linkedPipelineId,
+        activity_type: "Visit",
+        notes: activityNote,
+        next_followup_date: data.follow_up_date || null,
+        created_by: profile.id,
+        created_by_name: profile.full_name,
+      });
+
+      const pipeUpdate: Record<string, unknown> = { last_activity_at: nowIso };
+      if (data.follow_up_date) pipeUpdate.next_followup_date = data.follow_up_date;
+      await admin.from("sales_pipelines").update(pipeUpdate).eq("id", linkedPipelineId);
+    } catch {
+      // Jangan gagalkan update visit jika sync activity bermasalah
+    }
+  }
 
   await logAudit({
     actor: profile,
@@ -106,12 +150,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
+  if (!["SALES", "MANAGER_SALES", "ADMIN"].includes(profile.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const supabase = await createServerSupabase();
-  const { data: existing } = await supabase
+  const admin = getAdminSupabase();
+  const { data: existing } = await admin
     .from("sales_visits")
     .select("*")
     .eq("id", id)
@@ -122,7 +166,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Tidak dapat menghapus jadwal kunjungan milik Sales lain." }, { status: 403 });
   }
 
-  const { error } = await supabase.from("sales_visits").delete().eq("id", id);
+  const { error } = await admin.from("sales_visits").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await logAudit({

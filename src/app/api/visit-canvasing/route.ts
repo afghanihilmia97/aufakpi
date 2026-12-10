@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { createServerSupabase } from "@/lib/supabase/server";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+
+function getAdminSupabase() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
 
 const optionalHttpUrl = z
   .string()
@@ -36,6 +44,7 @@ const visitSchema = z.object({
   instansi: z.string().trim().min(1).max(160).default("Pribadi"),
   phone: z.string().trim().max(40).optional().nullable(),
   location: z.string().trim().min(2, "Alamat / Lokasi kunjungan wajib diisi").max(500),
+  tujuan_visit: optionalEmptyToNull(z.string().trim().max(300)),
   status: z.enum(["TERJADWAL", "SELESAI", "BATAL"]).default("TERJADWAL"),
   notes: z.string().trim().max(1500).optional().nullable(),
   proof_url: optionalHttpUrl,
@@ -60,8 +69,8 @@ export async function GET(request: Request) {
   const salesIdParam = searchParams.get("salesId");
   const statusParam = searchParams.get("status");
 
-  const supabase = await createServerSupabase();
-  let query = supabase
+  const admin = getAdminSupabase();
+  let query = admin
     .from("sales_visits")
     .select("*, sales:sales_id(id, name, sales_code, regional_id)")
     .order("visit_date", { ascending: false })
@@ -69,7 +78,10 @@ export async function GET(request: Request) {
 
   if (profile.role === "SALES") {
     if (!profile.sales_id) {
-      return NextResponse.json({ data: [], viewer: { role: profile.role, sales_id: null, full_name: profile.full_name } });
+      return NextResponse.json({
+        data: [],
+        viewer: { role: profile.role, sales_id: null, full_name: profile.full_name },
+      });
     }
     query = query.eq("sales_id", profile.sales_id);
   } else if (salesIdParam && salesIdParam !== "ALL") {
@@ -92,8 +104,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
-    return NextResponse.json({ error: "Hanya Sales atau Admin yang dapat membuat jadwal kunjungan." }, { status: 403 });
+  if (!["SALES", "MANAGER_SALES", "ADMIN"].includes(profile.role)) {
+    return NextResponse.json(
+      { error: "Hanya Sales, Manager Sales, atau Admin yang dapat membuat jadwal visit." },
+      { status: 403 }
+    );
   }
 
   const parsed = visitSchema.safeParse(await request.json());
@@ -106,9 +121,10 @@ export async function POST(request: Request) {
 
   const targetSalesId = profile.role === "SALES" ? profile.sales_id : parsed.data.sales_id;
   if (!targetSalesId) {
-    return NextResponse.json({ error: "Identitas Sales wajib dipilih." }, { status: 400 });
+    return NextResponse.json({ error: "Identitas Sales yang ditugaskan wajib dipilih." }, { status: 400 });
   }
 
+  const isManagerAssignment = profile.role === "MANAGER_SALES" || profile.role === "ADMIN";
   const payload = {
     sales_id: targetSalesId,
     visit_date: parsed.data.visit_date,
@@ -118,6 +134,7 @@ export async function POST(request: Request) {
     instansi: parsed.data.instansi,
     phone: parsed.data.phone || null,
     location: parsed.data.location,
+    tujuan_visit: parsed.data.tujuan_visit || null,
     status: parsed.data.status,
     notes: parsed.data.notes || null,
     proof_url: parsed.data.proof_url || null,
@@ -127,17 +144,61 @@ export async function POST(request: Request) {
     outcome: parsed.data.outcome || null,
     follow_up_date: parsed.data.follow_up_date || null,
     pipeline_id: parsed.data.pipeline_id || null,
+    assigned_by_name: profile.full_name,
+    assigned_by_role: profile.role,
     created_by: profile.id,
   };
 
-  const supabase = await createServerSupabase();
-  const { data, error } = await supabase
+  const admin = getAdminSupabase();
+  const { data, error } = await admin
     .from("sales_visits")
     .insert(payload)
     .select("*, sales:sales_id(id, name, sales_code, regional_id)")
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Kirim Notifikasi Lonceng jika ditugaskan oleh Manager Sales / Admin
+  if (isManagerAssignment) {
+    try {
+      const { data: salesRow } = await admin
+        .from("sales")
+        .select("user_id, name")
+        .eq("id", targetSalesId)
+        .maybeSingle();
+
+      const targetUserIds = new Set<string>();
+      if (salesRow?.user_id) targetUserIds.add(salesRow.user_id);
+
+      // Fallback cari user aktif berdasarkan sales_id jika kolom user_id di tabel sales kosong
+      const { data: userMatch } = await admin
+        .from("users")
+        .select("id")
+        .eq("is_active", true)
+        .eq("role", "SALES")
+        .ilike("full_name", salesRow?.name || "");
+      for (const u of userMatch || []) {
+        targetUserIds.add(u.id);
+      }
+
+      const notifRows = Array.from(targetUserIds).map((uid) => ({
+        user_id: uid,
+        type: "VISIT_ASSIGNMENT",
+        title: `Tugas Visit Baru dari ${profile.role === "MANAGER_SALES" ? "Manager Sales" : "Admin"}`,
+        message: `${profile.full_name} menugaskan visit ke ${payload.customer_name} (${payload.instansi}) pada ${payload.visit_date} pukul ${payload.visit_time.slice(0, 5)} WIB.${payload.tujuan_visit ? ` Tujuan: ${payload.tujuan_visit}` : ""}`,
+        reference_id: data.id,
+        link_url: "/visit-canvasing",
+        is_read: false,
+        created_by: profile.id,
+      }));
+
+      if (notifRows.length > 0) {
+        await admin.from("user_notifications").insert(notifRows);
+      }
+    } catch {
+      // Jangan gagalkan penyimpanan jadwal bila notifikasi gagal
+    }
+  }
 
   await logAudit({
     actor: profile,
