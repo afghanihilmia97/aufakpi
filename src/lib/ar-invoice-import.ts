@@ -82,9 +82,75 @@ function addDaysIso(baseIso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function cleanStr(v: unknown): string {
+function getCellText(v: unknown): string {
   if (v === null || v === undefined) return "";
+  if (v instanceof Date) {
+    return Number.isNaN(v.getTime()) ? "" : v.toISOString().slice(0, 10);
+  }
+  if (typeof v === "object") {
+    const obj = v as Record<string, unknown>;
+    if ("result" in obj) return getCellText(obj.result);
+    if (Array.isArray(obj.richText)) {
+      return obj.richText
+        .map((part) => (part && typeof part === "object" ? String((part as { text?: string }).text || "") : ""))
+        .join("")
+        .trim();
+    }
+    if ("text" in obj) return String(obj.text || "").trim();
+  }
   return String(v).trim();
+}
+
+function cleanStr(v: unknown): string {
+  return getCellText(v);
+}
+
+function tryParseDateStrict(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    if (raw.getUTCFullYear() >= 1990) return raw.toISOString().slice(0, 10);
+    return null;
+  }
+
+  // Excel serial date number
+  if (typeof raw === "number" && raw > 25000 && raw < 80000) {
+    const utcDays = Math.floor(raw - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+  }
+
+  const s = getCellText(raw);
+  if (!s) return null;
+
+  // YYYY-MM-DD (or ISO timestamp)
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+  }
+
+  // DD/Mon/YY or DD-Mon-YY or DD Mon YYYY (e.g. "04/Nov/26", "16/Nov/26", "04/Dec/26")
+  const dMonY = s.match(/^(\d{1,2})[\s\/\-]([A-Za-z]{3,4})\.?[\s\/\-](\d{2,4})$/);
+  if (dMonY) {
+    const dd = dMonY[1].padStart(2, "0");
+    const monKey = dMonY[2].toLowerCase();
+    const mm = MONTH_MAP[monKey];
+    const yyyy = dMonY[3].length === 2 ? `20${dMonY[3]}` : dMonY[3];
+    if (mm) return `${yyyy}-${mm}-${dd}`;
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, "0");
+    const mm = dmy[2].padStart(2, "0");
+    const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
+      return `${yyyy}-${mm}-${dd}`;
+    }
+  }
+
+  return null;
 }
 
 function parseNumber(v: unknown): number {
@@ -119,50 +185,15 @@ function parseNumber(v: unknown): number {
 }
 
 export function parseFlexibleDate(raw: unknown, fallbackIso: string): string {
-  if (raw === null || raw === undefined || raw === "") return fallbackIso;
+  const strict = tryParseDateStrict(raw);
+  if (strict) return strict;
 
-  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
-    return raw.toISOString().slice(0, 10);
-  }
-
-  // Excel serial date number
-  if (typeof raw === "number" && raw > 20000 && raw < 80000) {
-    const utcDays = Math.floor(raw - 25569);
-    const dt = new Date(utcDays * 86400 * 1000);
-    if (!Number.isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
-  }
-
-  const s = cleanStr(raw);
-  if (!s) return fallbackIso;
-
-  // YYYY-MM-DD (or ISO timestamp)
-  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
-  }
-
-  // DD/Mon/YY or DD-Mon-YY or DD Mon YYYY (e.g. "04/Nov/26", "04/Dec/26")
-  const dMonY = s.match(/^(\d{1,2})[\s\/\-]([A-Za-z]{3,4})[\s\/\-](\d{2,4})$/);
-  if (dMonY) {
-    const dd = dMonY[1].padStart(2, "0");
-    const monKey = dMonY[2].toLowerCase();
-    const mm = MONTH_MAP[monKey];
-    const yyyy = dMonY[3].length === 2 ? `20${dMonY[3]}` : dMonY[3];
-    if (mm) return `${yyyy}-${mm}-${dd}`;
-  }
-
-  // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-  if (dmy) {
-    const dd = dmy[1].padStart(2, "0");
-    const mm = dmy[2].padStart(2, "0");
-    const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
-    return `${yyyy}-${mm}-${dd}`;
-  }
-
-  const parsed = new Date(s);
-  if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+  const s = getCellText(raw);
+  if (s) {
+    const parsed = new Date(s);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getUTCFullYear() >= 1990) {
+      return parsed.toISOString().slice(0, 10);
+    }
   }
   return fallbackIso;
 }
@@ -238,15 +269,23 @@ export async function parseArInvoiceSpreadsheet(
 
     if (invIdx >= 0 && (totalIdx >= 0 || saldoIdx >= 0)) {
       headerRowIdx = r;
-      const noIdx = normCells.findIndex((c) => c === "NO" || c === "NO.");
+      // Gabungkan deteksi header dengan baris tepat di bawahnya jika header ter-merge 2 baris
+      const nextRowNorm = (matrix[r + 1] || []).map((c) => getCellText(c).toUpperCase().replace(/\s+/g, " "));
+      const findCol = (matcher: (c: string) => boolean) => {
+        const idx1 = normCells.findIndex(matcher);
+        if (idx1 >= 0) return idx1;
+        return nextRowNorm.findIndex(matcher);
+      };
+
+      const noIdx = findCol((c) => c === "NO" || c === "NO.");
       colNo = noIdx >= 0 ? noIdx : 0;
       colInvoice = invIdx;
-      colTanggal = normCells.findIndex((c) => c === "TANGGAL" || c === "TGL" || c.includes("TANGGAL"));
-      colTotalPiutang = totalIdx;
-      colTerbayar = normCells.findIndex((c) => c.includes("TERBAYAR") || c.includes("PEMBAYARAN"));
-      colSaldoPiutang = saldoIdx;
-      colAdminRental = normCells.findIndex((c) => c.includes("ADMIN RENTAL") || c === "ADMIN");
-      colSales = normCells.findIndex((c) => c === "SALES" || c.includes("NAMA SALES"));
+      colTanggal = findCol((c) => c === "TANGGAL" || c === "TGL" || c.includes("TANGGAL") || c.includes("TGL INV"));
+      colTotalPiutang = totalIdx >= 0 ? totalIdx : findCol((c) => c.includes("TOTAL PIUTANG"));
+      colTerbayar = findCol((c) => c.includes("TERBAYAR") || c.includes("PEMBAYARAN"));
+      colSaldoPiutang = saldoIdx >= 0 ? saldoIdx : findCol((c) => c.includes("SALDO PIUTANG") || c.includes("SISA PIUTANG"));
+      colAdminRental = findCol((c) => c.includes("ADMIN RENTAL") || c === "ADMIN");
+      colSales = findCol((c) => c === "SALES" || c.includes("NAMA SALES"));
       break;
     }
   }
@@ -259,24 +298,24 @@ export async function parseArInvoiceSpreadsheet(
 
     for (let r = headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r] || [];
-      const valNo = cleanStr(row[colNo]);
-      const valInv = colInvoice >= 0 ? cleanStr(row[colInvoice]) : "";
-      const totalVal = colTotalPiutang >= 0 ? parseNumber(row[colTotalPiutang]) : 0;
+      const valNo = getCellText(row[colNo]);
+      const valInv = colInvoice >= 0 ? getCellText(row[colInvoice]) : "";
+      const isRowNumber = /^\d+\.?$/.test(valNo);
+      const upperNo = valNo.toUpperCase();
 
-      // Baris header klien: Kolom A terisi nama perusahaan & kolom NO INVOICE kosong
-      if (valNo && !valInv) {
-        const upperNo = valNo.toUpperCase();
+      // 1. Deteksi baris Nama Klien (termasuk baris merged A..O di exceljs di mana valInv === valNo!)
+      if (valNo && !isRowNumber && (!valInv || valInv === valNo)) {
         if (
+          upperNo === "NO" ||
+          upperNo === "NO." ||
           upperNo.startsWith("PIUTANG") ||
-          upperNo.startsWith("TOTAL PIUTANG") ||
-          upperNo.startsWith("GRAND TOTAL") ||
+          upperNo.startsWith("TOTAL") ||
+          upperNo.startsWith("GRAND") ||
           upperNo.startsWith("SUBTOTAL") ||
           upperNo.startsWith("JUMLAH")
         ) {
           continue;
         }
-        // Lewati jika hanya nomor urut angka tanpa teks nama
-        if (/^\d+\.?$/.test(valNo)) continue;
 
         const lines = valNo
           .split(/\r?\n/)
@@ -289,26 +328,40 @@ export async function parseArInvoiceSpreadsheet(
         continue;
       }
 
-      // Baris invoice: kolom NO INVOICE terisi (atau memiliki nilai TOTAL PIUTANG numerik & NO INVOICE valid)
-      if (valInv) {
+      // 2. Deteksi baris Detail Invoice: kolom NO adalah angka (/^\d+\.?$/) DAN NO INVOICE terisi & berbeda dari col A
+      if (isRowNumber && valInv && valInv !== valNo) {
         const upperInv = valInv.toUpperCase();
         if (
           upperInv === "NO INVOICE" ||
           upperInv === "NO. INVOICE" ||
           upperInv.startsWith("TOTAL") ||
-          upperInv.startsWith("GRAND TOTAL") ||
+          upperInv.startsWith("GRAND") ||
           upperInv.startsWith("PIUTANG")
         ) {
           continue;
         }
 
-        const issueDate = parseFlexibleDate(colTanggal >= 0 ? row[colTanggal] : "", todayIso);
+        // Ambil tanggal dari colTanggal; bila kosong/tidak valid, scan kolom sekitar colInvoice
+        let parsedIssueDate = colTanggal >= 0 ? tryParseDateStrict(row[colTanggal]) : null;
+        if (!parsedIssueDate) {
+          for (let c = Math.max(0, colInvoice - 1); c <= Math.min(row.length - 1, colInvoice + 4); c++) {
+            if (c === colNo || c === colInvoice) continue;
+            const candidate = tryParseDateStrict(row[c]);
+            if (candidate) {
+              parsedIssueDate = candidate;
+              break;
+            }
+          }
+        }
+        const issueDate = parsedIssueDate || todayIso;
         const dueDate = addDaysIso(issueDate, 30);
+
+        const totalVal = colTotalPiutang >= 0 ? parseNumber(row[colTotalPiutang]) : 0;
         const totalTagihan = Math.max(0, Math.round(totalVal));
         const terbayar = colTerbayar >= 0 ? Math.max(0, Math.round(parseNumber(row[colTerbayar]))) : 0;
         const rawSaldoCell = colSaldoPiutang >= 0 ? row[colSaldoPiutang] : "";
         const sisaPiutang =
-          colSaldoPiutang >= 0 && cleanStr(rawSaldoCell) !== ""
+          colSaldoPiutang >= 0 && getCellText(rawSaldoCell) !== ""
             ? Math.max(0, Math.round(parseNumber(rawSaldoCell)))
             : Math.max(0, totalTagihan - terbayar);
 
@@ -321,8 +374,8 @@ export async function parseArInvoiceSpreadsheet(
         );
         const status = resolveStatus(sisaPiutang, terbayar, dueDate, todayIso);
 
-        const adminRental = colAdminRental >= 0 ? cleanStr(row[colAdminRental]) : "";
-        const salesName = colSales >= 0 ? cleanStr(row[colSales]) : "";
+        const adminRental = colAdminRental >= 0 ? getCellText(row[colAdminRental]) : "";
+        const salesName = colSales >= 0 ? getCellText(row[colSales]) : "";
         const noteParts = [
           adminRental ? `Admin Rental: ${adminRental}` : "",
           salesName ? `Sales: ${salesName}` : "",

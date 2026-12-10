@@ -4,7 +4,7 @@ import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { parseArInvoiceSpreadsheet } from "@/lib/ar-invoice-import";
-import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle } from "lucide-react";
+import { FileText, Plus, Search, X, Printer, Download, Upload, AlertTriangle, Trash2 } from "lucide-react";
 import { formatRupiahAr } from "@/lib/ar-helpers";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -76,6 +76,9 @@ export default function ArInvoicePage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [printInvoice, setPrintInvoice] = useState<ArInvoice | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deletingBulk, setDeletingBulk] = useState(false);
+  const [deleteAllModalOpen, setDeleteAllModalOpen] = useState(false);
   const [importProgress, setImportProgress] = useState<{
     active: boolean;
     processed: number;
@@ -208,9 +211,86 @@ export default function ArInvoicePage() {
     const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setStatusMsg(`Invoice ${inv.invoice_number} dihapus.`);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(inv.id);
+        return next;
+      });
       loadAll();
     } else {
       setErrorMsg(json.error || "Gagal menghapus invoice.");
+    }
+  }
+
+  function toggleSelectRow(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectVisiblePage() {
+    const visibleIds = pagination.paginatedItems.map((i) => i.id);
+    if (visibleIds.length === 0) return;
+    setSelectedIds((prev) => {
+      const allSelected = visibleIds.every((id) => prev.has(id));
+      const next = new Set(prev);
+      if (allSelected) {
+        visibleIds.forEach((id) => next.delete(id));
+      } else {
+        visibleIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }
+
+  async function handleBulkDeleteSelected() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!window.confirm(`Yakin ingin menghapus ${ids.length} invoice AR yang dicentang secara permanen?`)) return;
+    setDeletingBulk(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/ar/invoices", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus invoice terpilih.");
+      setSelectedIds(new Set());
+      setStatusMsg(`Berhasil menghapus ${json.deletedCount ?? ids.length} invoice terpilih.`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menghapus invoice terpilih.");
+    } finally {
+      setDeletingBulk(false);
+    }
+  }
+
+  async function handleDeleteAllInvoices() {
+    setDeletingBulk(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/ar/invoices", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteAll: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Gagal menghapus semua data invoice AR.");
+      setDeleteAllModalOpen(false);
+      setSelectedIds(new Set());
+      setStatusMsg(`Berhasil menghapus seluruh data Invoice AR (${json.deletedCount ?? invoices.length} data).`);
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menghapus semua data invoice AR.");
+    } finally {
+      setDeletingBulk(false);
     }
   }
 
@@ -338,6 +418,24 @@ export default function ArInvoicePage() {
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             {importProgress?.active ? "Mengimpor..." : "Import Excel/CSV"}
           </button>
+          {canDelete && (
+            <button
+              type="button"
+              disabled={deletingBulk || invoices.length === 0}
+              onClick={() => {
+                if (selectedIds.size > 0) handleBulkDeleteSelected();
+                else setDeleteAllModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {deletingBulk
+                ? "Menghapus..."
+                : selectedIds.size > 0
+                  ? `Hapus Terpilih (${selectedIds.size})`
+                  : "Hapus Data"}
+            </button>
+          )}
           <button type="button" onClick={openNewForm} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] cursor-pointer">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Buat Invoice
           </button>
@@ -530,6 +628,20 @@ export default function ArInvoicePage() {
           <table className="w-full text-xs text-left whitespace-nowrap">
             <thead className="bg-[#0B1F3A] text-white">
               <tr>
+                {canDelete && (
+                  <th className="p-2.5 w-9 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua invoice di halaman ini"
+                      checked={
+                        pagination.paginatedItems.length > 0 &&
+                        pagination.paginatedItems.every((i) => selectedIds.has(i.id))
+                      }
+                      onChange={toggleSelectVisiblePage}
+                      className="w-3.5 h-3.5 rounded accent-[#00A8E8] cursor-pointer"
+                    />
+                  </th>
+                )}
                 <th className="p-2.5">No. Invoice</th>
                 <th className="p-2.5">Klien / PT</th>
                 <th className="p-2.5">Cabang</th>
@@ -542,12 +654,25 @@ export default function ArInvoicePage() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} className="p-6 text-center text-slate-500">Memuat daftar invoice...</td></tr>
+                <tr><td colSpan={canDelete ? 9 : 8} className="p-6 text-center text-slate-500">Memuat daftar invoice...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada invoice sesuai filter.</td></tr>
+                <tr><td colSpan={canDelete ? 9 : 8} className="p-6 text-center text-slate-500">Belum ada invoice sesuai filter.</td></tr>
               ) : (
-                pagination.paginatedItems.map((inv) => (
-                  <tr key={inv.id} className="border-b hover:bg-slate-50/70">
+                pagination.paginatedItems.map((inv) => {
+                  const isChecked = selectedIds.has(inv.id);
+                  return (
+                  <tr key={inv.id} className={`border-b ${isChecked ? "bg-sky-50/80" : "hover:bg-slate-50/70"}`}>
+                    {canDelete && (
+                      <td className="p-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Pilih ${inv.invoice_number}`}
+                          checked={isChecked}
+                          onChange={() => toggleSelectRow(inv.id)}
+                          className="w-3.5 h-3.5 rounded accent-[#0F1C2E] cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="p-2.5">
                       <div className="font-mono font-bold text-[#0B1F3A]">{inv.invoice_number}</div>
                       <div className="text-[10px] text-slate-500">{inv.category} {inv.faktur_pajak_no ? `| FP: ${inv.faktur_pajak_no}` : ""}</div>
@@ -604,7 +729,8 @@ export default function ArInvoicePage() {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -705,6 +831,52 @@ export default function ArInvoicePage() {
                 <div className="h-14" />
                 <p className="font-bold text-[#0B1F3A] border-t border-slate-400 pt-1 px-4">Finance &amp; AR PT Aufa Jaya Indonesia</p>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Konfirmasi Hapus Semua Data Invoice AR */}
+      {deleteAllModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 print:hidden"
+          onClick={() => !deletingBulk && setDeleteAllModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-100 text-rose-700 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-[#0F1C2E] text-base">Hapus Semua Data Invoice AR?</h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Anda belum mencentang baris tertentu. Jika melanjutkan, seluruh{" "}
+                  <strong className="text-rose-700">{invoices.length.toLocaleString("id-ID")} data Invoice AR</strong>{" "}
+                  akan dihapus permanen dari database. Untuk menghapus sebagian data saja, tutup dialog ini lalu centang checkbox di kolom paling kiri tabel.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={() => setDeleteAllModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingBulk}
+                onClick={handleDeleteAllInvoices}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                {deletingBulk
+                  ? "Menghapus..."
+                  : `Hapus Semua (${invoices.length.toLocaleString("id-ID")} Data)`}
+              </button>
             </div>
           </div>
         </div>

@@ -447,11 +447,64 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Hanya Admin atau Manager AR yang dapat menghapus invoice." }, { status: 403 });
   }
 
+  const admin = getArAdminSupabase();
   const { searchParams } = new URL(request.url);
+
+  let body: { deleteAll?: boolean; ids?: string[] } = {};
+  try {
+    const text = await request.text();
+    if (text) body = JSON.parse(text) as { deleteAll?: boolean; ids?: string[] };
+  } catch {
+    // Request DELETE tanpa body JSON tetap valid
+  }
+
+  // Mode 1: Hapus Semua Data Invoice AR
+  const deleteAll = searchParams.get("deleteAll") === "true" || body.deleteAll === true;
+  if (deleteAll) {
+    const { count } = await admin.from("ar_invoices").select("id", { count: "exact", head: true });
+    const { error } = await admin
+      .from("ar_invoices")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    await logAudit({
+      actor: profile,
+      action: "DELETE_ALL",
+      entity_type: "ar_invoices",
+      new_data: { deletedCount: count || 0 },
+    });
+    return NextResponse.json({ deletedAll: true, deletedCount: count || 0 });
+  }
+
+  // Mode 2: Hapus Banyak ID Terpilih (Bulk Delete)
+  const idsQuery = searchParams.get("ids");
+  const ids = Array.isArray(body.ids)
+    ? body.ids.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    : idsQuery
+      ? idsQuery.split(",").map((s) => s.trim()).filter(Boolean)
+      : [];
+
+  if (ids.length > 0) {
+    // Hapus dalam chunk 200 ID per query agar aman terhadap batas PostgREST
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const { error } = await admin.from("ar_invoices").delete().in("id", chunk);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    await logAudit({
+      actor: profile,
+      action: "DELETE_BULK",
+      entity_type: "ar_invoices",
+      new_data: { deletedCount: ids.length, ids: ids.slice(0, 50) },
+    });
+    return NextResponse.json({ deletedCount: ids.length });
+  }
+
+  // Mode 3: Hapus 1 ID
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
 
-  const admin = getArAdminSupabase();
   const { data: existing } = await admin.from("ar_invoices").select("*").eq("id", id).maybeSingle();
   if (!existing) return NextResponse.json({ error: "Invoice tidak ditemukan." }, { status: 404 });
 
