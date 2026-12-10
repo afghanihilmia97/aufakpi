@@ -75,6 +75,7 @@ interface DashboardPayload {
     officeCount: number;
     attendancePct: number;
     hadirToday: number;
+    terlambatToday?: number;
     izinToday: number;
     cutiToday: number;
     pendingLeavesCount: number;
@@ -328,8 +329,9 @@ export default function HrdDashboardPage() {
             </div>
           </div>
           <p className="text-xs text-slate-500 mt-3 tabular-nums">
-            Hadir <strong className="text-emerald-700">{kpi?.hadirToday ?? 0}</strong> / Izin{" "}
-            <strong className="text-amber-700">{kpi?.izinToday ?? 0}</strong> / Cuti{" "}
+            Hadir <strong className="text-emerald-700">{kpi?.hadirToday ?? 0}</strong> / Telat{" "}
+            <strong className="text-amber-700">{kpi?.terlambatToday ?? 0}</strong> / Izin{" "}
+            <strong className="text-orange-700">{kpi?.izinToday ?? 0}</strong> / Cuti{" "}
             <strong className="text-sky-700">{kpi?.cutiToday ?? 0}</strong>
           </p>
         </Link>

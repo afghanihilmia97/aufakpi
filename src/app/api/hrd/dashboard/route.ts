@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
 
   const [empRes, attRes, leaveRes, branchRes] = await Promise.all([
     admin.from("hrd_employees").select("*").order("full_name", { ascending: true }).limit(3000),
-    admin.from("hrd_attendance").select("*").eq("attendance_date", todayIso).limit(3000),
+    admin.from("employee_attendances").select("*").eq("attendance_date", todayIso).limit(3000),
     admin.from("employee_leave_requests").select("*").order("created_at", { ascending: false }).limit(1000),
     admin.from("tech_branches").select("id, code, name").eq("is_active", true).order("name", { ascending: true }),
   ]);
@@ -77,8 +77,9 @@ export async function GET(req: NextRequest) {
     .map(([division, total]) => ({ division, total }))
     .sort((a, b) => b.total - a.total);
 
-  // Kehadiran Hari Ini (angka Cuti dihitung dari employee_leave_requests APPROVED yang mencakup hari ini)
+  // Kehadiran Hari Ini (real-time dari employee_attendances + employee_leave_requests APPROVED)
   const hadirToday = todayAttendance.filter((a) => a.status === "HADIR" || a.status === "DINAS_LUAR").length;
+  const terlambatToday = todayAttendance.filter((a) => a.status === "TERLAMBAT").length;
   const izinToday = todayAttendance.filter((a) => a.status === "IZIN" || a.status === "SAKIT").length;
   const approvedLeavesToday = leaves.filter(
     (l) =>
@@ -88,9 +89,10 @@ export async function GET(req: NextRequest) {
   ).length;
   const attCutiToday = todayAttendance.filter((a) => a.status === "CUTI").length;
   const cutiToday = Math.max(approvedLeavesToday, attCutiToday);
+  const totalMasukToday = hadirToday + terlambatToday;
   const attendancePct =
     activeEmployees.length > 0
-      ? Math.min(100, Math.round((hadirToday / activeEmployees.length) * 1000) / 10)
+      ? Math.min(100, Math.round((totalMasukToday / activeEmployees.length) * 1000) / 10)
       : 0;
 
   // Pengajuan Cuti Menunggu Tahap 3 HRD (dari employee_leave_requests)
@@ -126,6 +128,7 @@ export async function GET(req: NextRequest) {
       officeCount,
       attendancePct,
       hadirToday,
+      terlambatToday,
       izinToday,
       cutiToday,
       pendingLeavesCount: pendingLeaves.length,

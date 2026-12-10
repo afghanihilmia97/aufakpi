@@ -148,6 +148,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
       { href: "/laporan", label: "Laporan", icon: FileSpreadsheet, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING"] },
       { href: "/master-data", label: "Master Data", icon: Database, roles: ["ADMIN"] },
       { href: "/pengaturan", label: "Pengaturan", icon: Settings, roles: ["ADMIN"] },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
     ],
@@ -198,6 +199,7 @@ const TECH_GROUPS: NavGroup[] = [
       { href: "/teknisi/visit-cabang", label: "Jadwal Visit Cabang", icon: CalendarCheck, roles: TECH_LEAD_ROLES },
       { href: "/teknisi/cabang", label: "Data Cabang", icon: Building2, roles: TECH_MANAGER_ROLES },
       { href: "/teknisi/users-akses", label: "Users & Akses", icon: UserCog, roles: TECH_MANAGER_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: TECH_ALL_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: TECH_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TECH_ALL_ROLES },
     ],
@@ -231,6 +233,7 @@ const AR_GROUPS: NavGroup[] = [
     title: "Akses & Pengaturan",
     items: [
       { href: "/ar/users", label: "Users & Akses AR", icon: UserCog, roles: AR_MANAGER_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: AR_ALL_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: AR_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: AR_ALL_ROLES },
     ],
@@ -263,6 +266,7 @@ const FIN_GROUPS: NavGroup[] = [
     title: "Akses & Pengaturan",
     items: [
       { href: "/finance/users", label: "Users & Akses Finance", icon: UserCog, roles: FIN_MANAGER_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: FIN_ALL_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: FIN_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: FIN_ALL_ROLES },
     ],
@@ -292,6 +296,7 @@ const ADM_GROUPS: NavGroup[] = [
     id: "adm-akses",
     title: "Akun",
     items: [
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: ADM_ALL_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: ADM_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ADM_ALL_ROLES },
     ],
@@ -322,6 +327,7 @@ const TAX_GROUPS: NavGroup[] = [
     title: "SPT & Pelaporan",
     items: [
       { href: "/tax/spt", label: "Rekap PPh 21 & SPT", icon: Archive, roles: TAX_ALL_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: TAX_ALL_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: TAX_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: TAX_ALL_ROLES },
     ],
@@ -357,6 +363,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
     id: "regional-akun",
     title: "Akun",
     items: [
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: ["REGIONAL_1", "REGIONAL_2"] },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: ["REGIONAL_1", "REGIONAL_2"] },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: ["REGIONAL_1", "REGIONAL_2"] },
     ],
@@ -390,6 +397,8 @@ const HRD_GROUPS: NavGroup[] = [
     items: [
       { href: "/hrd/payroll-lembur", label: "Rekap Payroll & Lembur", icon: Banknote, roles: HRD_ALL_ROLES },
       { href: "/hrd/evaluasi", label: "Evaluasi KPI", icon: Star, roles: HRD_ALL_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: HRD_ALL_ROLES },
+      { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: HRD_ALL_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: HRD_ALL_ROLES },
     ],
   },
@@ -417,6 +426,7 @@ const OWNER_GROUPS: NavGroup[] = [
       { href: "/owner-assistant?tab=dokumen", label: "Dokumen & Arsip", icon: FolderArchive, roles: OWNER_ASSISTANT_ROLES },
       { href: "/owner-assistant?tab=laporan", label: "Laporan Harian & Mingguan", icon: FileBarChart2, roles: OWNER_ASSISTANT_ROLES },
       { href: "/owner-assistant?tab=checklist", label: "Checklist Rutin", icon: ListChecks, roles: OWNER_ASSISTANT_ROLES },
+      { href: "/absensi", label: "Absensi Harian", icon: Fingerprint, roles: OWNER_ASSISTANT_ROLES },
       { href: "/cuti", label: "Pengajuan Cuti", icon: CalendarOff, roles: OWNER_ASSISTANT_ROLES },
       { href: "/ganti-password", label: "Ganti Password", icon: KeyRound, roles: OWNER_ASSISTANT_ROLES },
     ],
