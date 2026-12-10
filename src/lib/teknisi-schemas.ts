@@ -126,6 +126,8 @@ const serviceReportsSchema = z.object({
   client_name: z.string().trim().min(1, "Nama Klien wajib diisi").max(200),
   machine_type: optStr(160),
   sn: optStr(120),
+  counter_awal: optInt(0).default(0),
+  counter_akhir: optInt(0).default(0),
   issue: optStr(1500),
   action_taken: optStr(1500),
   technician_name: optStr(160),

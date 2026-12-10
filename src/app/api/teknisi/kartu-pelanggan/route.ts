@@ -222,8 +222,8 @@ export async function GET(request: Request) {
       perbaikan: String(sr.action_taken || ""),
       suku_cadang: parts.join(", "),
       status: "CR",
-      counter_1: null,
-      counter_2: null,
+      counter_1: sr.counter_awal != null ? Number(sr.counter_awal) : null,
+      counter_2: sr.counter_akhir != null ? Number(sr.counter_akhir) : null,
       technician_name: String(sr.technician_name || ""),
       created_at: String(sr.created_at || ""),
     });
