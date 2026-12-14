@@ -3,18 +3,16 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
-import { getArBranchScope, isArBranchAllowed } from "@/lib/ar-helpers";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = [
   "ADMIN",
+  "ADMINISTRASI",
   "MANAGER_TEKNISI",
   "KEPALA_TEKNISI",
   "TEKNISI",
-  "MANAGER_AR",
-  "STAFF_AR",
 ];
-const UNRESTRICTED_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "MANAGER_AR"];
+const UNRESTRICTED_ROLES: UserRole[] = ["ADMIN", "ADMINISTRASI", "MANAGER_TEKNISI"];
 
 const optStr = (max = 1500) =>
   z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
@@ -54,7 +52,6 @@ async function resolveScope(profile: UserProfile) {
   if (UNRESTRICTED_ROLES.includes(profile.role)) {
     return { unrestricted: true, allowedBranchNames: [] as string[] };
   }
-  if (profile.role === "STAFF_AR") return getArBranchScope(profile);
   return getTechBranchScope(profile);
 }
 
@@ -63,8 +60,7 @@ function checkBranchAllowed(
   branchName?: string | null
 ) {
   if (scope.unrestricted) return true;
-  return isBranchNameAllowed({ ...scope, allowedBranchIds: [] }, branchName) ||
-    isArBranchAllowed({ ...scope, allowedBranchIds: [] }, branchName);
+  return isBranchNameAllowed({ ...scope, allowedBranchIds: [] }, branchName);
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -183,7 +179,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasRole(profile, ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "MANAGER_AR", "STAFF_AR"])) {
+  if (!hasRole(profile, ["ADMIN", "ADMINISTRASI", "MANAGER_TEKNISI", "KEPALA_TEKNISI"])) {
     return NextResponse.json({ error: "Anda tidak memiliki izin menghapus tugas distribusi." }, { status: 403 });
   }
 

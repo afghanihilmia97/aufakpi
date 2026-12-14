@@ -3,20 +3,18 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
-import { getArBranchScope, isArBranchAllowed } from "@/lib/ar-helpers";
 import { matchesYearMonth } from "@/lib/month-filter";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = [
   "ADMIN",
+  "ADMINISTRASI",
   "MANAGER_TEKNISI",
   "KEPALA_TEKNISI",
   "TEKNISI",
-  "MANAGER_AR",
-  "STAFF_AR",
 ];
 
-const UNRESTRICTED_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "MANAGER_AR"];
+const UNRESTRICTED_ROLES: UserRole[] = ["ADMIN", "ADMINISTRASI", "MANAGER_TEKNISI"];
 
 const optStr = (max = 1500) =>
   z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
@@ -56,9 +54,6 @@ async function resolveScope(profile: UserProfile) {
   if (UNRESTRICTED_ROLES.includes(profile.role)) {
     return { unrestricted: true, allowedBranchIds: [] as string[], allowedBranchNames: [] as string[] };
   }
-  if (profile.role === "STAFF_AR") {
-    return getArBranchScope(profile);
-  }
   return getTechBranchScope(profile);
 }
 
@@ -67,8 +62,7 @@ function checkBranchAllowed(
   branchName?: string | null
 ) {
   if (scope.unrestricted) return true;
-  return isBranchNameAllowed({ ...scope, allowedBranchIds: [] }, branchName) ||
-    isArBranchAllowed({ ...scope, allowedBranchIds: [] }, branchName);
+  return isBranchNameAllowed({ ...scope, allowedBranchIds: [] }, branchName);
 }
 
 async function syncArInvoiceSent(admin: ReturnType<typeof getAdminSupabase>, invoiceId?: string | null) {

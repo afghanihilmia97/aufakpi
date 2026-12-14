@@ -222,7 +222,6 @@ const AR_GROUPS: NavGroup[] = [
     items: [
       { href: "/ar/kontrak", label: "Kontrak & Billing", icon: FileSignature, roles: AR_ALL_ROLES },
       { href: "/ar/invoice", label: "Daftar Invoice", icon: FileText, roles: AR_ALL_ROLES },
-      { href: "/teknisi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: AR_ALL_ROLES },
       { href: "/ar/pembayaran", label: "Pembayaran (Cash-In)", icon: Wallet, roles: AR_ALL_ROLES },
       { href: "/ar/piutang-macet", label: "Piutang Macet", icon: AlertOctagon, roles: AR_ALL_ROLES, badgeKey: "ar_bad_debt" },
     ],
@@ -287,6 +286,7 @@ const ADM_GROUPS: NavGroup[] = [
     title: "Dokumen & GA",
     items: [
       { href: "/administrasi/surat-jalan", label: "PO, Surat Jalan & BAST", icon: Truck, roles: ADM_ALL_ROLES },
+      { href: "/administrasi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: ADM_ALL_ROLES },
       { href: "/administrasi/arsip-surat", label: "Arsip & Nomor Surat", icon: FolderArchive, roles: ADM_ALL_ROLES },
       { href: "/administrasi/aset-ga", label: "Aset & Kendaraan GA", icon: Car, roles: ADM_ALL_ROLES },
     ],

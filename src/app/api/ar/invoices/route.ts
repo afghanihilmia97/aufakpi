@@ -77,7 +77,7 @@ async function generateNextInvoiceNumber(
 export async function GET(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasRole(profile, AR_ALL_ROLES)) {
+  if (!hasRole(profile, [...AR_ALL_ROLES, "ADMINISTRASI"])) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -85,7 +85,10 @@ export async function GET(request: Request) {
   const branchParam = (searchParams.get("branch") || "ALL").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
 
-  const scope = await getArBranchScope(profile);
+  const scope =
+    profile.role === "ADMINISTRASI"
+      ? { unrestricted: true, allowedBranchIds: [] as string[], allowedBranchNames: [] as string[] }
+      : await getArBranchScope(profile);
   const admin = getArAdminSupabase();
   const todayIso = getTodayIso();
 
