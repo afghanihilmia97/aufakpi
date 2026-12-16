@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   FileBadge2,
@@ -12,6 +12,7 @@ import {
   X,
   ExternalLink,
   AlertTriangle,
+  Layers,
 } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { NumericInput } from "@/components/ui/NumericInput";
@@ -28,12 +29,17 @@ interface RentalMachineItem {
   start_date?: string | null;
   no_bukti?: string | null;
   keterangan?: string | null;
+  history_count?: number;
 }
 
 interface CardEntry {
   id: string;
   source: "PM" | "SERVICE" | "MANUAL";
   source_id: string;
+  rental_machine_id: string | null;
+  client_pt: string;
+  sn: string;
+  branch_name: string;
   tanggal: string;
   masuk: string;
   keluar: string;
@@ -45,6 +51,13 @@ interface CardEntry {
   counter_2: number | null;
   technician_name: string;
   created_at: string;
+}
+
+interface ModalMachineTarget {
+  id: string;
+  sn: string;
+  client_pt: string;
+  branch_name: string;
 }
 
 function getStatusBadgeClass(status: string): string {
@@ -59,6 +72,7 @@ export default function KartuPelangganPage() {
   const [technicians, setTechnicians] = useState<string[]>([]);
   const [viewer, setViewer] = useState<{ id: string; role: string; full_name: string; canDelete: boolean } | null>(null);
 
+  // Kosong ("") berarti mode default: Semua Unit (Gabungan Semua Riwayat)
   const [selectedMachineId, setSelectedMachineId] = useState<string>("");
   const [selectedMachine, setSelectedMachine] = useState<RentalMachineItem | null>(null);
   const [entries, setEntries] = useState<CardEntry[]>([]);
@@ -68,13 +82,16 @@ export default function KartuPelangganPage() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [loadingMachines, setLoadingMachines] = useState(true);
-  const [loadingCard, setLoadingCard] = useState(false);
+  const [loadingCard, setLoadingCard] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [modalTarget, setModalTarget] = useState<ModalMachineTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
@@ -92,9 +109,9 @@ export default function KartuPelangganPage() {
     technician_name: "",
   });
 
-  async function loadMachinesAndCard(mId?: string) {
-    if (mId) setLoadingCard(true);
-    else setLoadingMachines(true);
+  async function loadMachinesAndCard(mId: string) {
+    setLoadingCard(true);
+    if (machines.length === 0) setLoadingMachines(true);
     setErrorMsg("");
     try {
       const qs = mId ? `?machineId=${encodeURIComponent(mId)}` : "";
@@ -107,13 +124,8 @@ export default function KartuPelangganPage() {
         setTechnicians(json.technicians || []);
         setViewer(json.viewer || null);
         setMigrationRequired(Boolean(json.migrationRequired));
-        if (mId) {
-          setSelectedMachine(json.selectedMachine || null);
-          setEntries(json.entries || []);
-        } else if ((json.machines || []).length > 0 && !selectedMachineId) {
-          const first = json.machines[0] as RentalMachineItem;
-          setSelectedMachineId(first.id);
-        }
+        setSelectedMachine(mId ? json.selectedMachine || null : null);
+        setEntries(json.entries || []);
       }
     } catch {
       setErrorMsg("Koneksi terganggu saat memuat data kartu pelanggan.");
@@ -124,17 +136,38 @@ export default function KartuPelangganPage() {
   }
 
   useEffect(() => {
-    loadMachinesAndCard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (selectedMachineId) {
-      loadMachinesAndCard(selectedMachineId);
-    }
+    loadMachinesAndCard(selectedMachineId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMachineId]);
 
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (showModal) setShowModal(false);
+        else if (dropdownOpen) setDropdownOpen(false);
+      }
+    }
+    function handleClickOutside(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showModal, dropdownOpen]);
+
+  const isAllUnitsMode = !selectedMachineId;
+
+  const machinesWithHistoryCount = useMemo(
+    () => machines.filter((m) => (m.history_count || 0) > 0).length,
+    [machines]
+  );
+
+  // API sudah mengurutkan unit dengan history_count > 0 di paling atas; filter mempertahankan urutan tersebut
   const filteredMachines = useMemo(() => {
     const q = machineQuery.trim().toLowerCase();
     if (!q) return machines.slice(0, 80);
@@ -161,8 +194,27 @@ export default function KartuPelangganPage() {
 
   const pagination = useTablePagination(sortedEntries, 20);
 
+  function handleSelectMachine(mId: string) {
+    setSelectedMachineId(mId);
+    setMachineQuery("");
+    setDropdownOpen(false);
+  }
+
+  function handleShowAllUnits() {
+    setSelectedMachineId("");
+    setMachineQuery("");
+    setDropdownOpen(false);
+  }
+
   function openAddModal() {
+    if (!selectedMachine) return;
     setEditingEntryId(null);
+    setModalTarget({
+      id: selectedMachine.id,
+      sn: selectedMachine.sn,
+      client_pt: selectedMachine.client_pt,
+      branch_name: selectedMachine.branch_name,
+    });
     setForm({
       entry_date: todayIso,
       time_in: "",
@@ -181,7 +233,24 @@ export default function KartuPelangganPage() {
   }
 
   function openEditModal(entry: CardEntry) {
+    const targetMachine = selectedMachine
+      ? {
+          id: selectedMachine.id,
+          sn: selectedMachine.sn,
+          client_pt: selectedMachine.client_pt,
+          branch_name: selectedMachine.branch_name,
+        }
+      : entry.rental_machine_id
+        ? {
+            id: entry.rental_machine_id,
+            sn: entry.sn,
+            client_pt: entry.client_pt,
+            branch_name: entry.branch_name,
+          }
+        : null;
+    if (!targetMachine) return;
     setEditingEntryId(entry.source_id);
+    setModalTarget(targetMachine);
     setForm({
       entry_date: entry.tanggal || todayIso,
       time_in: entry.masuk || "",
@@ -189,7 +258,7 @@ export default function KartuPelangganPage() {
       kerusakan: entry.kerusakan || "",
       perbaikan: entry.perbaikan || "",
       suku_cadang: entry.suku_cadang || "",
-      status: (entry.status === "CR" || entry.status === "Instalasi" ? entry.status : "PM"),
+      status: entry.status === "CR" || entry.status === "Instalasi" ? entry.status : "PM",
       counter_1: entry.counter_1 ?? 0,
       counter_2: entry.counter_2 ?? 0,
       hasCounter1: entry.counter_1 != null,
@@ -201,17 +270,17 @@ export default function KartuPelangganPage() {
 
   async function handleSaveEntry(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedMachine) return;
+    if (!modalTarget) return;
     setSaving(true);
     setErrorMsg("");
     setStatusMsg("");
     try {
       const payload = {
         ...(editingEntryId ? { id: editingEntryId } : {}),
-        rental_machine_id: selectedMachine.id,
-        sn: selectedMachine.sn,
-        client_pt: selectedMachine.client_pt,
-        branch_name: selectedMachine.branch_name,
+        rental_machine_id: modalTarget.id,
+        sn: modalTarget.sn,
+        client_pt: modalTarget.client_pt,
+        branch_name: modalTarget.branch_name,
         entry_date: form.entry_date,
         time_in: form.time_in.trim() || null,
         time_out: form.time_out.trim() || null,
@@ -230,9 +299,13 @@ export default function KartuPelangganPage() {
       });
       const json = await res.json();
       if (res.ok) {
-        setStatusMsg(editingEntryId ? "Entri kartu pelanggan berhasil diperbarui." : "Entri baru berhasil ditambahkan ke Kartu Pelanggan.");
+        setStatusMsg(
+          editingEntryId
+            ? "Entri kartu pelanggan berhasil diperbarui."
+            : "Entri baru berhasil ditambahkan ke Kartu Pelanggan."
+        );
         setShowModal(false);
-        loadMachinesAndCard(selectedMachine.id);
+        loadMachinesAndCard(selectedMachineId);
       } else {
         setErrorMsg(json.error || "Gagal menyimpan entri kartu pelanggan.");
       }
@@ -244,7 +317,6 @@ export default function KartuPelangganPage() {
   }
 
   async function handleDeleteEntry(entry: CardEntry) {
-    if (!selectedMachine) return;
     if (!window.confirm(`Hapus entri manual tanggal ${entry.tanggal} (${entry.status})?`)) return;
     setErrorMsg("");
     setStatusMsg("");
@@ -254,42 +326,75 @@ export default function KartuPelangganPage() {
     const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setStatusMsg("Entri manual berhasil dihapus.");
-      loadMachinesAndCard(selectedMachine.id);
+      loadMachinesAndCard(selectedMachineId);
     } else {
       setErrorMsg(json.error || "Gagal menghapus entri.");
     }
   }
 
   function handleExportCsv() {
-    if (!selectedMachine) return;
-    const headers = [
-      "Tanggal",
-      "Masuk",
-      "Keluar",
-      "Kerusakan",
-      "Perbaikan",
-      "Suku Cadang",
-      "Status",
-      "Counter 1",
-      "Counter 2",
-      "Teknisi",
-    ];
+    if (sortedEntries.length === 0) return;
+    const headers = isAllUnitsMode
+      ? [
+          "Tanggal",
+          "Klien / PT",
+          "SN Mesin",
+          "Cabang",
+          "Masuk",
+          "Keluar",
+          "Kerusakan",
+          "Perbaikan",
+          "Suku Cadang",
+          "Status",
+          "Counter 1",
+          "Counter 2",
+          "Teknisi",
+        ]
+      : [
+          "Tanggal",
+          "Masuk",
+          "Keluar",
+          "Kerusakan",
+          "Perbaikan",
+          "Suku Cadang",
+          "Status",
+          "Counter 1",
+          "Counter 2",
+          "Teknisi",
+        ];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
       headers.map(esc).join(","),
       ...sortedEntries.map((r) =>
-        [
-          r.tanggal,
-          r.masuk,
-          r.keluar,
-          r.kerusakan,
-          r.perbaikan,
-          r.suku_cadang,
-          r.status,
-          r.counter_1 ?? "",
-          r.counter_2 ?? "",
-          r.technician_name,
-        ]
+        (isAllUnitsMode
+          ? [
+              r.tanggal,
+              r.client_pt,
+              r.sn,
+              r.branch_name,
+              r.masuk,
+              r.keluar,
+              r.kerusakan,
+              r.perbaikan,
+              r.suku_cadang,
+              r.status,
+              r.counter_1 ?? "",
+              r.counter_2 ?? "",
+              r.technician_name,
+            ]
+          : [
+              r.tanggal,
+              r.masuk,
+              r.keluar,
+              r.kerusakan,
+              r.perbaikan,
+              r.suku_cadang,
+              r.status,
+              r.counter_1 ?? "",
+              r.counter_2 ?? "",
+              r.technician_name,
+            ]
+        )
           .map(esc)
           .join(",")
       ),
@@ -298,8 +403,12 @@ export default function KartuPelangganPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    const safeSn = selectedMachine.sn.replace(/[^a-zA-Z0-9_-]/g, "_");
-    a.download = `kartu-pelanggan-${safeSn}.csv`;
+    if (selectedMachine) {
+      const safeSn = selectedMachine.sn.replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.download = `kartu-pelanggan-${safeSn}.csv`;
+    } else {
+      a.download = `kartu-pelanggan-semua-unit-${todayIso}.csv`;
+    }
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -317,6 +426,8 @@ export default function KartuPelangganPage() {
         .filter(Boolean)
         .join(" | ")
     : "-";
+
+  const tableColSpan = isAllUnitsMode ? 12 : 11;
 
   return (
     <div className="space-y-5">
@@ -349,7 +460,7 @@ export default function KartuPelangganPage() {
             <FileBadge2 className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" /> Data Kartu Pelanggan
           </h1>
           <p className="text-sm text-slate-600">
-            Riwayat terintegrasi perawatan (PM), perbaikan (CR/Service), pergantian suku cadang, dan entri manual per unit mesin sewa.
+            Riwayat terintegrasi perawatan (PM), perbaikan (CR/Service), pergantian suku cadang, dan entri manual mesin sewa.
           </p>
         </div>
 
@@ -357,8 +468,8 @@ export default function KartuPelangganPage() {
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={!selectedMachine || sortedEntries.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0F1C2E] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            disabled={sortedEntries.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0F1C2E] hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
           </button>
@@ -366,7 +477,12 @@ export default function KartuPelangganPage() {
             type="button"
             onClick={() => window.print()}
             disabled={!selectedMachine}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0F1C2E] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            title={
+              selectedMachine
+                ? "Cetak atau simpan PDF Kartu Pelanggan unit ini"
+                : "Pilih 1 unit mesin terlebih dahulu untuk Cetak PDF per pelanggan"
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0F1C2E] hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" /> Cetak / PDF
           </button>
@@ -374,94 +490,151 @@ export default function KartuPelangganPage() {
             type="button"
             onClick={openAddModal}
             disabled={!selectedMachine}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] disabled:opacity-50 cursor-pointer"
+            title={
+              selectedMachine
+                ? "Tambah entri manual untuk unit ini"
+                : "Pilih 1 unit mesin terlebih dahulu untuk menambah entri manual"
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Tambah
           </button>
         </div>
       </div>
 
-      {/* Pemilih Mesin / Pelanggan (Searchable Autocomplete) */}
+      {/* Pemilih Mesin / Pelanggan (Searchable Autocomplete + Tombol Semua Unit) */}
       <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
-        <label htmlFor="kartu-machine-search" className="block text-xs font-bold text-[#0F1C2E]">
-          Pilih Unit Mesin / Pelanggan ({machines.length.toLocaleString("id-ID")} unit tersedia)
-        </label>
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
-          <input
-            id="kartu-machine-search"
-            type="text"
-            value={machineQuery}
-            onFocus={() => setDropdownOpen(true)}
-            onChange={(e) => {
-              setMachineQuery(e.target.value);
-              setDropdownOpen(true);
-            }}
-            placeholder={
-              selectedMachine
-                ? `Aktif: ${selectedMachine.client_pt} | SN ${selectedMachine.sn} (${selectedMachine.branch_name}) — ketik untuk ganti unit...`
-                : "Cari Konsumen / PT, SN Mesin, No Bukti, atau Cabang..."
-            }
-            className="w-full pl-9 pr-9 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/30 focus:border-[#00A8E8]"
-          />
-          {machineQuery && (
-            <button
-              type="button"
-              aria-label="Hapus pencarian mesin"
-              onClick={() => setMachineQuery("")}
-              className="absolute right-2.5 top-2 p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="kartu-machine-search" className="block text-xs font-bold text-[#0F1C2E]">
+            Pilih Unit Mesin / Pelanggan ({machines.length.toLocaleString("id-ID")} unit tersedia,{" "}
+            {machinesWithHistoryCount.toLocaleString("id-ID")} unit memiliki riwayat)
+          </label>
+          <span className="text-[11px] font-semibold text-slate-500">
+            {isAllUnitsMode
+              ? "Mode aktif: Semua Unit (Gabungan Semua Riwayat)"
+              : `Mode aktif: Kartu 1 Unit (${selectedMachine?.sn || "-"})`}
+          </span>
+        </div>
 
-          {dropdownOpen && (
-            <div className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100">
-              {loadingMachines ? (
-                <div className="p-3 text-xs text-slate-500">Memuat daftar mesin sewa...</div>
-              ) : filteredMachines.length === 0 ? (
-                <div className="p-3 text-xs text-slate-500">Tidak ada mesin yang cocok.</div>
-              ) : (
-                filteredMachines.map((m) => {
-                  const isActive = m.id === selectedMachineId;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedMachineId(m.id);
-                        setMachineQuery("");
-                        setDropdownOpen(false);
-                      }}
-                      className={`w-full text-left px-3.5 py-2.5 text-xs hover:bg-sky-50 transition flex items-center justify-between gap-2 cursor-pointer ${
-                        isActive ? "bg-sky-50/80 font-semibold" : ""
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#0F1C2E] truncate">{m.client_pt}</div>
-                        <div className="text-[11px] text-slate-600 truncate">
-                          SN: <span className="font-mono font-semibold">{m.sn}</span> • {m.machine_type}
-                          {m.no_bukti ? ` • No Bukti: ${m.no_bukti}` : ""}
-                        </div>
-                      </div>
-                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700">
-                        {m.branch_name}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-              <div className="p-2 bg-slate-50 text-right">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0" ref={dropdownRef}>
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
+            <input
+              id="kartu-machine-search"
+              type="text"
+              value={machineQuery}
+              onFocus={() => setDropdownOpen(true)}
+              onChange={(e) => {
+                setMachineQuery(e.target.value);
+                setDropdownOpen(true);
+              }}
+              placeholder={
+                selectedMachine
+                  ? `Aktif: ${selectedMachine.client_pt} | SN ${selectedMachine.sn} (${selectedMachine.branch_name}) - ketik untuk ganti unit...`
+                  : "Semua Unit (Gabungan Semua Riwayat) - ketik nama PT, SN Mesin, No Bukti, atau Cabang untuk filter 1 unit..."
+              }
+              className="w-full pl-9 pr-9 py-2.5 rounded-xl border border-slate-300 text-xs bg-white text-[#0F1C2E] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/30 focus:border-[#00A8E8]"
+            />
+            {machineQuery && (
+              <button
+                type="button"
+                aria-label="Hapus pencarian mesin"
+                onClick={() => setMachineQuery("")}
+                className="absolute right-2.5 top-2 p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+
+            {dropdownOpen && (
+              <div className="absolute z-30 mt-1 w-full max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100">
                 <button
                   type="button"
-                  onClick={() => setDropdownOpen(false)}
-                  className="text-[11px] font-semibold text-slate-600 hover:text-[#0F1C2E] cursor-pointer"
+                  onClick={handleShowAllUnits}
+                  className={`w-full text-left px-3.5 py-2.5 text-xs hover:bg-sky-50 transition flex items-center justify-between gap-2 cursor-pointer ${
+                    isAllUnitsMode ? "bg-sky-50/90 font-semibold" : ""
+                  }`}
                 >
-                  Tutup Daftar
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#0F1C2E] flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                      Semua Unit (Gabungan Semua Riwayat)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Tampilkan seluruh riwayat Laporan PM, Laporan Service (Sewa), dan Entri Manual sekaligus
+                    </div>
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold">
+                    Semua
+                  </span>
                 </button>
+
+                {loadingMachines ? (
+                  <div className="p-3 text-xs text-slate-500">Memuat daftar mesin sewa...</div>
+                ) : filteredMachines.length === 0 ? (
+                  <div className="p-3 text-xs text-slate-500">
+                    Tidak ada unit mesin yang cocok dengan pencarian &ldquo;{machineQuery}&rdquo;.
+                  </div>
+                ) : (
+                  filteredMachines.map((m) => {
+                    const isActive = m.id === selectedMachineId;
+                    const count = m.history_count || 0;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleSelectMachine(m.id)}
+                        className={`w-full text-left px-3.5 py-2.5 text-xs hover:bg-sky-50 transition flex items-center justify-between gap-2 cursor-pointer ${
+                          isActive ? "bg-sky-50/80 font-semibold" : ""
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#0F1C2E] truncate">
+                            {m.client_pt} | SN <span className="font-mono">{m.sn}</span>
+                            {count > 0 ? (
+                              <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10px] font-bold align-middle">
+                                {count.toLocaleString("id-ID")} riwayat
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                            {m.machine_type}
+                            {m.no_bukti ? ` | No Bukti: ${m.no_bukti}` : ""}
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700">
+                          {m.branch_name}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+                <div className="p-2 bg-slate-50 text-right">
+                  <button
+                    type="button"
+                    onClick={() => setDropdownOpen(false)}
+                    className="text-[11px] font-semibold text-slate-600 hover:text-[#0F1C2E] cursor-pointer"
+                  >
+                    Tutup Daftar
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleShowAllUnits}
+            aria-pressed={isAllUnitsMode}
+            className={`shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 cursor-pointer ${
+              isAllUnitsMode
+                ? "bg-[#0F1C2E] text-white border-[#0F1C2E]"
+                : "bg-white text-[#0F1C2E] border-slate-300 hover:bg-slate-50"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+            Tampilkan Semua Unit
+          </button>
         </div>
       </div>
 
@@ -477,15 +650,38 @@ export default function KartuPelangganPage() {
       {(statusMsg || errorMsg) && (
         <div className="no-print space-y-2">
           {statusMsg && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
               <span>{statusMsg}</span>
-              <button type="button" onClick={() => setStatusMsg("")} className="cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+              <button
+                type="button"
+                aria-label="Tutup pesan sukses"
+                onClick={() => setStatusMsg("")}
+                className="p-0.5 rounded hover:bg-emerald-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
           )}
           {errorMsg && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 flex items-center justify-between">
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800 flex items-center justify-between gap-2">
               <span>{errorMsg}</span>
-              <button type="button" onClick={() => setErrorMsg("")} className="cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadMachinesAndCard(selectedMachineId)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 hover:bg-rose-200 font-semibold cursor-pointer"
+                >
+                  Coba Lagi
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup pesan error"
+                  onClick={() => setErrorMsg("")}
+                  className="p-0.5 rounded hover:bg-rose-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -497,10 +693,12 @@ export default function KartuPelangganPage() {
         <div className="bg-[#0F1C2E] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-[#00A8E8]">
-              PT Aufa Jaya Indonesia — Technical Operations
+              PT Aufa Jaya Indonesia | Technical Operations
             </p>
             <h2 className="text-base sm:text-lg font-extrabold tracking-tight mt-0.5">
-              KARTU PELANGGAN MESIN SEWA
+              {isAllUnitsMode
+                ? "DATA KARTU PELANGGAN (SEMUA UNIT)"
+                : "KARTU PELANGGAN MESIN SEWA"}
             </h2>
           </div>
           <span className="text-xs font-semibold text-slate-300 tabular-nums">
@@ -509,33 +707,64 @@ export default function KartuPelangganPage() {
         </div>
 
         {/* 2 Kolom Info Header */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-5 bg-[#F5F7FA] border-b border-slate-200 text-xs">
-          <div className="space-y-2">
-            <div className="flex items-start gap-2">
-              <span className="w-24 shrink-0 font-semibold text-slate-500">No Bukti</span>
-              <span className="font-mono font-bold text-[#0F1C2E]">: {noBuktiDisplay}</span>
+        {isAllUnitsMode ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-5 bg-[#F5F7FA] border-b border-slate-200 text-xs">
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-28 shrink-0 font-semibold text-slate-500">Mode Tampilan</span>
+                <span className="font-bold text-[#0F1C2E]">: Semua Unit (Gabungan Semua Riwayat)</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-28 shrink-0 font-semibold text-slate-500">Sumber Data</span>
+                <span className="font-semibold text-slate-700">
+                  : Laporan PM (PM), Laporan Service Sewa (CR), dan Entri Manual Kartu Pelanggan
+                </span>
+              </div>
             </div>
-            <div className="flex items-start gap-2">
-              <span className="w-24 shrink-0 font-semibold text-slate-500">Konsumen</span>
-              <span className="font-bold text-[#0F1C2E]">: {selectedMachine?.client_pt || "-"}</span>
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-28 shrink-0 font-semibold text-slate-500">Cakupan Unit</span>
+                <span className="font-bold text-[#0F1C2E] tabular-nums">
+                  : {machines.length.toLocaleString("id-ID")} unit terdaftar ({machinesWithHistoryCount.toLocaleString("id-ID")} unit memiliki riwayat)
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-28 shrink-0 font-semibold text-slate-500">Petunjuk</span>
+                <span className="font-medium text-slate-700">
+                  : Klik nama klien atau SN pada baris tabel untuk membuka Kartu Pelanggan &amp; Cetak PDF unit tersebut.
+                </span>
+              </div>
             </div>
           </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-5 bg-[#F5F7FA] border-b border-slate-200 text-xs">
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-24 shrink-0 font-semibold text-slate-500">No Bukti</span>
+                <span className="font-mono font-bold text-[#0F1C2E]">: {noBuktiDisplay}</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-24 shrink-0 font-semibold text-slate-500">Konsumen</span>
+                <span className="font-bold text-[#0F1C2E]">: {selectedMachine?.client_pt || "-"}</span>
+              </div>
+            </div>
 
-          <div className="space-y-2">
-            <div className="flex items-start gap-2">
-              <span className="w-24 shrink-0 font-semibold text-slate-500">SN Mesin</span>
-              <span className="font-mono font-bold text-[#0F1C2E]">: {selectedMachine?.sn || "-"}</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <span className="w-24 shrink-0 font-semibold text-slate-500">Deskripsi</span>
-              <span className="font-semibold text-slate-700">: {deskripsiDisplay}</span>
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-24 shrink-0 font-semibold text-slate-500">SN Mesin</span>
+                <span className="font-mono font-bold text-[#0F1C2E]">: {selectedMachine?.sn || "-"}</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-24 shrink-0 font-semibold text-slate-500">Deskripsi</span>
+                <span className="font-semibold text-slate-700">: {deskripsiDisplay}</span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Toolbar Ringkasan & Sort */}
         <div className="no-print px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
-          <div className="flex items-center gap-2 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <span className="font-semibold text-[#0F1C2E]">
               Jumlah Data: {sortedEntries.length.toLocaleString("id-ID")}
             </span>
@@ -543,7 +772,7 @@ export default function KartuPelangganPage() {
             <button
               type="button"
               onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#0F1C2E] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 cursor-pointer"
             >
               <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
               Urut: {sortDir === "desc" ? "Tanggal Terbaru" : "Tanggal Terlama"}
@@ -556,12 +785,13 @@ export default function KartuPelangganPage() {
           />
         </div>
 
-        {/* Tabel Histori 10 Kolom */}
+        {/* Tabel Histori */}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left whitespace-nowrap">
             <thead className="bg-[#0F1C2E] text-white">
               <tr>
                 <th className="p-2.5">Tanggal</th>
+                {isAllUnitsMode && <th className="p-2.5">Klien &amp; SN Mesin</th>}
                 <th className="p-2.5">Masuk</th>
                 <th className="p-2.5">Keluar</th>
                 <th className="p-2.5">Kerusakan</th>
@@ -577,80 +807,140 @@ export default function KartuPelangganPage() {
             <tbody>
               {loadingCard || loadingMachines ? (
                 <tr>
-                  <td colSpan={11} className="p-6 text-center text-slate-500">
-                    Memuat histori Kartu Pelanggan...
-                  </td>
-                </tr>
-              ) : !selectedMachine ? (
-                <tr>
-                  <td colSpan={11} className="p-6 text-center text-slate-500">
-                    Pilih mesin sewa di atas untuk melihat Kartu Pelanggan.
+                  <td colSpan={tableColSpan} className="p-6 text-center text-slate-500">
+                    {isAllUnitsMode
+                      ? "Memuat seluruh riwayat PM, Service (Sewa), dan Entri Manual..."
+                      : "Memuat histori Kartu Pelanggan untuk unit terpilih..."}
                   </td>
                 </tr>
               ) : sortedEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="p-6 text-center text-slate-500">
-                    Belum ada riwayat PM, Service (CR), maupun entri manual untuk unit ini.
+                  <td colSpan={tableColSpan} className="p-6 text-center text-slate-500 space-y-2">
+                    <p>
+                      {isAllUnitsMode
+                        ? "Belum ada data riwayat PM, Service (Sewa), maupun entri manual pada cabang Anda."
+                        : "Belum ada riwayat PM, Service (CR), maupun entri manual untuk unit ini."}
+                    </p>
+                    {!isAllUnitsMode && (
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={openAddModal}
+                          className="px-3 py-1.5 rounded-lg bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] cursor-pointer"
+                        >
+                          Tambah Entri Manual
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleShowAllUnits}
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 text-[#0F1C2E] text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Lihat Semua Unit
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
-                pagination.paginatedItems.map((row) => (
-                  <tr key={row.id} className="border-b hover:bg-slate-50/70 align-top">
-                    <td className="p-2.5 font-semibold text-[#0F1C2E] tabular-nums">{row.tanggal || "-"}</td>
-                    <td className="p-2.5 tabular-nums">{row.masuk || "-"}</td>
-                    <td className="p-2.5 tabular-nums">{row.keluar || "-"}</td>
-                    <td className="p-2.5 whitespace-normal max-w-[200px]">{row.kerusakan || "-"}</td>
-                    <td className="p-2.5 whitespace-normal max-w-[220px]">{row.perbaikan || "-"}</td>
-                    <td className="p-2.5 whitespace-normal max-w-[180px] text-teal-800 font-medium">
-                      {row.suku_cadang || "-"}
-                    </td>
-                    <td className="p-2.5 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${getStatusBadgeClass(row.status)}`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-right tabular-nums">
-                      {row.counter_1 != null ? row.counter_1.toLocaleString("id-ID") : "-"}
-                    </td>
-                    <td className="p-2.5 text-right tabular-nums">
-                      {row.counter_2 != null ? row.counter_2.toLocaleString("id-ID") : "-"}
-                    </td>
-                    <td className="p-2.5 font-semibold">{row.technician_name || "-"}</td>
-                    <td className="no-print p-2.5 text-center">
-                      {row.source === "MANUAL" ? (
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(row)}
-                            className="px-2 py-1 rounded bg-sky-50 text-[#0F1C2E] font-semibold hover:bg-sky-100 cursor-pointer"
-                          >
-                            Ubah
-                          </button>
-                          {viewer?.canDelete && (
+                pagination.paginatedItems.map((row) => {
+                  const canOpenUnit = isAllUnitsMode && Boolean(row.rental_machine_id);
+                  return (
+                    <tr
+                      key={row.id}
+                      onClick={(e) => {
+                        if (!canOpenUnit || !row.rental_machine_id) return;
+                        const target = e.target as HTMLElement;
+                        if (target.closest("button, a")) return;
+                        handleSelectMachine(row.rental_machine_id);
+                      }}
+                      className={`border-b align-top transition ${
+                        canOpenUnit ? "hover:bg-sky-50/70 cursor-pointer" : "hover:bg-slate-50/70"
+                      }`}
+                    >
+                      <td className="p-2.5 font-semibold text-[#0F1C2E] tabular-nums">{row.tanggal || "-"}</td>
+                      {isAllUnitsMode && (
+                        <td className="p-2.5 whitespace-normal max-w-[240px]">
+                          {row.rental_machine_id ? (
                             <button
                               type="button"
-                              onClick={() => handleDeleteEntry(row)}
-                              className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+                              onClick={() => handleSelectMachine(row.rental_machine_id!)}
+                              className="text-left group focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 rounded cursor-pointer"
+                              title="Buka Kartu Pelanggan khusus unit ini"
                             >
-                              Hapus
+                              <div className="font-bold text-[#0F1C2E] group-hover:text-[#0077B6] group-hover:underline">
+                                {row.client_pt || "-"}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                SN: <span className="font-mono font-semibold text-slate-800">{row.sn || "-"}</span>
+                                {row.branch_name ? ` | ${row.branch_name}` : ""}
+                              </div>
                             </button>
+                          ) : (
+                            <div>
+                              <div className="font-bold text-[#0F1C2E]">{row.client_pt || "-"}</div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                SN: <span className="font-mono font-semibold text-slate-800">{row.sn || "-"}</span>
+                                {row.branch_name ? ` | ${row.branch_name}` : ""}
+                              </div>
+                            </div>
                           )}
-                        </div>
-                      ) : (
-                        <Link
-                          href={row.source === "PM" ? "/teknisi/laporan-pm" : "/teknisi/laporan-service"}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 text-[11px]"
-                          title={row.source === "PM" ? "Kelola di Laporan PM" : "Kelola di Laporan Service (Sewa)"}
-                        >
-                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          {row.source === "PM" ? "Sumber PM" : "Sumber Service"}
-                        </Link>
+                        </td>
                       )}
-                    </td>
-                  </tr>
-                ))
+                      <td className="p-2.5 tabular-nums">{row.masuk || "-"}</td>
+                      <td className="p-2.5 tabular-nums">{row.keluar || "-"}</td>
+                      <td className="p-2.5 whitespace-normal max-w-[200px]">{row.kerusakan || "-"}</td>
+                      <td className="p-2.5 whitespace-normal max-w-[220px]">{row.perbaikan || "-"}</td>
+                      <td className="p-2.5 whitespace-normal max-w-[180px] text-teal-800 font-medium">
+                        {row.suku_cadang || "-"}
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${getStatusBadgeClass(row.status)}`}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-right tabular-nums">
+                        {row.counter_1 != null ? row.counter_1.toLocaleString("id-ID") : "-"}
+                      </td>
+                      <td className="p-2.5 text-right tabular-nums">
+                        {row.counter_2 != null ? row.counter_2.toLocaleString("id-ID") : "-"}
+                      </td>
+                      <td className="p-2.5 font-semibold">{row.technician_name || "-"}</td>
+                      <td className="no-print p-2.5 text-center">
+                        {row.source === "MANUAL" ? (
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(row)}
+                              className="px-2 py-1 rounded bg-sky-50 text-[#0F1C2E] font-semibold hover:bg-sky-100 cursor-pointer"
+                            >
+                              Ubah
+                            </button>
+                            {viewer?.canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteEntry(row)}
+                                className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <Link
+                            href={row.source === "PM" ? "/teknisi/laporan-pm" : "/teknisi/laporan-service"}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 text-[11px]"
+                            title={row.source === "PM" ? "Kelola di Laporan PM" : "Kelola di Laporan Service (Sewa)"}
+                          >
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            {row.source === "PM" ? "Sumber PM" : "Sumber Service"}
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -673,7 +963,7 @@ export default function KartuPelangganPage() {
       </div>
 
       {/* Modal Tambah / Ubah Entri Manual */}
-      {showModal && selectedMachine && (
+      {showModal && modalTarget && (
         <div
           className="no-print fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
           onClick={() => setShowModal(false)}
@@ -689,11 +979,16 @@ export default function KartuPelangganPage() {
                   {editingEntryId ? "Ubah Entri Kartu Pelanggan" : "Tambah Entri Manual Kartu Pelanggan"}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {selectedMachine.client_pt} • SN <span className="font-mono font-semibold">{selectedMachine.sn}</span>
+                  {modalTarget.client_pt} | SN <span className="font-mono font-semibold">{modalTarget.sn}</span>
                 </p>
               </div>
-              <button type="button" onClick={() => setShowModal(false)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4 text-slate-600" />
+              <button
+                type="button"
+                aria-label="Tutup modal entri manual"
+                onClick={() => setShowModal(false)}
+                className="p-1 rounded hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4 text-slate-600" aria-hidden="true" />
               </button>
             </div>
 
