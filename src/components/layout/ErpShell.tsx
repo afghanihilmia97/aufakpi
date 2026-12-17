@@ -69,6 +69,8 @@ import {
   ListChecks,
   Contact,
   FileClock,
+  Navigation,
+  Radio,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { invalidateCache } from "@/lib/client-cache";
@@ -82,6 +84,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   roles: string[];
   badgeKey?: "ar_bad_debt" | "hrd_pending_leaves";
+  liveDot?: boolean;
 }
 
 interface NavGroup {
@@ -184,6 +187,8 @@ const TECH_GROUPS: NavGroup[] = [
       { href: "/teknisi/laporan-pm", label: "Laporan PM", icon: FileCheck2, roles: TECH_ALL_ROLES },
       { href: "/teknisi/kartu-pelanggan", label: "Data Kartu Pelanggan", icon: FileBadge2, roles: TECH_ALL_ROLES },
       { href: "/teknisi/rekap-kunjungan", label: "Rekap Kunjungan", icon: FileSpreadsheet, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/live-tracking", label: "Live GPS Teknisi", icon: Navigation, roles: TECH_LEAD_ROLES, liveDot: true },
+      { href: "/teknisi/status-lapangan", label: "Status Lapangan (GPS)", icon: Radio, roles: TECH_ALL_ROLES },
       { href: "/teknisi/visit-customer", label: "Visit Customer Existing", icon: UserCheck, roles: TECH_LEAD_ROLES },
       { href: "/teknisi/distribusi-invoice", label: "Distribusi Invoice", icon: Send, roles: TECH_ALL_ROLES },
       { href: "/teknisi/insentive-service", label: "Insentive Service", icon: BadgeDollarSign, roles: TECH_MANAGER_ROLES },
@@ -343,6 +348,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_1"] },
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_1"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_1"] },
+      { href: "/teknisi/live-tracking", label: "Live GPS Teknisi", icon: Navigation, roles: ["REGIONAL_1"], liveDot: true },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_1"] },
       { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_1"] },
     ],
@@ -355,6 +361,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_2"] },
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_2"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_2"] },
+      { href: "/teknisi/live-tracking", label: "Live GPS Teknisi", icon: Navigation, roles: ["REGIONAL_2"], liveDot: true },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_2"] },
       { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_2"] },
     ],
@@ -892,6 +899,12 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                         >
                           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span className="flex-1 text-[12.5px] leading-snug break-words">{item.label}</span>
+                          {item.liveDot && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
                           {item.badgeKey === "ar_bad_debt" && arBadDebtCount > 0 && (
                             <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none">
                               {arBadDebtCount}
