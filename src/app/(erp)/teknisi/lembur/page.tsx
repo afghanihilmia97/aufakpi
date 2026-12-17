@@ -2,6 +2,7 @@
 
 import React from "react";
 import { TechCrudModule, formatRupiah } from "@/components/teknisi/TechCrudModule";
+import { parseAndFormatTimeRange } from "@/lib/time-utils";
 
 export default function MonitoringLemburPage() {
   return (
@@ -63,7 +64,22 @@ export default function MonitoringLemburPage() {
         { key: "technician_name", label: "Teknisi", className: "font-semibold text-[#0B1F3A]" },
         { key: "branch_name", label: "Cabang" },
         { key: "day_type", label: "Jenis Hari" },
-        { key: "overtime_hours_label", label: "Jam" },
+        {
+          key: "overtime_hours_label",
+          label: "Jam",
+          csvValue: (r) => parseAndFormatTimeRange(String(r.overtime_hours_label || "")).rangeLabel,
+          render: (r) => {
+            const { rangeLabel, duration } = parseAndFormatTimeRange(String(r.overtime_hours_label || ""));
+            return (
+              <div>
+                <div className="font-semibold text-[#0B1F3A] tabular-nums">{rangeLabel}</div>
+                {duration.isInvalid && (
+                  <div className="text-[10px] font-medium text-rose-700">{duration.label}</div>
+                )}
+              </div>
+            );
+          },
+        },
         {
           key: "duration_hours",
           label: "Durasi",

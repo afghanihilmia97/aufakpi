@@ -12,6 +12,7 @@ import {
   matchesAnyYearMonth,
 } from "@/components/teknisi/MonthPeriodFilter";
 import { invalidateCache } from "@/lib/client-cache";
+import { normalizeTimeInputValue } from "@/lib/time-utils";
 
 const MODULE_DATE_KEYS: Record<string, string[]> = {
   "rental-machines": ["start_date", "created_at"],
@@ -35,6 +36,7 @@ export type FieldType =
   | "text"
   | "textarea"
   | "date"
+  | "time"
   | "number"
   | "select"
   | "branch_name"
@@ -447,6 +449,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           }
         } else if (f.type === "checkbox") {
           payload[f.key] = Boolean(val);
+        } else if (f.type === "time") {
+          const norm = normalizeTimeInputValue(val as string | number | null | undefined);
+          payload[f.key] = norm || null;
         } else {
           payload[f.key] = val === "" ? null : val;
         }
@@ -577,6 +582,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       else if (f.type === "date") {
         const rawDate = val ? String(val).slice(0, 10) : row.created_at ? String(row.created_at).slice(0, 10) : "";
         next[f.key] = rawDate;
+      } else if (f.type === "time") {
+        next[f.key] = normalizeTimeInputValue(val as string | number | null | undefined);
       } else next[f.key] = val ?? "";
     }
     if (enableUserAssignment) {

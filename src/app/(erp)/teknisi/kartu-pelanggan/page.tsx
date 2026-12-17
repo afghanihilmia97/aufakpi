@@ -13,10 +13,21 @@ import {
   ExternalLink,
   AlertTriangle,
   Layers,
+  History,
+  FileSpreadsheet,
 } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { NumericInput } from "@/components/ui/NumericInput";
 import { useTablePagination } from "@/hooks/useTablePagination";
+import {
+  calculateDurationLabel,
+  formatNormalizedTime,
+  normalizeTimeInputValue,
+} from "@/lib/time-utils";
+import {
+  ClientKartuPelangganModal,
+  type ClientKartuTarget,
+} from "@/components/teknisi/ClientKartuPelangganModal";
 
 interface RentalMachineItem {
   id: string;
@@ -87,6 +98,7 @@ export default function KartuPelangganPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [modalTarget, setModalTarget] = useState<ModalMachineTarget | null>(null);
+  const [historyModalTarget, setHistoryModalTarget] = useState<ClientKartuTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -253,8 +265,8 @@ export default function KartuPelangganPage() {
     setModalTarget(targetMachine);
     setForm({
       entry_date: entry.tanggal || todayIso,
-      time_in: entry.masuk || "",
-      time_out: entry.keluar || "",
+      time_in: normalizeTimeInputValue(entry.masuk),
+      time_out: normalizeTimeInputValue(entry.keluar),
       kerusakan: entry.kerusakan || "",
       perbaikan: entry.perbaikan || "",
       suku_cadang: entry.suku_cadang || "",
@@ -282,8 +294,8 @@ export default function KartuPelangganPage() {
         client_pt: modalTarget.client_pt,
         branch_name: modalTarget.branch_name,
         entry_date: form.entry_date,
-        time_in: form.time_in.trim() || null,
-        time_out: form.time_out.trim() || null,
+        time_in: normalizeTimeInputValue(form.time_in) || null,
+        time_out: normalizeTimeInputValue(form.time_out) || null,
         kerusakan: form.kerusakan.trim() || null,
         perbaikan: form.perbaikan.trim() || null,
         suku_cadang: form.suku_cadang.trim() || null,
@@ -372,8 +384,8 @@ export default function KartuPelangganPage() {
               r.client_pt,
               r.sn,
               r.branch_name,
-              r.masuk,
-              r.keluar,
+              formatNormalizedTime(r.masuk),
+              formatNormalizedTime(r.keluar),
               r.kerusakan,
               r.perbaikan,
               r.suku_cadang,
@@ -384,8 +396,8 @@ export default function KartuPelangganPage() {
             ]
           : [
               r.tanggal,
-              r.masuk,
-              r.keluar,
+              formatNormalizedTime(r.masuk),
+              formatNormalizedTime(r.keluar),
               r.kerusakan,
               r.perbaikan,
               r.suku_cadang,
@@ -411,6 +423,119 @@ export default function KartuPelangganPage() {
     }
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleExportExcel() {
+    if (sortedEntries.length === 0) return;
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = "PT Aufa Jaya Indonesia";
+      wb.created = new Date();
+      const ws = wb.addWorksheet("Kartu Pelanggan");
+
+      const headers = isAllUnitsMode
+        ? [
+            "Tanggal",
+            "Klien / PT",
+            "SN Mesin",
+            "Cabang",
+            "Masuk",
+            "Keluar",
+            "Durasi",
+            "Kerusakan",
+            "Perbaikan",
+            "Suku Cadang",
+            "Status",
+            "Counter 1",
+            "Counter 2",
+            "Teknisi",
+          ]
+        : [
+            "Tanggal",
+            "Masuk",
+            "Keluar",
+            "Durasi",
+            "Kerusakan",
+            "Perbaikan",
+            "Suku Cadang",
+            "Status",
+            "Counter 1",
+            "Counter 2",
+            "Teknisi",
+          ];
+
+      const hRow = ws.addRow(headers);
+      hRow.height = 22;
+      hRow.eachCell((cell) => {
+        cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1C2E" } };
+        cell.alignment = { horizontal: "center", vertical: "middle" };
+      });
+
+      sortedEntries.forEach((r) => {
+        const masukFmt = formatNormalizedTime(r.masuk);
+        const keluarFmt = formatNormalizedTime(r.keluar);
+        const dur = calculateDurationLabel(r.masuk, r.keluar);
+        const vals = isAllUnitsMode
+          ? [
+              r.tanggal,
+              r.client_pt,
+              r.sn,
+              r.branch_name,
+              masukFmt,
+              keluarFmt,
+              dur.label,
+              r.kerusakan,
+              r.perbaikan,
+              r.suku_cadang,
+              r.status,
+              r.counter_1 ?? "",
+              r.counter_2 ?? "",
+              r.technician_name,
+            ]
+          : [
+              r.tanggal,
+              masukFmt,
+              keluarFmt,
+              dur.label,
+              r.kerusakan,
+              r.perbaikan,
+              r.suku_cadang,
+              r.status,
+              r.counter_1 ?? "",
+              r.counter_2 ?? "",
+              r.technician_name,
+            ];
+        const dRow = ws.addRow(vals);
+        const c1Idx = isAllUnitsMode ? 12 : 9;
+        const c2Idx = isAllUnitsMode ? 13 : 10;
+        dRow.getCell(c1Idx).numFmt = "#,##0";
+        dRow.getCell(c2Idx).numFmt = "#,##0";
+      });
+
+      ws.columns.forEach((col) => {
+        col.width = 16;
+      });
+
+      const out = await wb.xlsx.writeBuffer();
+      const blob = new Blob([out], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      if (selectedMachine) {
+        const safeSn = selectedMachine.sn.replace(/[^a-zA-Z0-9_-]/g, "_");
+        a.download = `kartu-pelanggan-${safeSn}.xlsx`;
+      } else {
+        a.download = `kartu-pelanggan-semua-unit-${todayIso}.xlsx`;
+      }
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrorMsg("Gagal mengekspor data Kartu Pelanggan ke Excel.");
+    }
   }
 
   const noBuktiDisplay = selectedMachine
@@ -465,6 +590,14 @@ export default function KartuPelangganPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={sortedEntries.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export Excel (.xlsx)
+          </button>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -843,51 +976,71 @@ export default function KartuPelangganPage() {
                 </tr>
               ) : (
                 pagination.paginatedItems.map((row) => {
-                  const canOpenUnit = isAllUnitsMode && Boolean(row.rental_machine_id);
+                  const masukFmt = formatNormalizedTime(row.masuk);
+                  const keluarFmt = formatNormalizedTime(row.keluar);
+                  const dur = calculateDurationLabel(row.masuk, row.keluar);
                   return (
                     <tr
                       key={row.id}
-                      onClick={(e) => {
-                        if (!canOpenUnit || !row.rental_machine_id) return;
-                        const target = e.target as HTMLElement;
-                        if (target.closest("button, a")) return;
-                        handleSelectMachine(row.rental_machine_id);
-                      }}
-                      className={`border-b align-top transition ${
-                        canOpenUnit ? "hover:bg-sky-50/70 cursor-pointer" : "hover:bg-slate-50/70"
-                      }`}
+                      className="border-b align-top transition hover:bg-slate-50/70"
                     >
                       <td className="p-2.5 font-semibold text-[#0F1C2E] tabular-nums">{row.tanggal || "-"}</td>
                       {isAllUnitsMode && (
-                        <td className="p-2.5 whitespace-normal max-w-[240px]">
-                          {row.rental_machine_id ? (
+                        <td className="p-2.5 whitespace-normal max-w-[250px]">
+                          {row.client_pt ? (
                             <button
                               type="button"
-                              onClick={() => handleSelectMachine(row.rental_machine_id!)}
-                              className="text-left group focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 rounded cursor-pointer"
-                              title="Buka Kartu Pelanggan khusus unit ini"
+                              onClick={() =>
+                                setHistoryModalTarget({
+                                  clientName: row.client_pt,
+                                  defaultSn: row.sn || undefined,
+                                  defaultBranch: row.branch_name || undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-left font-bold text-[#0F1C2E] hover:text-[#00A8E8] hover:underline focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/40 rounded cursor-pointer group"
+                              title="Lihat histori lengkap Kartu Pelanggan klien"
                             >
-                              <div className="font-bold text-[#0F1C2E] group-hover:text-[#0077B6] group-hover:underline">
-                                {row.client_pt || "-"}
-                              </div>
-                              <div className="text-[11px] text-slate-600 mt-0.5">
-                                SN: <span className="font-mono font-semibold text-slate-800">{row.sn || "-"}</span>
-                                {row.branch_name ? ` | ${row.branch_name}` : ""}
-                              </div>
+                              <span>{row.client_pt}</span>
+                              <History
+                                className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#00A8E8] shrink-0 transition"
+                                aria-hidden="true"
+                              />
                             </button>
                           ) : (
-                            <div>
-                              <div className="font-bold text-[#0F1C2E]">{row.client_pt || "-"}</div>
-                              <div className="text-[11px] text-slate-600 mt-0.5">
-                                SN: <span className="font-mono font-semibold text-slate-800">{row.sn || "-"}</span>
-                                {row.branch_name ? ` | ${row.branch_name}` : ""}
-                              </div>
-                            </div>
+                            <div className="font-bold text-[#0F1C2E]">-</div>
                           )}
+                          <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-1">
+                            {row.rental_machine_id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectMachine(row.rental_machine_id!)}
+                                className="font-mono font-semibold text-slate-800 hover:text-[#00A8E8] hover:underline cursor-pointer"
+                                title="Filter ke Kartu Pelanggan khusus unit SN ini"
+                              >
+                                SN: {row.sn || "-"}
+                              </button>
+                            ) : (
+                              <span>
+                                SN: <span className="font-mono font-semibold text-slate-800">{row.sn || "-"}</span>
+                              </span>
+                            )}
+                            {row.branch_name ? <span>| {row.branch_name}</span> : null}
+                          </div>
                         </td>
                       )}
-                      <td className="p-2.5 tabular-nums">{row.masuk || "-"}</td>
-                      <td className="p-2.5 tabular-nums">{row.keluar || "-"}</td>
+                      <td className="p-2.5 tabular-nums font-medium">{masukFmt}</td>
+                      <td className="p-2.5 tabular-nums">
+                        <div className="font-medium">{keluarFmt}</div>
+                        {dur.label !== "-" && (
+                          <div
+                            className={`text-[10px] font-semibold ${
+                              dur.isInvalid ? "text-rose-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {dur.label}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-2.5 whitespace-normal max-w-[200px]">{row.kerusakan || "-"}</td>
                       <td className="p-2.5 whitespace-normal max-w-[220px]">{row.perbaikan || "-"}</td>
                       <td className="p-2.5 whitespace-normal max-w-[180px] text-teal-800 font-medium">
@@ -908,35 +1061,54 @@ export default function KartuPelangganPage() {
                       </td>
                       <td className="p-2.5 font-semibold">{row.technician_name || "-"}</td>
                       <td className="no-print p-2.5 text-center">
-                        {row.source === "MANUAL" ? (
-                          <div className="flex items-center justify-center gap-1">
+                        <div className="flex items-center justify-center gap-1 flex-wrap">
+                          {row.client_pt && (
                             <button
                               type="button"
-                              onClick={() => openEditModal(row)}
-                              className="px-2 py-1 rounded bg-sky-50 text-[#0F1C2E] font-semibold hover:bg-sky-100 cursor-pointer"
+                              onClick={() =>
+                                setHistoryModalTarget({
+                                  clientName: row.client_pt,
+                                  defaultSn: row.sn || undefined,
+                                  defaultBranch: row.branch_name || undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-50 text-[#0F1C2E] font-semibold hover:bg-sky-100 text-[11px] cursor-pointer"
+                              title="Buka Modal Histori Lengkap Klien"
                             >
-                              Ubah
+                              <History className="w-3 h-3 text-[#00A8E8]" aria-hidden="true" />
+                              Histori
                             </button>
-                            {viewer?.canDelete && (
+                          )}
+                          {row.source === "MANUAL" ? (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteEntry(row)}
-                                className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+                                onClick={() => openEditModal(row)}
+                                className="px-2 py-1 rounded bg-sky-50 text-[#0F1C2E] font-semibold hover:bg-sky-100 cursor-pointer"
                               >
-                                Hapus
+                                Ubah
                               </button>
-                            )}
-                          </div>
-                        ) : (
-                          <Link
-                            href={row.source === "PM" ? "/teknisi/laporan-pm" : "/teknisi/laporan-service"}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 text-[11px]"
-                            title={row.source === "PM" ? "Kelola di Laporan PM" : "Kelola di Laporan Service (Sewa)"}
-                          >
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            {row.source === "PM" ? "Sumber PM" : "Sumber Service"}
-                          </Link>
-                        )}
+                              {viewer?.canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteEntry(row)}
+                                  className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <Link
+                              href={row.source === "PM" ? "/teknisi/laporan-pm" : "/teknisi/laporan-service"}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200 text-[11px]"
+                              title={row.source === "PM" ? "Kelola di Laporan PM" : "Kelola di Laporan Service (Sewa)"}
+                            >
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              {row.source === "PM" ? "Sumber PM" : "Sumber Service"}
+                            </Link>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1125,6 +1297,13 @@ export default function KartuPelangganPage() {
           </form>
         </div>
       )}
+
+      {/* Modal Histori Kartu Pelanggan per Klien */}
+      <ClientKartuPelangganModal
+        target={historyModalTarget}
+        onClose={() => setHistoryModalTarget(null)}
+        onDataChanged={() => loadMachinesAndCard(selectedMachineId)}
+      />
     </div>
   );
 }

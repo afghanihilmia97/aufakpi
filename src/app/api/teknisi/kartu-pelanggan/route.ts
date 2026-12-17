@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { getTechBranchScope, isBranchNameAllowed } from "@/lib/tech-branch-scope";
+import { normalizeTimeInputValue } from "@/lib/time-utils";
 import type { UserRole } from "@/types/database";
 
 const ALLOWED_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
@@ -53,6 +54,7 @@ export interface MergedCardEntry {
   rental_machine_id: string | null;
   client_pt: string;
   sn: string;
+  machine_type: string;
   branch_name: string;
   tanggal: string;
   masuk: string;
@@ -145,6 +147,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const machineId = (searchParams.get("machineId") || "").trim();
   const snParam = (searchParams.get("sn") || "").trim();
+  const clientParam = (searchParams.get("client") || "").trim();
+  const normClientParam = normalizeClient(clientParam);
 
   const scope = await getTechBranchScope(profile);
   const admin = getAdminSupabase();
@@ -241,6 +245,36 @@ export async function GET(request: Request) {
       ? machinesByNormSn.get(normalizeSn(snParam))?.[0] || null
       : null;
 
+  // Jika mode modal histori per klien (?client=...), kumpulkan seluruh mesin & SN milik klien tersebut
+  const clientMachineIdSet = new Set<string>();
+  const clientSnSet = new Set<string>();
+  const clientMachines: RentalMachineRow[] = [];
+  if (normClientParam) {
+    for (const m of allMachines) {
+      if (normalizeClient(m.client_pt) === normClientParam) {
+        clientMachines.push(m);
+        clientMachineIdSet.add(m.id);
+        const nSn = normalizeSn(m.sn);
+        if (nSn) clientSnSet.add(nSn);
+      }
+    }
+  }
+
+  function matchesClientModal(
+    recClient: unknown,
+    recSn: unknown,
+    matchedIds: Set<string>
+  ): boolean {
+    if (!normClientParam) return true;
+    if (normalizeClient(recClient) === normClientParam) return true;
+    const nSn = normalizeSn(recSn);
+    if (nSn && clientSnSet.has(nSn)) return true;
+    for (const id of matchedIds) {
+      if (clientMachineIdSet.has(id)) return true;
+    }
+    return false;
+  }
+
   // Indeks pergantian part per (normalized SN + tanggal) dan fallback (normalized client + tanggal)
   const partsBySnDate = new Map<string, string[]>();
   const partsByClientDate = new Map<string, string[]>();
@@ -331,7 +365,10 @@ export async function GET(request: Request) {
       historyCountByMachineId.set(id, (historyCountByMachineId.get(id) || 0) + 1);
     }
 
-    if (!selectedMachine || matchedIds.has(selectedMachine.id)) {
+    if (
+      (!selectedMachine && (!normClientParam || matchesClientModal(recClient, recSn, matchedIds))) ||
+      (selectedMachine && matchedIds.has(selectedMachine.id))
+    ) {
       const dt = String(pm.tanggal || (pm.created_at ? String(pm.created_at).slice(0, 10) : "")).trim();
       const counter1 = toNullableNumber(pm.counter_awal ?? pm.counter_start);
       const counter2 = toNullableNumber(pm.counter_akhir ?? pm.counter_end);
@@ -342,10 +379,11 @@ export async function GET(request: Request) {
         rental_machine_id: primary?.id || (pm.rental_machine_id ? String(pm.rental_machine_id) : null),
         client_pt: String(recClient || primary?.client_pt || "").trim(),
         sn: String(recSn || primary?.sn || "").trim(),
+        machine_type: String(pm.machine_type || primary?.machine_type || "").trim(),
         branch_name: String(pm.branch_name || primary?.branch_name || "").trim(),
         tanggal: dt,
-        masuk: String(pm.time_in || ""),
-        keluar: String(pm.time_out || ""),
+        masuk: normalizeTimeInputValue(pm.time_in as string | number | null),
+        keluar: normalizeTimeInputValue(pm.time_out as string | number | null),
         kerusakan: "",
         perbaikan: String(pm.notes || "Preventive Maintenance (PM)"),
         suku_cadang: findParts(recSn || primary?.sn, recClient || primary?.client_pt, dt),
@@ -366,7 +404,10 @@ export async function GET(request: Request) {
       historyCountByMachineId.set(id, (historyCountByMachineId.get(id) || 0) + 1);
     }
 
-    if (!selectedMachine || matchedIds.has(selectedMachine.id)) {
+    if (
+      (!selectedMachine && (!normClientParam || matchesClientModal(recClient, recSn, matchedIds))) ||
+      (selectedMachine && matchedIds.has(selectedMachine.id))
+    ) {
       const dt = String(sr.report_date || (sr.created_at ? String(sr.created_at).slice(0, 10) : "")).trim();
       const counter1 = toNullableNumber(sr.counter_awal ?? sr.counter_start);
       const counter2 = toNullableNumber(sr.counter_akhir ?? sr.counter_end);
@@ -377,10 +418,11 @@ export async function GET(request: Request) {
         rental_machine_id: primary?.id || (sr.rental_machine_id ? String(sr.rental_machine_id) : null),
         client_pt: String(recClient || primary?.client_pt || "").trim(),
         sn: String(recSn || primary?.sn || "").trim(),
+        machine_type: String(sr.machine_type || primary?.machine_type || "").trim(),
         branch_name: String(sr.branch_name || primary?.branch_name || "").trim(),
         tanggal: dt,
-        masuk: String(sr.time_in || ""),
-        keluar: String(sr.time_out || ""),
+        masuk: normalizeTimeInputValue(sr.time_in as string | number | null),
+        keluar: normalizeTimeInputValue(sr.time_out as string | number | null),
         kerusakan: String(sr.issue || ""),
         perbaikan: String(sr.action_taken || ""),
         suku_cadang: findParts(recSn || primary?.sn, recClient || primary?.client_pt, dt),
@@ -402,7 +444,10 @@ export async function GET(request: Request) {
         historyCountByMachineId.set(id, (historyCountByMachineId.get(id) || 0) + 1);
       }
 
-      if (!selectedMachine || matchedIds.has(selectedMachine.id)) {
+      if (
+        (!selectedMachine && (!normClientParam || matchesClientModal(recClient, recSn, matchedIds))) ||
+        (selectedMachine && matchedIds.has(selectedMachine.id))
+      ) {
         merged.push({
           id: `manual-${m.id}`,
           source: "MANUAL",
@@ -410,10 +455,11 @@ export async function GET(request: Request) {
           rental_machine_id: primary?.id || (m.rental_machine_id ? String(m.rental_machine_id) : null),
           client_pt: String(recClient || primary?.client_pt || "").trim(),
           sn: String(recSn || primary?.sn || "").trim(),
+          machine_type: String(primary?.machine_type || "").trim(),
           branch_name: String(m.branch_name || primary?.branch_name || "").trim(),
           tanggal: String(m.entry_date || ""),
-          masuk: String(m.time_in || ""),
-          keluar: String(m.time_out || ""),
+          masuk: normalizeTimeInputValue(m.time_in as string | number | null),
+          keluar: normalizeTimeInputValue(m.time_out as string | number | null),
           kerusakan: String(m.kerusakan || ""),
           perbaikan: String(m.perbaikan || ""),
           suku_cadang: String(m.suku_cadang || ""),
@@ -462,6 +508,7 @@ export async function GET(request: Request) {
       canDelete: profile.role !== "TEKNISI",
     },
     machines: machinesWithCount,
+    clientMachines,
     technicians,
     selectedMachine: selectedMachineWithCount,
     entries: merged,
@@ -483,6 +530,122 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 });
   }
 
+  const admin = getAdminSupabase();
+  const scope = await getTechBranchScope(profile);
+
+  // Dukungan batch import untuk Modal Histori Kartu Pelanggan ({ rows: [...] })
+  if (body && typeof body === "object" && Array.isArray((body as { rows?: unknown }).rows)) {
+    const rawRows = (body as { rows: Record<string, unknown>[] }).rows;
+    if (rawRows.length === 0) {
+      return NextResponse.json({ error: "Daftar baris import kosong." }, { status: 400 });
+    }
+    if (rawRows.length > 2000) {
+      return NextResponse.json({ error: "Maksimal 2.000 baris per sekali import." }, { status: 400 });
+    }
+
+    // Muat indeks mesin sewa untuk auto-resolve rental_machine_id dari SN atau klien
+    const machineRes = await fetchScopedRows(
+      admin,
+      "tech_rental_machines",
+      "id, sn, client_pt, branch_name",
+      scope,
+      [{ column: "client_pt", ascending: true }],
+      10000
+    );
+    const bySn = new Map<string, { id: string; sn: string; client_pt: string; branch_name: string }>();
+    const byClient = new Map<string, { id: string; sn: string; client_pt: string; branch_name: string }>();
+    for (const m of machineRes.data || []) {
+      const item = {
+        id: String(m.id || ""),
+        sn: String(m.sn || "").trim(),
+        client_pt: String(m.client_pt || "").trim(),
+        branch_name: String(m.branch_name || "").trim(),
+      };
+      const nSn = normalizeSn(item.sn);
+      if (nSn && !bySn.has(nSn)) bySn.set(nSn, item);
+      const nCl = normalizeClient(item.client_pt);
+      if (nCl && !byClient.has(nCl)) byClient.set(nCl, item);
+    }
+
+    const batchItemSchema = createEntrySchema.extend({
+      rental_machine_id: z.string().uuid().nullable().optional(),
+      sn: z.string().trim().max(120).optional().default(""),
+      branch_name: z.string().trim().max(120).optional().default(""),
+    });
+
+    const validPayloads: Record<string, unknown>[] = [];
+    const errors: { row: number; error: string }[] = [];
+
+    for (let i = 0; i < rawRows.length; i++) {
+      const r = rawRows[i] || {};
+      const parsedItem = batchItemSchema.safeParse({
+        ...r,
+        time_in: normalizeTimeInputValue(r.time_in as string | number | null) || null,
+        time_out: normalizeTimeInputValue(r.time_out as string | number | null) || null,
+      });
+      if (!parsedItem.success) {
+        errors.push({ row: i + 1, error: parsedItem.error.issues[0]?.message || "Validasi gagal" });
+        continue;
+      }
+
+      const d = parsedItem.data;
+      const matched =
+        (d.sn ? bySn.get(normalizeSn(d.sn)) : undefined) ||
+        (d.client_pt ? byClient.get(normalizeClient(d.client_pt)) : undefined);
+
+      const resolvedBranch =
+        d.branch_name || matched?.branch_name || scope.allowedBranchNames[0] || "Jakarta";
+
+      if (!scope.unrestricted && !isBranchNameAllowed(scope, resolvedBranch)) {
+        errors.push({ row: i + 1, error: "Cabang berada di luar wilayah akses Anda." });
+        continue;
+      }
+
+      validPayloads.push({
+        rental_machine_id: d.rental_machine_id || matched?.id || null,
+        sn: d.sn || matched?.sn || "",
+        client_pt: d.client_pt || matched?.client_pt || null,
+        branch_name: resolvedBranch,
+        entry_date: d.entry_date,
+        time_in: d.time_in || null,
+        time_out: d.time_out || null,
+        kerusakan: d.kerusakan || null,
+        perbaikan: d.perbaikan || null,
+        suku_cadang: d.suku_cadang || null,
+        status: d.status,
+        counter_1: d.counter_1 ?? null,
+        counter_2: d.counter_2 ?? null,
+        technician_name: d.technician_name || (profile.role === "TEKNISI" ? profile.full_name : null),
+        created_by: profile.id,
+      });
+    }
+
+    if (validPayloads.length === 0) {
+      return NextResponse.json(
+        { error: "Tidak ada baris valid untuk diimpor.", inserted: 0, failed: errors.length, errors: errors.slice(0, 20) },
+        { status: 400 }
+      );
+    }
+
+    const { error: insErr } = await admin
+      .from("tech_customer_card_entries")
+      .insert(validPayloads);
+
+    if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+
+    await logAudit({
+      actor: profile,
+      action: "IMPORT",
+      entity_type: "tech_customer_card_entries",
+      new_data: { inserted: validPayloads.length, failed: errors.length },
+    });
+
+    return NextResponse.json(
+      { inserted: validPayloads.length, failed: errors.length, errors: errors.slice(0, 20) },
+      { status: 201 }
+    );
+  }
+
   const parsed = createEntrySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -491,7 +654,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const scope = await getTechBranchScope(profile);
   if (!scope.unrestricted && !isBranchNameAllowed(scope, parsed.data.branch_name)) {
     return NextResponse.json(
       { error: "Anda tidak memiliki izin menambah entri di luar cabang wilayah Anda." },
@@ -499,9 +661,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const admin = getAdminSupabase();
   const payload = {
     ...parsed.data,
+    time_in: normalizeTimeInputValue(parsed.data.time_in) || null,
+    time_out: normalizeTimeInputValue(parsed.data.time_out) || null,
     technician_name: parsed.data.technician_name || (profile.role === "TEKNISI" ? profile.full_name : null),
     created_by: profile.id,
   };
@@ -565,7 +728,12 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const updates = { ...rest, updated_at: new Date().toISOString() };
+  const updates = {
+    ...rest,
+    ...(rest.time_in !== undefined ? { time_in: normalizeTimeInputValue(rest.time_in) || null } : {}),
+    ...(rest.time_out !== undefined ? { time_out: normalizeTimeInputValue(rest.time_out) || null } : {}),
+    updated_at: new Date().toISOString(),
+  };
   const { data, error } = await admin
     .from("tech_customer_card_entries")
     .update(updates)

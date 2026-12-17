@@ -2,57 +2,7 @@
 
 import React from "react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
-
-function parseTimePartToMinutes(val: unknown): number | null {
-  const s = String(val ?? "")
-    .trim()
-    .replace(/\s*(wib|wita|wit)$/i, "")
-    .trim();
-  const m = s.match(/^(\d{1,2})(?:[:.](\d{2}))?$/);
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = m[2] ? Number(m[2]) : 0;
-  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return h * 60 + min;
-}
-
-function computeDurationMinutes(row: Record<string, unknown>, displayStr: string): number | null {
-  const stored = Number(row.durasi_menit || 0);
-  if (stored > 0 && Number.isFinite(stored)) return Math.round(stored);
-
-  const startMin = parseTimePartToMinutes(row.jam_mulai ?? row.time_in);
-  const endMin = parseTimePartToMinutes(row.jam_selesai ?? row.time_out);
-  if (startMin !== null && endMin !== null) {
-    let diff = endMin - startMin;
-    if (diff < 0) diff += 24 * 60;
-    if (diff > 0) return diff;
-  }
-
-  const m = displayStr.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(?:-|–|—|s\/d)\s*(\d{1,2})(?:[:.](\d{2}))?/i);
-  if (m) {
-    const sh = Number(m[1]);
-    const sm = m[2] ? Number(m[2]) : 0;
-    const eh = Number(m[3]);
-    const em = m[4] ? Number(m[4]) : 0;
-    if (sh <= 23 && sm <= 59 && eh <= 23 && em <= 59) {
-      const sTotal = sh * 60 + sm;
-      let eTotal = eh * 60 + em;
-      if (eTotal < sTotal) eTotal += 24 * 60;
-      const diff = eTotal - sTotal;
-      if (diff > 0) return diff;
-    }
-  }
-
-  return null;
-}
-
-function formatDurationId(minutes: number): string {
-  if (minutes < 60) return `${minutes} menit`;
-  const hrs = Math.floor(minutes / 60);
-  const rem = minutes % 60;
-  if (rem === 0) return `${hrs} jam`;
-  return `${hrs} jam ${rem} menit`;
-}
+import { calculateDurationLabel, formatNormalizedTime } from "@/lib/time-utils";
 
 export default function LaporanPmPage() {
   return (
@@ -63,6 +13,7 @@ export default function LaporanPmPage() {
       csvFilename="laporan-pm"
       branchFilterMode="branch_name"
       enableSpareParts={true}
+      enableExcelExport={true}
       fields={[
         { key: "tanggal", label: "Tanggal PM", type: "date", required: true },
         { key: "client_pt", label: "Klien / PT", type: "text", required: true, placeholder: "Nama perusahaan / instansi" },
@@ -72,8 +23,8 @@ export default function LaporanPmPage() {
         { key: "counter_start", label: "Counter Awal", type: "number", defaultValue: 0 },
         { key: "counter_end", label: "Counter Akhir", type: "number", defaultValue: 0 },
         { key: "technician_name", label: "Nama Teknisi", type: "text", placeholder: "Teknisi pelaksana PM" },
-        { key: "time_in", label: "Jam Masuk", type: "text", placeholder: "Contoh: 09:00" },
-        { key: "time_out", label: "Jam Keluar", type: "text", placeholder: "Contoh: 11:30" },
+        { key: "time_in", label: "Jam Masuk", type: "time", placeholder: "09:00" },
+        { key: "time_out", label: "Jam Keluar", type: "time", placeholder: "11:30" },
         { key: "location", label: "Lokasi Klien", type: "text", colSpan: 2, placeholder: "Alamat / gedung lokasi mesin" },
         { key: "file_url", label: "Foto Laporan PM", type: "file" },
         { key: "signature_url", label: "Tanda Tangan Klien", type: "file" },
@@ -125,18 +76,35 @@ export default function LaporanPmPage() {
           key: "time_in",
           label: "Jam Kerja",
           csvValue: (r) => {
-            const label = `${r.time_in || "-"} - ${r.time_out || "-"}`;
-            const mins = computeDurationMinutes(r, label);
-            return mins ? `${label} (${formatDurationId(mins)})` : label;
+            const startFmt = formatNormalizedTime(r.time_in as string | number | null);
+            const endFmt = formatNormalizedTime(r.time_out as string | number | null);
+            const label = `${startFmt} - ${endFmt}`;
+            const dur = calculateDurationLabel(
+              r.time_in as string | number | null,
+              r.time_out as string | number | null
+            );
+            return dur.label !== "-" ? `${label} (${dur.label})` : label;
           },
           render: (r) => {
-            const label = `${r.time_in || "-"} - ${r.time_out || "-"}`;
-            const mins = computeDurationMinutes(r, label);
-            const durasiText = mins ? formatDurationId(mins) : "";
+            const startFmt = formatNormalizedTime(r.time_in as string | number | null);
+            const endFmt = formatNormalizedTime(r.time_out as string | number | null);
+            const label = `${startFmt} - ${endFmt}`;
+            const dur = calculateDurationLabel(
+              r.time_in as string | number | null,
+              r.time_out as string | number | null
+            );
             return (
               <div>
-                <div className="font-semibold text-[#0B1F3A]">{label}</div>
-                {durasiText && <div className="text-[11px] font-medium text-emerald-700">{durasiText}</div>}
+                <div className="font-semibold text-[#0B1F3A] tabular-nums">{label}</div>
+                {dur.label !== "-" && (
+                  <div
+                    className={`text-[11px] font-medium ${
+                      dur.isInvalid ? "text-rose-700" : "text-emerald-700"
+                    }`}
+                  >
+                    {dur.label}
+                  </div>
+                )}
               </div>
             );
           },

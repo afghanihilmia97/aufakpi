@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { exportSheetsToExcel, readSpreadsheetToObjects } from "@/lib/spreadsheet";
+import { normalizeTimeInputValue } from "@/lib/time-utils";
 import { Upload, Download, X, CheckCircle2, AlertCircle, FileSpreadsheet } from "lucide-react";
 import type { BranchOption, CrudField } from "@/components/teknisi/TechCrudModule";
 
@@ -117,6 +118,8 @@ const KEY_ALIASES: Record<string, string[]> = {
   amount: ["nominal", "nominal_claim", "biaya"],
   phone: ["no_hp", "no_hp_whatsapp", "hp", "wa", "telepon"],
   address: ["alamat", "alamat_pemasangan", "alamat_klien", "alamat_domisili", "alamat_kantor_cabang"],
+  time_in: ["jam_masuk", "masuk", "jam_mulai", "start_time", "waktu_masuk"],
+  time_out: ["jam_keluar", "keluar", "jam_selesai", "end_time", "waktu_keluar"],
 };
 
 export function TechImportModal({
@@ -289,6 +292,15 @@ export function TechImportModal({
             } else {
               data[f.key] = formatted;
             }
+            continue;
+          }
+
+          if (f.type === "time" || f.key === "time_in" || f.key === "time_out") {
+            const normTime = normalizeTimeInputValue(rawVal as string | number | null | undefined);
+            if (!normTime && f.required) {
+              rowErrors.push(`${f.label} wajib diisi dengan format HH:mm`);
+            }
+            data[f.key] = normTime;
             continue;
           }
 
