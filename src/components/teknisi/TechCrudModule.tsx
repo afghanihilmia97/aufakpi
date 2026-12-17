@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -104,6 +104,8 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableAutoDeleteRental?: boolean;
   lockTechnicianToSelf?: boolean;
   enablePagination?: boolean;
+  enableExcelExport?: boolean;
+  refreshTrigger?: number;
   defaultPageSize?: number | "ALL";
   computeSummary?: (rows: T[]) => SummaryCard[];
   renderFormExtra?: (form: Record<string, unknown>) => React.ReactNode;
@@ -166,6 +168,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableAutoDeleteRental = false,
   lockTechnicianToSelf = false,
   enablePagination = true,
+  enableExcelExport = false,
+  refreshTrigger = 0,
   defaultPageSize = 20,
   computeSummary,
   renderFormExtra,
@@ -328,7 +332,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moduleSlug, branchFilter, yearFilter, monthFilter]);
+  }, [moduleSlug, branchFilter, yearFilter, monthFilter, refreshTrigger]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -611,6 +615,105 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     URL.revokeObjectURL(url);
   }
 
+  async function handleExportExcel() {
+    if (filtered.length === 0) return;
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = "PT Aufa Jaya Indonesia";
+      wb.created = new Date();
+      const ws = wb.addWorksheet(title.slice(0, 31) || "Data");
+
+      const exportCols = columns.filter((c) => c.key !== "file_url" && c.key !== "signature_url");
+      const headers = ["No", ...exportCols.map((c) => c.label)];
+      const numericKeys = new Set([
+        "counter_awal",
+        "counter_akhir",
+        "counter_start",
+        "counter_end",
+        "qty",
+        "lifetime_part",
+        "duration_hours",
+        "rate_per_hour",
+        "total_amount",
+        "amount",
+      ]);
+
+      const hRow = ws.addRow(headers);
+      hRow.height = 22;
+      hRow.eachCell((cell) => {
+        cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1C2E" } };
+        cell.alignment = { horizontal: "center", vertical: "middle" };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFCBD5E1" } },
+          bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+          left: { style: "thin", color: { argb: "FFCBD5E1" } },
+          right: { style: "thin", color: { argb: "FFCBD5E1" } },
+        };
+      });
+
+      filtered.forEach((row, idx) => {
+        const vals = [
+          idx + 1,
+          ...exportCols.map((c) => {
+            if (numericKeys.has(c.key)) {
+              const raw = row[c.key];
+              const n = Number(raw ?? 0);
+              return Number.isFinite(n) ? n : 0;
+            }
+            return c.csvValue ? c.csvValue(row) : row[c.key] ?? "";
+          }),
+        ];
+        const dRow = ws.addRow(vals);
+        dRow.eachCell((cell, colNum) => {
+          cell.font = { name: "Calibri", size: 9.5, color: { argb: "FF0F1C2E" } };
+          cell.border = {
+            top: { style: "thin", color: { argb: "FFE2E8F0" } },
+            bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+            left: { style: "thin", color: { argb: "FFE2E8F0" } },
+            right: { style: "thin", color: { argb: "FFE2E8F0" } },
+          };
+          if (idx % 2 === 1) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+          }
+          const colMeta = colNum >= 2 ? exportCols[colNum - 2] : null;
+          if (colNum === 1) {
+            cell.alignment = { horizontal: "center", vertical: "top" };
+          } else if (colMeta && numericKeys.has(colMeta.key)) {
+            cell.numFmt = "#,##0";
+            cell.alignment = { horizontal: "right", vertical: "top" };
+          } else {
+            cell.alignment = { horizontal: "left", vertical: "top", wrapText: true };
+          }
+        });
+      });
+
+      ws.columns.forEach((col, i) => {
+        let maxLen = i === 0 ? 6 : 14;
+        col.eachCell?.({ includeEmpty: false }, (cell) => {
+          const len = String(cell.value ?? "").length;
+          if (len + 2 > maxLen) maxLen = Math.min(42, len + 2);
+        });
+        col.width = maxLen;
+      });
+
+      const out = await wb.xlsx.writeBuffer();
+      const blob = new Blob([out], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const periodSuffix = formatPeriodSuffix(yearFilter, monthFilter);
+      a.download = `${csvFilename}-${periodSuffix}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrorMsg("Gagal mengekspor data ke Excel.");
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -620,6 +723,16 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           <p className="text-sm text-slate-600">{subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {enableExcelExport && (
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export Excel (.xlsx)
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}

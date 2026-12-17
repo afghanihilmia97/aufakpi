@@ -249,15 +249,30 @@ export function TechImportModal({
           }
 
           if (f.type === "number") {
-            const str = String(rawVal ?? "").replace(/[^\d.,-]/g, "").replace(",", ".");
-            if (str === "") {
+            const isIntCounter =
+              f.key === "counter_awal" ||
+              f.key === "counter_akhir" ||
+              f.key === "counter_start" ||
+              f.key === "counter_end" ||
+              f.key === "qty";
+            const rawStr = String(rawVal ?? "").trim();
+            if (rawStr === "") {
               data[f.key] = f.defaultValue ?? 0;
+            } else if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
+              data[f.key] = isIntCounter ? Math.round(rawVal) : rawVal;
             } else {
-              const n = Number(str);
-              if (Number.isNaN(n)) {
-                rowErrors.push(`${f.label} harus berupa angka`);
+              const str = isIntCounter
+                ? rawStr.replace(/[^\d-]/g, "")
+                : rawStr.replace(/[^\d.,-]/g, "").replace(",", ".");
+              if (str === "" || str === "-") {
+                data[f.key] = f.defaultValue ?? 0;
               } else {
-                data[f.key] = n;
+                const n = Number(str);
+                if (Number.isNaN(n)) {
+                  rowErrors.push(`${f.label} harus berupa angka`);
+                } else {
+                  data[f.key] = isIntCounter ? Math.round(n) : n;
+                }
               }
             }
             continue;

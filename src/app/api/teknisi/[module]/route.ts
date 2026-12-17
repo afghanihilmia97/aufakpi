@@ -104,6 +104,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ modu
   const branchIdParam = searchParams.get("branchId");
   const yearParam = searchParams.get("year") || "";
   const monthParam = searchParams.get("month") || "";
+  const clientParam = (searchParams.get("client") || "").trim();
+  const snParam = (searchParams.get("sn") || "").trim();
 
   const scope = await getTechBranchScope(profile);
   const viewerPayload = {
@@ -187,12 +189,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ modu
       ? allRows.filter((row) => isOwnedByTeknisi(row as Record<string, unknown>, profile))
       : allRows;
 
+  // Filter khusus histori klien pada modul service-reports (cocokkan nama klien normalized ATAU SN normalized)
+  const clientScopedRows =
+    moduleSlug === "service-reports" && (clientParam || snParam)
+      ? selfScopedRows.filter((row) => {
+          const rec = row as Record<string, unknown>;
+          const recClient = String(rec.client_name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+          const targetClient = clientParam.toLowerCase().replace(/\s+/g, " ");
+          if (targetClient && recClient === targetClient) return true;
+          const recSn = String(rec.sn ?? "").trim().toUpperCase().replace(/\s+/g, "");
+          const targetSn = snParam.toUpperCase().replace(/\s+/g, "");
+          if (targetSn && recSn && recSn === targetSn) return true;
+          return false;
+        })
+      : selfScopedRows;
+
   const finalRows =
     (yearParam || monthParam) && mod.dateColumns && mod.dateColumns.length > 0
-      ? selfScopedRows.filter((row) =>
+      ? clientScopedRows.filter((row) =>
           matchesAnyYearMonth(row as Record<string, unknown>, mod.dateColumns!, yearParam, monthParam)
         )
-      : selfScopedRows;
+      : clientScopedRows;
 
   return NextResponse.json({
     data: finalRows,
