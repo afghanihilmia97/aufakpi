@@ -9,7 +9,11 @@ import {
   X,
   Eye,
 } from "lucide-react";
-import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
+import {
+  ApprovalStepper,
+  getStage1ManagerLabel,
+  isFourStepLeave,
+} from "@/components/sales/ApprovalStepper";
 import { NumericInput } from "@/components/ui/NumericInput";
 import {
   exportLeaveRequestsExcel,
@@ -159,7 +163,7 @@ export function CentralizedLeaveHrdPanel() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-[#0F1C2E]">
-              Pengajuan Cuti Terpusat Seluruh Divisi (Approval 3 Tahap)
+              Pengajuan Cuti Terpusat Seluruh Divisi (Approval Berjenjang)
             </h2>
             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold tabular-nums">
               {pendingHrdCount} Menunggu ACC Final HRD
@@ -211,8 +215,9 @@ export function CentralizedLeaveHrdPanel() {
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-1.5 rounded-xl border text-xs bg-white font-semibold cursor-pointer">
           <option value="ALL">Semua Status ({rows.length})</option>
           <option value="PENDING_HRD">Menunggu HRD ({pendingHrdCount})</option>
-          <option value="PENDING_REGIONAL">Menunggu Regional</option>
+          <option value="PENDING_REGIONAL">Menunggu Kepala Regional</option>
           <option value="PENDING_MANAGER">Menunggu Manager</option>
+          <option value="PENDING_KEPALA_TEKNISI">Menunggu Kepala Teknisi</option>
           <option value="APPROVED">Disetujui Final</option>
           <option value="REVISION">Revisi</option>
           <option value="REJECTED">Ditolak</option>
@@ -235,7 +240,7 @@ export function CentralizedLeaveHrdPanel() {
               <th className="p-2.5">Karyawan &amp; Divisi</th>
               <th className="p-2.5">Jenis &amp; Periode</th>
               <th className="p-2.5">Alasan</th>
-              <th className="p-2.5">Progress 3 Tahap</th>
+              <th className="p-2.5">Progress Persetujuan</th>
               <th className="p-2.5 text-center">Aksi HRD</th>
             </tr>
           </thead>
@@ -267,6 +272,7 @@ export function CentralizedLeaveHrdPanel() {
                     <ApprovalStepper
                       status={r.approval_status}
                       compact
+                      requiresKepalaTeknisi={isFourStepLeave(r)}
                       stage1Label={getStage1ManagerLabel({
                         targetManagerRole: r.target_manager_role,
                         requesterRole: r.employee_role,

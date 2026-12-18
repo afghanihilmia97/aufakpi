@@ -3,7 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ClipboardCheck, AlertTriangle, X, CalendarOff, Plus, Pencil, Trash2 } from "lucide-react";
-import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
+import {
+  ApprovalStepper,
+  getStage1ManagerLabel,
+  isFourStepLeave,
+} from "@/components/sales/ApprovalStepper";
 
 interface ApprovalLog {
   id: string;
@@ -49,6 +53,9 @@ interface LeaveItem {
   employee_name: string;
   employee_role?: string | null;
   target_manager_role?: string | null;
+  requires_kepala_teknisi?: boolean | null;
+  kepala_teknisi_status?: string | null;
+  rejected_by_role?: string | null;
   division: string | null;
   branch_name: string;
   regional?: string | null;
@@ -62,9 +69,13 @@ interface LeaveItem {
 }
 
 function canRoleActOnStage(role: string, stageStatus: string): boolean {
-  if (role === "ADMIN" && ["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(stageStatus)) {
+  if (
+    role === "ADMIN" &&
+    ["PENDING_KEPALA_TEKNISI", "PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(stageStatus)
+  ) {
     return true;
   }
+  if (stageStatus === "PENDING_KEPALA_TEKNISI" && role === "KEPALA_TEKNISI") return true;
   if (stageStatus === "PENDING_MANAGER" && role.startsWith("MANAGER_")) return true;
   if (stageStatus === "PENDING_REGIONAL" && (role === "REGIONAL_1" || role === "REGIONAL_2")) return true;
   if (stageStatus === "PENDING_HRD" && role === "HRD") return true;
@@ -529,6 +540,8 @@ export default function ApprovalCenterPage() {
                         <div className="pt-1">
                           <ApprovalStepper
                             status={lv.approval_stage}
+                            requiresKepalaTeknisi={isFourStepLeave(lv)}
+                            rejectedByRole={lv.rejected_by_role}
                             stage1Label={getStage1ManagerLabel({
                               targetManagerRole: lv.target_manager_role,
                               requesterRole: lv.employee_role,

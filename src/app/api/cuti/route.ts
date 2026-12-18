@@ -35,44 +35,46 @@ function calcInclusiveDays(start: string, end: string): number {
 function resolveDivisionAndManager(role: UserRole): {
   division: string;
   targetManagerRole: string | null;
-  initialStatus: "PENDING_MANAGER" | "PENDING_REGIONAL";
+  requiresKepalaTeknisi: boolean;
+  initialStatus: "PENDING_KEPALA_TEKNISI" | "PENDING_MANAGER" | "PENDING_REGIONAL";
 } {
   switch (role) {
     case "SALES":
-      return { division: "SALES", targetManagerRole: "MANAGER_SALES", initialStatus: "PENDING_MANAGER" };
+      return { division: "SALES", targetManagerRole: "MANAGER_SALES", requiresKepalaTeknisi: false, initialStatus: "PENDING_MANAGER" };
     case "MARKETING":
-      return { division: "MARKETING", targetManagerRole: "MANAGER_MARKETING", initialStatus: "PENDING_MANAGER" };
+      return { division: "MARKETING", targetManagerRole: "MANAGER_MARKETING", requiresKepalaTeknisi: false, initialStatus: "PENDING_MANAGER" };
     case "TEKNISI":
+      return { division: "TEKNISI", targetManagerRole: "MANAGER_TEKNISI", requiresKepalaTeknisi: true, initialStatus: "PENDING_KEPALA_TEKNISI" };
     case "KEPALA_TEKNISI":
-      return { division: "TEKNISI", targetManagerRole: "MANAGER_TEKNISI", initialStatus: "PENDING_MANAGER" };
+      return { division: "TEKNISI", targetManagerRole: "MANAGER_TEKNISI", requiresKepalaTeknisi: false, initialStatus: "PENDING_MANAGER" };
     case "STAFF_AR":
-      return { division: "AR", targetManagerRole: "MANAGER_AR", initialStatus: "PENDING_MANAGER" };
+      return { division: "AR", targetManagerRole: "MANAGER_AR", requiresKepalaTeknisi: false, initialStatus: "PENDING_MANAGER" };
     case "STAFF_FINANCE":
-      return { division: "FINANCE", targetManagerRole: "MANAGER_FINANCE", initialStatus: "PENDING_MANAGER" };
+      return { division: "FINANCE", targetManagerRole: "MANAGER_FINANCE", requiresKepalaTeknisi: false, initialStatus: "PENDING_MANAGER" };
     case "MANAGER_SALES":
-      return { division: "SALES", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "SALES", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "MANAGER_MARKETING":
-      return { division: "MARKETING", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "MARKETING", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "MANAGER_TEKNISI":
-      return { division: "TEKNISI", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "TEKNISI", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "MANAGER_AR":
-      return { division: "AR", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "AR", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "MANAGER_FINANCE":
-      return { division: "FINANCE", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "FINANCE", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "ADMINISTRASI":
-      return { division: "ADMINISTRASI", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "ADMINISTRASI", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "TAX":
-      return { division: "TAX", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "TAX", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "SEKRETARIS_OWNER":
     case "OWNER":
-      return { division: "OWNER", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "OWNER", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "HRD":
-      return { division: "HRD", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "HRD", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     case "REGIONAL_1":
     case "REGIONAL_2":
-      return { division: "REGIONAL", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "REGIONAL", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
     default:
-      return { division: "UMUM", targetManagerRole: null, initialStatus: "PENDING_REGIONAL" };
+      return { division: "UMUM", targetManagerRole: null, requiresKepalaTeknisi: false, initialStatus: "PENDING_REGIONAL" };
   }
 }
 
@@ -248,15 +250,32 @@ const REG2_BRANCH_SET = new Set([
   "surabaya",
 ]);
 
-function canUserActOnLeave(profile: UserProfile, r: Record<string, unknown>): boolean {
+function canUserActOnLeave(
+  profile: UserProfile,
+  r: Record<string, unknown>,
+  kepalaBranchesLower?: Set<string>
+): boolean {
   const role = profile.role;
   if (String(r.user_id || "") === profile.id && role !== "ADMIN") return false;
   const st = String(r.approval_status || "");
+  if (st === "PENDING_KEPALA_TEKNISI") {
+    if (role === "ADMIN") return true;
+    if (role === "KEPALA_TEKNISI") {
+      if (!kepalaBranchesLower || kepalaBranchesLower.size === 0) return false;
+      const empBranch = String(r.branch_name || "").trim().toLowerCase();
+      return kepalaBranchesLower.has(empBranch);
+    }
+    return false;
+  }
   if (st === "PENDING_MANAGER") {
     return role === "ADMIN" || role === String(r.target_manager_role || "");
   }
   if (st === "PENDING_REGIONAL") {
-    return role === "ADMIN" || ((role === "REGIONAL_1" || role === "REGIONAL_2") && isRegionalMatch(role, r.regional as string | null));
+    return (
+      role === "ADMIN" ||
+      ((role === "REGIONAL_1" || role === "REGIONAL_2") &&
+        isRegionalMatch(role, r.regional as string | null))
+    );
   }
   if (st === "PENDING_HRD") {
     return role === "ADMIN" || role === "HRD";
@@ -331,40 +350,42 @@ export async function GET(request: Request) {
   const isManager = MANAGER_ROLES.includes(role);
   const isRegional = role === "REGIONAL_1" || role === "REGIONAL_2";
   const isHrdOrAdmin = role === "HRD" || role === "ADMIN";
-  const isApprover = isManager || isRegional || isHrdOrAdmin;
+  const isApprover = isManager || isRegional || isHrdOrAdmin || role === "KEPALA_TEKNISI";
   const hasTeamAccess = TEAM_HISTORY_ROLES.includes(role);
 
-  const approvalQueue = allRows.filter((r) => canUserActOnLeave(profile, r as Record<string, unknown>));
+  let kepalaBranchesLower = new Set<string>();
+  let managerTeknisiAssignedLower = new Set<string>();
+
+  if (role === "KEPALA_TEKNISI") {
+    const techScope = await getTechBranchScope(profile);
+    kepalaBranchesLower = new Set(
+      techScope.allowedBranchNames.map((b) => b.trim().toLowerCase()).filter(Boolean)
+    );
+    if (kepalaBranchesLower.size === 0) {
+      const resolved = await resolveUserBranchAndRegional(admin, profile);
+      if (resolved.branchName && resolved.branchName !== "Pusat") {
+        kepalaBranchesLower.add(resolved.branchName.trim().toLowerCase());
+      }
+    }
+  } else if (role === "MANAGER_TEKNISI") {
+    const { data: ubRows } = await admin
+      .from("tech_user_branches")
+      .select("branch:branch_id(name)")
+      .eq("user_id", profile.id);
+    for (const ub of ubRows || []) {
+      const rel = ub.branch as unknown as { name?: string } | { name?: string }[] | null;
+      const bObj = Array.isArray(rel) ? rel[0] : rel;
+      if (bObj?.name) managerTeknisiAssignedLower.add(bObj.name.trim().toLowerCase());
+    }
+  }
+
+  const approvalQueue = allRows.filter((r) =>
+    canUserActOnLeave(profile, r as Record<string, unknown>, kepalaBranchesLower)
+  );
 
   // Pemetaan cakupan bawahan (Riwayat Cuti Tim Saya) - semua status, urut created_at DESC
   let teamRequests: (Record<string, unknown> & { can_approve: boolean })[] = [];
   if (hasTeamAccess) {
-    let kepalaBranchesLower = new Set<string>();
-    let managerTeknisiAssignedLower = new Set<string>();
-
-    if (role === "KEPALA_TEKNISI") {
-      const techScope = await getTechBranchScope(profile);
-      kepalaBranchesLower = new Set(
-        techScope.allowedBranchNames.map((b) => b.trim().toLowerCase()).filter(Boolean)
-      );
-      if (kepalaBranchesLower.size === 0) {
-        const resolved = await resolveUserBranchAndRegional(admin, profile);
-        if (resolved.branchName && resolved.branchName !== "Pusat") {
-          kepalaBranchesLower.add(resolved.branchName.trim().toLowerCase());
-        }
-      }
-    } else if (role === "MANAGER_TEKNISI") {
-      const { data: ubRows } = await admin
-        .from("tech_user_branches")
-        .select("branch:branch_id(name)")
-        .eq("user_id", profile.id);
-      for (const ub of ubRows || []) {
-        const rel = ub.branch as unknown as { name?: string } | { name?: string }[] | null;
-        const bObj = Array.isArray(rel) ? rel[0] : rel;
-        if (bObj?.name) managerTeknisiAssignedLower.add(bObj.name.trim().toLowerCase());
-      }
-    }
-
     const filteredTeam = allRows.filter((r) => {
       const empRole = String(r.employee_role || "").trim().toUpperCase();
       const empBranch = String(r.branch_name || "").trim().toLowerCase();
@@ -400,7 +421,7 @@ export async function GET(request: Request) {
 
     teamRequests = filteredTeam.map((r) => ({
       ...(r as Record<string, unknown>),
-      can_approve: canUserActOnLeave(profile, r as Record<string, unknown>),
+      can_approve: canUserActOnLeave(profile, r as Record<string, unknown>, kepalaBranchesLower),
     }));
   }
 
@@ -490,7 +511,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { division, targetManagerRole, initialStatus } = resolveDivisionAndManager(profile.role);
+  const { division, targetManagerRole, requiresKepalaTeknisi, initialStatus } = resolveDivisionAndManager(profile.role);
   const { branchName, regional } = await resolveUserBranchAndRegional(admin, profile);
 
   const now = new Date();
@@ -519,6 +540,8 @@ export async function POST(request: Request) {
     pic_pengganti: parsed.data.pic_pengganti || null,
     attachment_url: parsed.data.attachment_url || null,
     target_manager_role: targetManagerRole,
+    requires_kepala_teknisi: requiresKepalaTeknisi,
+    kepala_teknisi_status: requiresKepalaTeknisi ? "PENDING" : null,
     approval_status: initialStatus,
   };
 
@@ -531,7 +554,17 @@ export async function POST(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // Kirim notifikasi lonceng ke approver tahap pertama
-  if (initialStatus === "PENDING_MANAGER" && targetManagerRole) {
+  if (initialStatus === "PENDING_KEPALA_TEKNISI") {
+    await notifyUsersByRole(
+      admin,
+      ["KEPALA_TEKNISI"],
+      profile.id,
+      `Pengajuan Cuti Baru (Teknisi): ${payload.employee_name}`,
+      `${requestNumber} • ${parsed.data.leave_type} (${totalDays} hari: ${parsed.data.start_date} s/d ${parsed.data.end_date}) menunggu ACC Kepala Teknisi.`,
+      "/cuti",
+      data.id
+    );
+  } else if (initialStatus === "PENDING_MANAGER" && targetManagerRole) {
     await notifyUsersByRole(
       admin,
       [targetManagerRole],
@@ -631,7 +664,24 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: `Sisa kuota Cuti Tahunan hanya ${quota.remaining_days} hari.` }, { status: 400 });
     }
 
-    const nextStatus = existing.target_manager_role ? "PENDING_MANAGER" : "PENDING_REGIONAL";
+    let nextStatus = existing.target_manager_role ? "PENDING_MANAGER" : "PENDING_REGIONAL";
+    const resubmitExtras: Record<string, unknown> = {};
+    if (existing.requires_kepala_teknisi) {
+      const rejRole = String(existing.rejected_by_role || "").toUpperCase();
+      if (rejRole === "KEPALA_TEKNISI" || existing.kepala_teknisi_status !== "APPROVED") {
+        nextStatus = "PENDING_KEPALA_TEKNISI";
+        resubmitExtras.kepala_teknisi_status = "PENDING";
+      } else if (rejRole === "MANAGER_TEKNISI") {
+        nextStatus = "PENDING_MANAGER";
+      } else if (rejRole === "REGIONAL_1" || rejRole === "REGIONAL_2") {
+        nextStatus = "PENDING_REGIONAL";
+      } else if (rejRole === "HRD") {
+        nextStatus = "PENDING_HRD";
+      } else {
+        nextStatus = "PENDING_KEPALA_TEKNISI";
+        resubmitExtras.kepala_teknisi_status = "PENDING";
+      }
+    }
     const { data: updated, error } = await admin
       .from("employee_leave_requests")
       .update({
@@ -645,6 +695,7 @@ export async function PATCH(request: Request) {
         approval_status: nextStatus,
         revision_notes: null,
         rejected_by_role: null,
+        ...resubmitExtras,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
@@ -674,7 +725,35 @@ export async function PATCH(request: Request) {
   const extraUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   const nowIso = new Date().toISOString();
 
-  if (cur === "PENDING_MANAGER") {
+  if (cur === "PENDING_KEPALA_TEKNISI") {
+    let allowed = profile.role === "ADMIN";
+    if (!allowed && profile.role === "KEPALA_TEKNISI") {
+      const techScope = await getTechBranchScope(profile);
+      const allowedSet = new Set(
+        techScope.allowedBranchNames.map((b) => b.trim().toLowerCase()).filter(Boolean)
+      );
+      if (allowedSet.size === 0) {
+        const resolved = await resolveUserBranchAndRegional(admin, profile);
+        if (resolved.branchName && resolved.branchName !== "Pusat") {
+          allowedSet.add(resolved.branchName.trim().toLowerCase());
+        }
+      }
+      allowed = allowedSet.has(String(existing.branch_name || "").trim().toLowerCase());
+    }
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Bukan wewenang Kepala Teknisi cabang ini untuk memproses pengajuan." },
+        { status: 403 }
+      );
+    }
+    stageName = "KEPALA_TEKNISI";
+    nextStatus = action === "APPROVE" ? "PENDING_MANAGER" : action === "REVISION" ? "REVISION" : "REJECTED";
+    extraUpdates.kepala_teknisi_status =
+      action === "APPROVE" ? "APPROVED" : action === "REVISION" ? "REVISION" : "REJECTED";
+    extraUpdates.kepala_teknisi_name = profile.full_name;
+    extraUpdates.kepala_teknisi_at = nowIso;
+    extraUpdates.kepala_teknisi_notes = notes || null;
+  } else if (cur === "PENDING_MANAGER") {
     const allowed = profile.role === "ADMIN" || profile.role === existing.target_manager_role;
     if (!allowed) return NextResponse.json({ error: "Bukan wewenang Manager Divisi untuk pengajuan ini." }, { status: 403 });
     stageName = "MANAGER";
@@ -760,7 +839,17 @@ export async function PATCH(request: Request) {
   }
 
   // Kirim notifikasi lonceng ke tahap berikutnya atau pengaju
-  if (nextStatus === "PENDING_REGIONAL") {
+  if (nextStatus === "PENDING_MANAGER" && existing.target_manager_role) {
+    await notifyUsersByRole(
+      admin,
+      [String(existing.target_manager_role)],
+      profile.id,
+      `Cuti Menunggu ACC Manager Teknisi: ${existing.employee_name}`,
+      `${existing.request_number} telah disetujui Kepala Teknisi (${profile.full_name}), menunggu persetujuan Manager Teknisi.`,
+      "/cuti",
+      id
+    );
+  } else if (nextStatus === "PENDING_REGIONAL") {
     const regRoles = getTargetRegionalRoles(existing.regional);
     await notifyUsersByRole(
       admin,

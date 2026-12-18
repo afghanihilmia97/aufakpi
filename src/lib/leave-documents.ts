@@ -18,6 +18,11 @@ export interface LeaveRequestDoc {
   reason: string;
   pic_pengganti?: string | null;
   target_manager_role?: string | null;
+  requires_kepala_teknisi?: boolean | null;
+  kepala_teknisi_status?: string | null;
+  kepala_teknisi_name?: string | null;
+  kepala_teknisi_at?: string | null;
+  kepala_teknisi_notes?: string | null;
   approval_status: string;
   manager_approved_name?: string | null;
   manager_approved_at?: string | null;
@@ -99,52 +104,92 @@ export async function generateLeaveFormPdf(req: LeaveRequestDoc): Promise<void> 
 
   const yAfter = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 140;
 
-  // Blok Persetujuan 3 Tahap lengkap dengan Nama & Tanggal Persetujuan
+  // Blok Persetujuan Berjenjang (4 Tahap untuk TEKNISI, 3 Tahap untuk divisi lain)
   const sigY = yAfter + 14;
+  const is4Step = Boolean(req.requires_kepala_teknisi || req.kepala_teknisi_name);
   doc.setTextColor(15, 28, 46);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
-  doc.text("Persetujuan Berjenjang (3 Tahap):", 14, sigY);
+  doc.text(
+    is4Step ? "Persetujuan Berjenjang (4 Tahap):" : "Persetujuan Berjenjang (3 Tahap):",
+    14,
+    sigY
+  );
 
-  const stage1Title = `Tahap 1: ${resolveStage1ManagerLabel(req)}`;
-  const blocks = [
-    {
-      x: 14,
-      title: stage1Title,
-      name: req.manager_approved_name || "(Langsung Regional / Skip)",
-      date: fmtDateTime(req.manager_approved_at),
-    },
-    {
-      x: 78,
-      title: "Tahap 2: Regional Head",
-      name: req.regional_approved_name || "-",
-      date: fmtDateTime(req.regional_approved_at),
-    },
-    {
-      x: 142,
-      title: "Tahap 3: HRD (Final)",
-      name: req.hrd_approved_name || "-",
-      date: fmtDateTime(req.hrd_approved_at),
-    },
-  ];
+  const stage1Title = `Tahap ${is4Step ? 2 : 1}: ${resolveStage1ManagerLabel(req)}`;
+  const blocks = is4Step
+    ? [
+        {
+          x: 14,
+          w: 43,
+          title: "Tahap 1: Kepala Teknisi",
+          name: req.kepala_teknisi_name || "-",
+          date: fmtDateTime(req.kepala_teknisi_at),
+        },
+        {
+          x: 60.3,
+          w: 43,
+          title: stage1Title,
+          name: req.manager_approved_name || "-",
+          date: fmtDateTime(req.manager_approved_at),
+        },
+        {
+          x: 106.6,
+          w: 43,
+          title: "Tahap 3: Kepala Regional",
+          name: req.regional_approved_name || "-",
+          date: fmtDateTime(req.regional_approved_at),
+        },
+        {
+          x: 153,
+          w: 43,
+          title: "Tahap 4: HRD (Final)",
+          name: req.hrd_approved_name || "-",
+          date: fmtDateTime(req.hrd_approved_at),
+        },
+      ]
+    : [
+        {
+          x: 14,
+          w: 54,
+          title: stage1Title,
+          name: req.manager_approved_name || "(Langsung Regional / Skip)",
+          date: fmtDateTime(req.manager_approved_at),
+        },
+        {
+          x: 78,
+          w: 54,
+          title: "Tahap 2: Kepala Regional",
+          name: req.regional_approved_name || "-",
+          date: fmtDateTime(req.regional_approved_at),
+        },
+        {
+          x: 142,
+          w: 54,
+          title: "Tahap 3: HRD (Final)",
+          name: req.hrd_approved_name || "-",
+          date: fmtDateTime(req.hrd_approved_at),
+        },
+      ];
 
   for (const b of blocks) {
+    const cx = b.x + b.w / 2;
     doc.setDrawColor(203, 213, 225);
-    doc.rect(b.x, sigY + 4, 54, 40);
+    doc.rect(b.x, sigY + 4, b.w, 40);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.text(b.title, b.x + 27, sigY + 10, { align: "center" });
+    doc.setFontSize(is4Step ? 7.5 : 8.5);
+    doc.text(b.title, cx, sigY + 10, { align: "center" });
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
     doc.setTextColor(5, 150, 105);
-    doc.text("DISETUJUI", b.x + 27, sigY + 21, { align: "center" });
+    doc.text("DISETUJUI", cx, sigY + 21, { align: "center" });
     doc.setTextColor(15, 28, 46);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.text(b.name.slice(0, 26), b.x + 27, sigY + 32, { align: "center" });
+    doc.setFontSize(is4Step ? 7.5 : 8.5);
+    doc.text(b.name.slice(0, is4Step ? 22 : 26), cx, sigY + 32, { align: "center" });
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.text(b.date, b.x + 27, sigY + 38, { align: "center" });
+    doc.setFontSize(7);
+    doc.text(b.date, cx, sigY + 38, { align: "center" });
   }
 
   const safeNo = (req.request_number || "FORM_CUTI").replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -172,9 +217,10 @@ export async function exportLeaveRequestsExcel(
     { header: "Total Hari", width: 11 },
     { header: "Alasan", width: 32 },
     { header: "PIC Pengganti", width: 20 },
-    { header: "Status", width: 18 },
+    { header: "Status", width: 22 },
+    { header: "ACC Kepala Teknisi", width: 20 },
     { header: "ACC Manager", width: 20 },
-    { header: "ACC Regional", width: 20 },
+    { header: "ACC Kepala Regional", width: 20 },
     { header: "ACC HRD", width: 20 },
   ];
 
@@ -199,6 +245,7 @@ export async function exportLeaveRequestsExcel(
       r.reason,
       r.pic_pengganti || "-",
       r.approval_status,
+      r.kepala_teknisi_name || "-",
       r.manager_approved_name || "-",
       r.regional_approved_name || "-",
       r.hrd_approved_name || "-",

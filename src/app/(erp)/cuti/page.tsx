@@ -15,7 +15,11 @@ import {
   FileSpreadsheet,
   Users,
 } from "lucide-react";
-import { ApprovalStepper, getStage1ManagerLabel } from "@/components/sales/ApprovalStepper";
+import {
+  ApprovalStepper,
+  getStage1ManagerLabel,
+  isFourStepLeave,
+} from "@/components/sales/ApprovalStepper";
 import { generateLeaveFormPdf, type LeaveRequestDoc } from "@/lib/leave-documents";
 
 interface LeaveRow extends LeaveRequestDoc {
@@ -60,6 +64,11 @@ function getFinalStatusMeta(status: string): { label: string; badgeCls: string }
         label: "Disetujui",
         badgeCls: "bg-emerald-100 text-emerald-900 border-emerald-300",
       };
+    case "PENDING_KEPALA_TEKNISI":
+      return {
+        label: "Menunggu Kepala Teknisi",
+        badgeCls: "bg-amber-100 text-amber-900 border-amber-300",
+      };
     case "PENDING_MANAGER":
       return {
         label: "Menunggu Manager",
@@ -67,7 +76,7 @@ function getFinalStatusMeta(status: string): { label: string; badgeCls: string }
       };
     case "PENDING_REGIONAL":
       return {
-        label: "Menunggu Regional",
+        label: "Menunggu Kepala Regional",
         badgeCls: "bg-amber-100 text-amber-900 border-amber-300",
       };
     case "PENDING_HRD":
@@ -207,7 +216,11 @@ export default function CentralizedLeavePage() {
     const q = teamSearch.trim().toLowerCase();
     return teamRequests.filter((r) => {
       if (teamStatusFilter === "PENDING") {
-        if (!["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(r.approval_status)) {
+        if (
+          !["PENDING_KEPALA_TEKNISI", "PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(
+            r.approval_status
+          )
+        ) {
           return false;
         }
       } else if (teamStatusFilter !== "ALL" && r.approval_status !== teamStatusFilter) {
@@ -235,7 +248,11 @@ export default function CentralizedLeavePage() {
     let rejectedOrRev = 0;
     let totalHari = 0;
     for (const r of filteredTeamRequests) {
-      if (["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(r.approval_status)) {
+      if (
+        ["PENDING_KEPALA_TEKNISI", "PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(
+          r.approval_status
+        )
+      ) {
         pending += 1;
       } else if (r.approval_status === "APPROVED") {
         approved += 1;
@@ -470,7 +487,17 @@ export default function CentralizedLeavePage() {
             <CalendarOff className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" /> Pengajuan Cuti Terpusat
           </h1>
           <p className="text-sm text-slate-600">
-            Alur persetujuan 3 tahap: <strong>Manager Divisi</strong> &gt; <strong>Regional Head</strong> &gt; <strong>HRD</strong>.
+            {viewer?.role === "TEKNISI" ? (
+              <>
+                Alur persetujuan 4 tahap: <strong>Kepala Teknisi</strong> &gt; <strong>Manager Teknisi</strong> &gt;{" "}
+                <strong>Kepala Regional</strong> &gt; <strong>HRD</strong>.
+              </>
+            ) : (
+              <>
+                Alur persetujuan 3 tahap: <strong>Manager Divisi</strong> &gt; <strong>Kepala Regional</strong> &gt;{" "}
+                <strong>HRD</strong>.
+              </>
+            )}
           </p>
         </div>
 
@@ -744,6 +771,8 @@ export default function CentralizedLeavePage() {
                     <div className="pt-1">
                       <ApprovalStepper
                         status={r.approval_status}
+                        requiresKepalaTeknisi={isFourStepLeave(r)}
+                        rejectedByRole={r.rejected_by_role}
                         stage1Label={getStage1ManagerLabel({
                           targetManagerRole: r.target_manager_role,
                           requesterRole: r.employee_role,
@@ -971,7 +1000,7 @@ export default function CentralizedLeavePage() {
                     <th className="p-3 whitespace-nowrap">Karyawan &amp; Cabang / Divisi</th>
                     <th className="p-3 whitespace-nowrap">Jenis Cuti &amp; Periode</th>
                     <th className="p-3">Alasan &amp; PIC Pengganti</th>
-                    <th className="p-3">Progress 3 Tahap</th>
+                    <th className="p-3">Progress Persetujuan</th>
                     <th className="p-3 text-center whitespace-nowrap">Status Akhir</th>
                     <th className="p-3 text-center whitespace-nowrap">Aksi</th>
                   </tr>
@@ -1054,6 +1083,8 @@ export default function CentralizedLeavePage() {
                           <td className="p-3 min-w-[240px]">
                             <ApprovalStepper
                               status={r.approval_status}
+                              requiresKepalaTeknisi={isFourStepLeave(r)}
+                              rejectedByRole={r.rejected_by_role}
                               stage1Label={getStage1ManagerLabel({
                                 targetManagerRole: r.target_manager_role,
                                 requesterRole: r.employee_role,

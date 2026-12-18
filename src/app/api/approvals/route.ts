@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
+import { getTechBranchScope } from "@/lib/tech-branch-scope";
 
 const ALLOWED_ROLES = [
   "ADMIN",
   "MANAGER_SALES",
   "MANAGER_MARKETING",
   "MANAGER_TEKNISI",
+  "KEPALA_TEKNISI",
   "MANAGER_AR",
   "MANAGER_FINANCE",
   "REGIONAL_1",
@@ -135,6 +137,16 @@ export async function GET() {
     leaveRequests = leaveRequests.filter((l) => isRegionalMatch(profile.role, l.regional));
   } else if (profile.role.startsWith("MANAGER_")) {
     leaveRequests = leaveRequests.filter((l) => l.target_manager_role === profile.role);
+  } else if (profile.role === "KEPALA_TEKNISI") {
+    const scope = await getTechBranchScope(profile);
+    const allowedSet = new Set(scope.allowedBranchNames.map((b) => b.trim().toLowerCase()));
+    salesOrders = [];
+    incentiveBatches = [];
+    leaveRequests = leaveRequests.filter(
+      (l) =>
+        String(l.employee_role || "").toUpperCase() === "TEKNISI" &&
+        allowedSet.has(String(l.branch_name || "").trim().toLowerCase())
+    );
   }
 
   return NextResponse.json({
@@ -214,13 +226,15 @@ export async function POST(request: Request) {
       ? ["ADMIN", String(leaveRowData.target_manager_role)]
       : ["ADMIN", "MANAGER_SALES"];
   const stageMeta =
-    currentStage === "PENDING_MANAGER"
-      ? { stageName: "MANAGER", nextStage: "PENDING_REGIONAL", roles: managerRolesForStage }
-      : currentStage === "PENDING_REGIONAL"
-        ? { stageName: "REGIONAL", nextStage: "PENDING_HRD", roles: ["ADMIN", "REGIONAL_1", "REGIONAL_2"] }
-        : currentStage === "PENDING_HRD"
-          ? { stageName: "HRD", nextStage: "APPROVED", roles: ["ADMIN", "HRD"] }
-          : null;
+    currentStage === "PENDING_KEPALA_TEKNISI"
+      ? { stageName: "KEPALA_TEKNISI", nextStage: "PENDING_MANAGER", roles: ["ADMIN", "KEPALA_TEKNISI"] }
+      : currentStage === "PENDING_MANAGER"
+        ? { stageName: "MANAGER", nextStage: "PENDING_REGIONAL", roles: managerRolesForStage }
+        : currentStage === "PENDING_REGIONAL"
+          ? { stageName: "REGIONAL", nextStage: "PENDING_HRD", roles: ["ADMIN", "REGIONAL_1", "REGIONAL_2"] }
+          : currentStage === "PENDING_HRD"
+            ? { stageName: "HRD", nextStage: "APPROVED", roles: ["ADMIN", "HRD"] }
+            : null;
 
   if (!stageMeta) {
     return NextResponse.json({ error: `Dokumen sudah berstatus akhir (${currentStage}).` }, { status: 400 });
@@ -230,6 +244,20 @@ export async function POST(request: Request) {
       { error: `Role Anda (${profile.role}) tidak berwenang memproses tahap ${stageMeta.stageName}.` },
       { status: 403 }
     );
+  }
+  if (
+    entityType === "LEAVE_REQUEST" &&
+    stageMeta.stageName === "KEPALA_TEKNISI" &&
+    profile.role === "KEPALA_TEKNISI"
+  ) {
+    const scope = await getTechBranchScope(profile);
+    const allowedSet = new Set(scope.allowedBranchNames.map((b) => b.trim().toLowerCase()));
+    if (!allowedSet.has(String(leaveRowData?.branch_name || "").trim().toLowerCase())) {
+      return NextResponse.json(
+        { error: "Pengajuan cuti ini berada di luar cabang wilayah Anda." },
+        { status: 403 }
+      );
+    }
   }
   if (
     entityType === "LEAVE_REQUEST" &&
@@ -270,7 +298,12 @@ export async function POST(request: Request) {
       rejected_by_role: action === "REVISION" ? profile.role : null,
       updated_at: nowIso,
     };
-    if (action === "APPROVE" && stageMeta.stageName === "MANAGER") {
+    if (stageMeta.stageName === "KEPALA_TEKNISI") {
+      leaveUpdates.kepala_teknisi_status = action === "APPROVE" ? "APPROVED" : "REVISION";
+      leaveUpdates.kepala_teknisi_name = profile.full_name;
+      leaveUpdates.kepala_teknisi_at = nowIso;
+      leaveUpdates.kepala_teknisi_notes = notes || null;
+    } else if (action === "APPROVE" && stageMeta.stageName === "MANAGER") {
       leaveUpdates.manager_approved_by = profile.id;
       leaveUpdates.manager_approved_name = profile.full_name;
       leaveUpdates.manager_approved_at = nowIso;
