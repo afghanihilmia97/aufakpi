@@ -13,6 +13,7 @@ export default function ServiceCallPage() {
       branchFilterMode="branch_name"
       enableSpareParts={true}
       enableUserAssignment={true}
+      enableStatusFilterAndSort={true}
       fields={[
         { key: "tanggal", label: "Tanggal", type: "date", required: true },
         { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama PT / customer" },
@@ -86,9 +87,9 @@ export default function ServiceCallPage() {
         const open = rows.filter((r) => r.status !== "Selesai").length;
         const done = rows.filter((r) => r.status === "Selesai").length;
         return [
-          { label: "Total Service Call (Copy Service)", value: rows.length, accent: "navy" },
-          { label: "Aktif / Antrian", value: open, accent: "amber" },
-          { label: "Selesai", value: done, accent: "emerald" },
+          { label: "Total Service Call (Copy Service)", value: rows.length, accent: "navy", statusFilterValue: "ALL" },
+          { label: "Aktif / Antrian", value: open, accent: "amber", statusFilterValue: "OPEN" },
+          { label: "Selesai", value: done, accent: "emerald", statusFilterValue: "Selesai" },
         ];
       }}
       renderRowActions={(row, { quickPatch }) =>

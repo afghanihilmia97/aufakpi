@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -70,6 +70,7 @@ export interface SummaryCard {
   label: string;
   value: string | number;
   accent?: "navy" | "sky" | "emerald" | "amber" | "rose";
+  statusFilterValue?: string;
 }
 
 export interface AssignableAccount {
@@ -107,6 +108,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   lockTechnicianToSelf?: boolean;
   enablePagination?: boolean;
   enableExcelExport?: boolean;
+  enableStatusFilterAndSort?: boolean;
   refreshTrigger?: number;
   defaultPageSize?: number | "ALL";
   computeSummary?: (rows: T[]) => SummaryCard[];
@@ -171,6 +173,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   lockTechnicianToSelf = false,
   enablePagination = true,
   enableExcelExport = false,
+  enableStatusFilterAndSort = false,
   refreshTrigger = 0,
   defaultPageSize = 20,
   computeSummary,
@@ -192,6 +195,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [statusMsg, setStatusMsg] = useState("");
 
   const [branchFilter, setBranchFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusSort, setStatusSort] = useState<"latest" | "open_first" | "done_first">("latest");
   const [yearFilter, setYearFilter] = useState("");
   const [monthFilter, setMonthFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -386,7 +391,21 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     return Array.from(yrs);
   }, [rows, moduleDateKeys]);
 
-  const filtered = useMemo(() => {
+  const extraStatusOptions = useMemo(() => {
+    if (!enableStatusFilterAndSort) return [];
+    const standardLower = new Set(["menunggu antrian", "selesai"]);
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      const raw = String(row.status ?? "").trim();
+      if (!raw) continue;
+      const lower = raw.toLowerCase();
+      if (standardLower.has(lower)) continue;
+      if (!map.has(lower)) map.set(lower, raw);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, "id-ID"));
+  }, [rows, enableStatusFilterAndSort]);
+
+  const baseFiltered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
     return rows.filter((row) => {
       if ((yearFilter || monthFilter) && moduleDateKeys && !matchesAnyYearMonth(row, moduleDateKeys, yearFilter, monthFilter)) {
@@ -401,13 +420,59 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     });
   }, [rows, debouncedSearch, columns, yearFilter, monthFilter, moduleDateKeys]);
 
+  const filtered = useMemo(() => {
+    let list = baseFiltered;
+    if (enableStatusFilterAndSort && statusFilter !== "ALL") {
+      if (statusFilter === "OPEN") {
+        list = list.filter((row) => String(row.status ?? "").trim().toLowerCase() !== "selesai");
+      } else {
+        const target = statusFilter.trim().toLowerCase();
+        list = list.filter((row) => String(row.status ?? "").trim().toLowerCase() === target);
+      }
+    }
+
+    if (enableStatusFilterAndSort && statusSort !== "latest") {
+      const getRank = (row: T) => {
+        const st = String(row.status ?? "").trim().toLowerCase();
+        const isDone = st === "selesai";
+        if (statusSort === "open_first") {
+          if (st === "menunggu antrian") return 0;
+          if (!isDone) return 1;
+          return 2;
+        }
+        // done_first
+        if (isDone) return 0;
+        if (st === "menunggu antrian") return 1;
+        return 2;
+      };
+      const getDateKey = (row: T) =>
+        String(row.tanggal || row.report_date || (row.created_at ? String(row.created_at).slice(0, 10) : "") || "");
+      list = [...list].sort((a, b) => {
+        const rankDiff = getRank(a) - getRank(b);
+        if (rankDiff !== 0) return rankDiff;
+        const dateCmp = getDateKey(b).localeCompare(getDateKey(a));
+        if (dateCmp !== 0) return dateCmp;
+        return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+      });
+    }
+
+    return list;
+  }, [baseFiltered, enableStatusFilterAndSort, statusFilter, statusSort]);
+
   const summaryCards = useMemo(() => {
-    return computeSummary ? computeSummary(filtered) : [];
-  }, [computeSummary, filtered]);
+    return computeSummary ? computeSummary(enableStatusFilterAndSort ? baseFiltered : filtered) : [];
+  }, [computeSummary, enableStatusFilterAndSort, baseFiltered, filtered]);
 
   const pagination = useTablePagination(filtered, enablePagination ? defaultPageSize : "ALL");
   const displayRows = enablePagination ? pagination.paginatedItems : filtered;
   const startIndex = enablePagination ? pagination.startIndex : 0;
+
+  useEffect(() => {
+    if (enableStatusFilterAndSort) {
+      pagination.setCurrentPage(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, statusSort]);
 
   async function handleFileUpload(fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -794,15 +859,35 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       {/* Summary Cards */}
       {summaryCards.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {summaryCards.map((card) => (
-            <div
-              key={card.label}
-              className={`bg-white rounded-2xl border p-4 ${CARD_ACCENT[card.accent || "navy"]}`}
-            >
-              <div className="text-xs font-semibold opacity-80">{card.label}</div>
-              <div className="text-xl font-extrabold mt-0.5">{card.value}</div>
-            </div>
-          ))}
+          {summaryCards.map((card) => {
+            const isClickable = enableStatusFilterAndSort && card.statusFilterValue !== undefined;
+            const isSelected = isClickable && statusFilter === card.statusFilterValue;
+            if (isClickable) {
+              return (
+                <button
+                  key={card.label}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setStatusFilter(card.statusFilterValue!)}
+                  className={`text-left bg-white rounded-2xl border p-4 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#00A8E8] cursor-pointer ${
+                    CARD_ACCENT[card.accent || "navy"]
+                  } ${isSelected ? "ring-2 ring-[#00A8E8] border-[#00A8E8] bg-sky-50/30" : ""}`}
+                >
+                  <div className="text-xs font-semibold opacity-80">{card.label}</div>
+                  <div className="text-xl font-extrabold mt-0.5 tabular-nums">{card.value}</div>
+                </button>
+              );
+            }
+            return (
+              <div
+                key={card.label}
+                className={`bg-white rounded-2xl border p-4 ${CARD_ACCENT[card.accent || "navy"]}`}
+              >
+                <div className="text-xs font-semibold opacity-80">{card.label}</div>
+                <div className="text-xl font-extrabold mt-0.5">{card.value}</div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -1376,6 +1461,36 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 ))}
               </select>
             )}
+            {enableStatusFilterAndSort && (
+              <>
+                <select
+                  aria-label="Filter Status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="OPEN">Aktif / Antrian</option>
+                  <option value="Menunggu antrian">Menunggu antrian</option>
+                  <option value="Selesai">Selesai</option>
+                  {extraStatusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Urutkan Status"
+                  value={statusSort}
+                  onChange={(e) => setStatusSort(e.target.value as "latest" | "open_first" | "done_first")}
+                  className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+                >
+                  <option value="latest">Urut: Terbaru</option>
+                  <option value="open_first">Urut: Antrian / Aktif Dulu</option>
+                  <option value="done_first">Urut: Selesai Dulu</option>
+                </select>
+              </>
+            )}
             {enablePagination && (
               <PageSizeSelect
                 id={`pagesize-${moduleSlug}`}
@@ -1395,7 +1510,35 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               <tr>
                 <th className="p-2.5">No</th>
                 {columns.map((c) => (
-                  <th key={c.key} className="p-2.5">{c.label}</th>
+                  <th key={c.key} className="p-2.5">
+                    {enableStatusFilterAndSort && c.key === "status" ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStatusSort((prev) =>
+                            prev === "latest"
+                              ? "open_first"
+                              : prev === "open_first"
+                                ? "done_first"
+                                : "latest"
+                          )
+                        }
+                        title="Klik untuk urutkan berdasarkan Status"
+                        className="inline-flex items-center gap-1 font-bold text-white hover:text-[#00A8E8] focus:outline-none focus:underline cursor-pointer"
+                      >
+                        <span>{c.label}</span>
+                        {statusSort === "open_first" ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                        ) : statusSort === "done_first" ? (
+                          <ArrowDown className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                        ) : (
+                          <ArrowUpDown className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : (
+                      c.label
+                    )}
+                  </th>
                 ))}
                 {(canWrite || canManage) && <th className="p-2.5 text-center">Aksi</th>}
               </tr>
