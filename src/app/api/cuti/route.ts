@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getSessionProfile, logAudit } from "@/lib/auth-server";
 import { getRegionalRoleByBranch } from "@/lib/regional-branches";
+import { getTechBranchScope } from "@/lib/tech-branch-scope";
 import type { UserProfile, UserRole } from "@/types/database";
 
 function getAdminSupabase() {
@@ -222,6 +223,47 @@ const MANAGER_ROLES = [
   "MANAGER_FINANCE",
 ];
 
+const TEAM_HISTORY_ROLES = [
+  "ADMIN",
+  "HRD",
+  "REGIONAL_1",
+  "REGIONAL_2",
+  "MANAGER_TEKNISI",
+  "KEPALA_TEKNISI",
+  "MANAGER_SALES",
+  "MANAGER_MARKETING",
+  "MANAGER_AR",
+  "MANAGER_FINANCE",
+];
+
+const REG1_BRANCH_SET = new Set(["jakarta", "tangerang", "bogor"]);
+const REG2_BRANCH_SET = new Set([
+  "bandung",
+  "cikarang",
+  "cirebon",
+  "purwakarta",
+  "purwokerto",
+  "semarang",
+  "solo",
+  "surabaya",
+]);
+
+function canUserActOnLeave(profile: UserProfile, r: Record<string, unknown>): boolean {
+  const role = profile.role;
+  if (String(r.user_id || "") === profile.id && role !== "ADMIN") return false;
+  const st = String(r.approval_status || "");
+  if (st === "PENDING_MANAGER") {
+    return role === "ADMIN" || role === String(r.target_manager_role || "");
+  }
+  if (st === "PENDING_REGIONAL") {
+    return role === "ADMIN" || ((role === "REGIONAL_1" || role === "REGIONAL_2") && isRegionalMatch(role, r.regional as string | null));
+  }
+  if (st === "PENDING_HRD") {
+    return role === "ADMIN" || role === "HRD";
+  }
+  return false;
+}
+
 function isRegionalMatch(userRole: string, rowRegional?: string | null): boolean {
   const reg = String(rowRegional || "").trim().toUpperCase();
   if (!reg || reg === "PUSAT") return true;
@@ -266,9 +308,17 @@ export async function GET(request: Request) {
 
   if (migrationRequired) {
     return NextResponse.json({
-      viewer: { id: profile.id, role: profile.role, full_name: profile.full_name, isApprover: false },
+      viewer: {
+        id: profile.id,
+        role: profile.role,
+        full_name: profile.full_name,
+        isApprover: false,
+        hasTeamAccess: false,
+      },
       myQuota: { year, annual_quota: 12, used_days: 0, remaining_days: 12 },
       myRequests: [],
+      teamRequests: [],
+      teamPendingCount: 0,
       approvalQueue: [],
       allRequests: [],
       quotas: [],
@@ -282,23 +332,93 @@ export async function GET(request: Request) {
   const isRegional = role === "REGIONAL_1" || role === "REGIONAL_2";
   const isHrdOrAdmin = role === "HRD" || role === "ADMIN";
   const isApprover = isManager || isRegional || isHrdOrAdmin;
+  const hasTeamAccess = TEAM_HISTORY_ROLES.includes(role);
 
-  const approvalQueue = allRows.filter((r) => {
-    if (r.user_id === profile.id && role !== "ADMIN") return false; // tidak bisa approve cuti sendiri
-    if (role === "ADMIN") {
-      return ["PENDING_MANAGER", "PENDING_REGIONAL", "PENDING_HRD"].includes(r.approval_status);
+  const approvalQueue = allRows.filter((r) => canUserActOnLeave(profile, r as Record<string, unknown>));
+
+  // Pemetaan cakupan bawahan (Riwayat Cuti Tim Saya) - semua status, urut created_at DESC
+  let teamRequests: (Record<string, unknown> & { can_approve: boolean })[] = [];
+  if (hasTeamAccess) {
+    let kepalaBranchesLower = new Set<string>();
+    let managerTeknisiAssignedLower = new Set<string>();
+
+    if (role === "KEPALA_TEKNISI") {
+      const techScope = await getTechBranchScope(profile);
+      kepalaBranchesLower = new Set(
+        techScope.allowedBranchNames.map((b) => b.trim().toLowerCase()).filter(Boolean)
+      );
+      if (kepalaBranchesLower.size === 0) {
+        const resolved = await resolveUserBranchAndRegional(admin, profile);
+        if (resolved.branchName && resolved.branchName !== "Pusat") {
+          kepalaBranchesLower.add(resolved.branchName.trim().toLowerCase());
+        }
+      }
+    } else if (role === "MANAGER_TEKNISI") {
+      const { data: ubRows } = await admin
+        .from("tech_user_branches")
+        .select("branch:branch_id(name)")
+        .eq("user_id", profile.id);
+      for (const ub of ubRows || []) {
+        const rel = ub.branch as unknown as { name?: string } | { name?: string }[] | null;
+        const bObj = Array.isArray(rel) ? rel[0] : rel;
+        if (bObj?.name) managerTeknisiAssignedLower.add(bObj.name.trim().toLowerCase());
+      }
     }
-    if (isManager) {
-      return r.approval_status === "PENDING_MANAGER" && r.target_manager_role === role;
-    }
-    if (isRegional) {
-      return r.approval_status === "PENDING_REGIONAL" && isRegionalMatch(role, r.regional);
-    }
-    if (role === "HRD") {
-      return r.approval_status === "PENDING_HRD";
-    }
-    return false;
-  });
+
+    const filteredTeam = allRows.filter((r) => {
+      const empRole = String(r.employee_role || "").trim().toUpperCase();
+      const empBranch = String(r.branch_name || "").trim().toLowerCase();
+      const empReg = String(r.regional || "").trim().toUpperCase();
+
+      if (role === "HRD" || role === "ADMIN") return true;
+      if (role === "MANAGER_TEKNISI") {
+        if (empRole !== "TEKNISI" && empRole !== "KEPALA_TEKNISI") return false;
+        if (managerTeknisiAssignedLower.size > 0) {
+          return managerTeknisiAssignedLower.has(empBranch);
+        }
+        return true;
+      }
+      if (role === "KEPALA_TEKNISI") {
+        if (empRole !== "TEKNISI") return false;
+        if (kepalaBranchesLower.size === 0) return false;
+        return kepalaBranchesLower.has(empBranch);
+      }
+      if (role === "MANAGER_SALES") return empRole === "SALES";
+      if (role === "MANAGER_MARKETING") return empRole === "MARKETING";
+      if (role === "MANAGER_AR") return empRole === "STAFF_AR";
+      if (role === "MANAGER_FINANCE") return empRole === "STAFF_FINANCE";
+      if (role === "REGIONAL_1") {
+        if (REG2_BRANCH_SET.has(empBranch)) return false;
+        return REG1_BRANCH_SET.has(empBranch) || empReg === "REGIONAL_1";
+      }
+      if (role === "REGIONAL_2") {
+        if (REG1_BRANCH_SET.has(empBranch)) return false;
+        return REG2_BRANCH_SET.has(empBranch) || empReg === "REGIONAL_2";
+      }
+      return false;
+    });
+
+    teamRequests = filteredTeam.map((r) => ({
+      ...(r as Record<string, unknown>),
+      can_approve: canUserActOnLeave(profile, r as Record<string, unknown>),
+    }));
+  }
+
+  const teamPendingCount = teamRequests.filter((r) => r.can_approve).length;
+
+  if (scopeParam === "team") {
+    return NextResponse.json({
+      viewer: {
+        id: profile.id,
+        role: profile.role,
+        full_name: profile.full_name,
+        isApprover,
+        hasTeamAccess,
+      },
+      teamRequests,
+      teamPendingCount,
+    });
+  }
 
   // Khusus HRD / ADMIN: sertakan daftar kuota karyawan untuk penyesuaian
   let quotas: { user_id: string; full_name: string; role: string; annual_quota: number; used_days: number }[] = [];
@@ -329,9 +449,12 @@ export async function GET(request: Request) {
       role: profile.role,
       full_name: profile.full_name,
       isApprover,
+      hasTeamAccess,
     },
     myQuota: { year, ...quota },
     myRequests: myRes.data || [],
+    teamRequests,
+    teamPendingCount,
     approvalQueue,
     allRequests: isHrdOrAdmin ? allRows : [],
     quotas,
