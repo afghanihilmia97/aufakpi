@@ -154,7 +154,8 @@ export default function WaQrPairingModal({
     const poll = setInterval(async () => {
       try {
         const res = await fetch(
-          `/api/marketing/wa-devices/status?device_id=${encodeURIComponent(device.id)}`
+          `/api/marketing/wa-devices/status?device_id=${encodeURIComponent(device.id)}`,
+          { cache: "no-store" }
         );
         if (!res.ok) return;
         const json = await res.json();

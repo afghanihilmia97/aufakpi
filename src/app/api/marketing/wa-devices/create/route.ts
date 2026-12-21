@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 import { getSessionProfile } from "@/lib/auth-server";
 import {
   WA_MARKETING_ROLES,

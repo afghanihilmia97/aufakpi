@@ -147,7 +147,8 @@ export default function WaDeviceManagerPanel({
     setBannerMsg(null);
     try {
       const res = await fetch(
-        `/api/marketing/wa-devices/status?device_id=${encodeURIComponent(dev.id)}`
+        `/api/marketing/wa-devices/status?device_id=${encodeURIComponent(dev.id)}`,
+        { cache: "no-store" }
       );
       const json = await res.json();
       if (!res.ok) {

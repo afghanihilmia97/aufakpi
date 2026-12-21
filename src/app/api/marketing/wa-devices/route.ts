@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 import { getSessionProfile } from "@/lib/auth-server";
 import {
   WA_MARKETING_ROLES,
@@ -20,11 +22,14 @@ export async function GET() {
   const supabase = await createServerSupabase();
   const allowedSalesIds = await getAllowedSalesIdsForWa(supabase, profile);
   if (allowedSalesIds && allowedSalesIds.length === 0) {
-    return NextResponse.json({
-      devices: [],
-      hasAccountToken: hasFonnteAccountToken(),
-      webhookUrlPreview: getWaWebhookUrl(false),
-    });
+    return NextResponse.json(
+      {
+        devices: [],
+        hasAccountToken: hasFonnteAccountToken(),
+        webhookUrlPreview: getWaWebhookUrl(false),
+      },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   }
 
   let query = supabase
@@ -47,11 +52,14 @@ export async function GET() {
     sanitizeDeviceRow(row as unknown as Record<string, unknown>)
   );
 
-  return NextResponse.json({
-    devices: safeDevices,
-    hasAccountToken: hasFonnteAccountToken(),
-    webhookUrlPreview: getWaWebhookUrl(false),
-  });
+  return NextResponse.json(
+    {
+      devices: safeDevices,
+      hasAccountToken: hasFonnteAccountToken(),
+      webhookUrlPreview: getWaWebhookUrl(false),
+    },
+    { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+  );
 }
 
 export async function DELETE(request: Request) {

@@ -70,7 +70,9 @@ export default function WhatsAppSalesPage() {
     } else {
       setLoading(true);
     }
-    const res = await fetch(`/api/whatsapp/inbox?salesId=${encodeURIComponent(salesFilter)}`);
+    const res = await fetch(`/api/whatsapp/inbox?salesId=${encodeURIComponent(salesFilter)}`, {
+      cache: "no-store",
+    });
     const json = await res.json();
     if (res.ok) {
       setCached(key, json);

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 import { getSessionProfile } from "@/lib/auth-server";
 import {
   WA_MARKETING_ROLES,
@@ -82,13 +84,16 @@ export async function GET(request: Request) {
     )
     .maybeSingle();
 
-  return NextResponse.json({
-    status: true,
-    device_status: rawDeviceStatus === "connect" ? "connect" : "disconnect",
-    package: pkg,
-    quota,
-    expired,
-    messages: messagesNum,
-    device: sanitizeDeviceRow((updated || null) as unknown as Record<string, unknown> | null),
-  });
+  return NextResponse.json(
+    {
+      status: true,
+      device_status: rawDeviceStatus === "connect" ? "connect" : "disconnect",
+      package: pkg,
+      quota,
+      expired,
+      messages: messagesNum,
+      device: sanitizeDeviceRow((updated || null) as unknown as Record<string, unknown> | null),
+    },
+    { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+  );
 }

@@ -12,12 +12,12 @@ export const WA_DEVICE_SAFE_COLUMNS =
 export const WA_MARKETING_ROLES = ["ADMIN", "MANAGER_MARKETING", "MARKETING"];
 
 export function hasFonnteAccountToken(): boolean {
-  return Boolean(process.env.FONNTE_ACCOUNT_TOKEN && process.env.FONNTE_ACCOUNT_TOKEN.trim().length > 0);
+  return Boolean(process.env.FONNTE_ACCOUNT_TOKEN?.trim());
 }
 
 export function getFonnteAccountToken(): string | null {
   const token = process.env.FONNTE_ACCOUNT_TOKEN?.trim();
-  return token ? token : null;
+  return token || null;
 }
 
 /**
