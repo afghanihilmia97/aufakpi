@@ -26,6 +26,16 @@ const optNullableInt = z.preprocess((v) => {
   return Number.isFinite(n) ? Math.round(n) : null;
 }, z.number().int().min(0).nullable().optional());
 
+const optZeroInt = z.preprocess((v) => {
+  if (v === undefined) return undefined;
+  if (v === "" || v === null) return 0;
+  if (typeof v === "number") return Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
+  const cleaned = String(v).replace(/[^\d-]/g, "");
+  if (!cleaned || cleaned === "-") return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+}, z.number().int().min(0).optional());
+
 const createEntrySchema = z.object({
   rental_machine_id: z.string().uuid("Mesin wajib dipilih"),
   sn: z.string().trim().min(1, "SN mesin wajib diisi").max(120),
@@ -40,6 +50,8 @@ const createEntrySchema = z.object({
   status: z.enum(["PM", "CR", "Instalasi"]).default("PM"),
   counter_1: optNullableInt,
   counter_2: optNullableInt,
+  counter_color_awal: optZeroInt.default(0),
+  counter_color_akhir: optZeroInt.default(0),
   technician_name: optStr(160),
 });
 
@@ -65,6 +77,8 @@ export interface MergedCardEntry {
   status: string;
   counter_1: number | null;
   counter_2: number | null;
+  counter_color_awal: number;
+  counter_color_akhir: number;
   technician_name: string;
   created_at: string;
 }
@@ -390,6 +404,8 @@ export async function GET(request: Request) {
         status: "PM",
         counter_1: counter1,
         counter_2: counter2,
+        counter_color_awal: toNullableNumber(pm.counter_color_awal) ?? 0,
+        counter_color_akhir: toNullableNumber(pm.counter_color_akhir) ?? 0,
         technician_name: String(pm.technician_name || ""),
         created_at: String(pm.created_at || ""),
       });
@@ -429,6 +445,8 @@ export async function GET(request: Request) {
         status: "CR",
         counter_1: counter1,
         counter_2: counter2,
+        counter_color_awal: toNullableNumber(sr.counter_color_awal) ?? 0,
+        counter_color_akhir: toNullableNumber(sr.counter_color_akhir) ?? 0,
         technician_name: String(sr.technician_name || ""),
         created_at: String(sr.created_at || ""),
       });
@@ -466,6 +484,8 @@ export async function GET(request: Request) {
           status: String(m.status || "PM"),
           counter_1: toNullableNumber(m.counter_1),
           counter_2: toNullableNumber(m.counter_2),
+          counter_color_awal: toNullableNumber(m.counter_color_awal) ?? 0,
+          counter_color_akhir: toNullableNumber(m.counter_color_akhir) ?? 0,
           technician_name: String(m.technician_name || ""),
           created_at: String(m.created_at || ""),
         });
@@ -615,6 +635,8 @@ export async function POST(request: Request) {
         status: d.status,
         counter_1: d.counter_1 ?? null,
         counter_2: d.counter_2 ?? null,
+        counter_color_awal: d.counter_color_awal ?? 0,
+        counter_color_akhir: d.counter_color_akhir ?? 0,
         technician_name: d.technician_name || (profile.role === "TEKNISI" ? profile.full_name : null),
         created_by: profile.id,
       });

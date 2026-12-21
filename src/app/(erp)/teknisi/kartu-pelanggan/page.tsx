@@ -17,7 +17,7 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
-import { NumericInput } from "@/components/ui/NumericInput";
+import { CounterBwColorPanel } from "@/components/teknisi/CounterBwColorPanel";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import {
   calculateDurationLabel,
@@ -60,6 +60,8 @@ interface CardEntry {
   status: string;
   counter_1: number | null;
   counter_2: number | null;
+  counter_color_awal: number;
+  counter_color_akhir: number;
   technician_name: string;
   created_at: string;
 }
@@ -116,6 +118,8 @@ export default function KartuPelangganPage() {
     status: "PM" as "PM" | "CR" | "Instalasi",
     counter_1: 0,
     counter_2: 0,
+    counter_color_awal: 0,
+    counter_color_akhir: 0,
     hasCounter1: false,
     hasCounter2: false,
     technician_name: "",
@@ -237,6 +241,8 @@ export default function KartuPelangganPage() {
       status: "PM",
       counter_1: 0,
       counter_2: 0,
+      counter_color_awal: 0,
+      counter_color_akhir: 0,
       hasCounter1: false,
       hasCounter2: false,
       technician_name: viewer?.role === "TEKNISI" ? viewer.full_name : "",
@@ -273,6 +279,8 @@ export default function KartuPelangganPage() {
       status: entry.status === "CR" || entry.status === "Instalasi" ? entry.status : "PM",
       counter_1: entry.counter_1 ?? 0,
       counter_2: entry.counter_2 ?? 0,
+      counter_color_awal: entry.counter_color_awal ?? 0,
+      counter_color_akhir: entry.counter_color_akhir ?? 0,
       hasCounter1: entry.counter_1 != null,
       hasCounter2: entry.counter_2 != null,
       technician_name: entry.technician_name || "",
@@ -302,6 +310,8 @@ export default function KartuPelangganPage() {
         status: form.status,
         counter_1: form.hasCounter1 || form.counter_1 > 0 ? form.counter_1 : null,
         counter_2: form.hasCounter2 || form.counter_2 > 0 ? form.counter_2 : null,
+        counter_color_awal: form.counter_color_awal || 0,
+        counter_color_akhir: form.counter_color_akhir || 0,
         technician_name: form.technician_name.trim() || null,
       };
       const res = await fetch("/api/teknisi/kartu-pelanggan", {
@@ -358,8 +368,13 @@ export default function KartuPelangganPage() {
           "Perbaikan",
           "Suku Cadang",
           "Status",
-          "Counter 1",
-          "Counter 2",
+          "Counter Awal (BW)",
+          "Counter Akhir (BW)",
+          "Pemakaian BW",
+          "Counter Awal (Warna)",
+          "Counter Akhir (Warna)",
+          "Pemakaian Warna",
+          "Total Pemakaian",
           "Teknisi",
         ]
       : [
@@ -370,15 +385,23 @@ export default function KartuPelangganPage() {
           "Perbaikan",
           "Suku Cadang",
           "Status",
-          "Counter 1",
-          "Counter 2",
+          "Counter Awal (BW)",
+          "Counter Akhir (BW)",
+          "Pemakaian BW",
+          "Counter Awal (Warna)",
+          "Counter Akhir (Warna)",
+          "Pemakaian Warna",
+          "Total Pemakaian",
           "Teknisi",
         ];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
       headers.map(esc).join(","),
-      ...sortedEntries.map((r) =>
-        (isAllUnitsMode
+      ...sortedEntries.map((r) => {
+        const bwUsage = Math.max(0, Number(r.counter_2 || 0) - Number(r.counter_1 || 0));
+        const colorUsage = Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0));
+        const totalUsage = bwUsage + colorUsage;
+        return (isAllUnitsMode
           ? [
               r.tanggal,
               r.client_pt,
@@ -390,8 +413,13 @@ export default function KartuPelangganPage() {
               r.perbaikan,
               r.suku_cadang,
               r.status,
-              r.counter_1 ?? "",
-              r.counter_2 ?? "",
+              r.counter_1 ?? 0,
+              r.counter_2 ?? 0,
+              bwUsage,
+              r.counter_color_awal ?? 0,
+              r.counter_color_akhir ?? 0,
+              colorUsage,
+              totalUsage,
               r.technician_name,
             ]
           : [
@@ -402,14 +430,19 @@ export default function KartuPelangganPage() {
               r.perbaikan,
               r.suku_cadang,
               r.status,
-              r.counter_1 ?? "",
-              r.counter_2 ?? "",
+              r.counter_1 ?? 0,
+              r.counter_2 ?? 0,
+              bwUsage,
+              r.counter_color_awal ?? 0,
+              r.counter_color_akhir ?? 0,
+              colorUsage,
+              totalUsage,
               r.technician_name,
             ]
         )
           .map(esc)
-          .join(",")
-      ),
+          .join(",");
+      }),
     ];
     const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -447,8 +480,13 @@ export default function KartuPelangganPage() {
             "Perbaikan",
             "Suku Cadang",
             "Status",
-            "Counter 1",
-            "Counter 2",
+            "Counter Awal (BW)",
+            "Counter Akhir (BW)",
+            "Pemakaian BW",
+            "Counter Awal (Warna)",
+            "Counter Akhir (Warna)",
+            "Pemakaian Warna",
+            "Total Pemakaian",
             "Teknisi",
           ]
         : [
@@ -460,8 +498,13 @@ export default function KartuPelangganPage() {
             "Perbaikan",
             "Suku Cadang",
             "Status",
-            "Counter 1",
-            "Counter 2",
+            "Counter Awal (BW)",
+            "Counter Akhir (BW)",
+            "Pemakaian BW",
+            "Counter Awal (Warna)",
+            "Counter Akhir (Warna)",
+            "Pemakaian Warna",
+            "Total Pemakaian",
             "Teknisi",
           ];
 
@@ -477,6 +520,13 @@ export default function KartuPelangganPage() {
         const masukFmt = formatNormalizedTime(r.masuk);
         const keluarFmt = formatNormalizedTime(r.keluar);
         const dur = calculateDurationLabel(r.masuk, r.keluar);
+        const c1 = Number(r.counter_1 || 0);
+        const c2 = Number(r.counter_2 || 0);
+        const bwUsage = Math.max(0, c2 - c1);
+        const cc1 = Number(r.counter_color_awal || 0);
+        const cc2 = Number(r.counter_color_akhir || 0);
+        const colorUsage = Math.max(0, cc2 - cc1);
+        const totalUsage = bwUsage + colorUsage;
         const vals = isAllUnitsMode
           ? [
               r.tanggal,
@@ -490,8 +540,13 @@ export default function KartuPelangganPage() {
               r.perbaikan,
               r.suku_cadang,
               r.status,
-              r.counter_1 ?? "",
-              r.counter_2 ?? "",
+              c1,
+              c2,
+              bwUsage,
+              cc1,
+              cc2,
+              colorUsage,
+              totalUsage,
               r.technician_name,
             ]
           : [
@@ -503,15 +558,20 @@ export default function KartuPelangganPage() {
               r.perbaikan,
               r.suku_cadang,
               r.status,
-              r.counter_1 ?? "",
-              r.counter_2 ?? "",
+              c1,
+              c2,
+              bwUsage,
+              cc1,
+              cc2,
+              colorUsage,
+              totalUsage,
               r.technician_name,
             ];
         const dRow = ws.addRow(vals);
-        const c1Idx = isAllUnitsMode ? 12 : 9;
-        const c2Idx = isAllUnitsMode ? 13 : 10;
-        dRow.getCell(c1Idx).numFmt = "#,##0";
-        dRow.getCell(c2Idx).numFmt = "#,##0";
+        const numStart = isAllUnitsMode ? 12 : 9;
+        for (let ci = numStart; ci < numStart + 7; ci++) {
+          dRow.getCell(ci).numFmt = "#,##0";
+        }
       });
 
       ws.columns.forEach((col) => {
@@ -552,7 +612,7 @@ export default function KartuPelangganPage() {
         .join(" | ")
     : "-";
 
-  const tableColSpan = isAllUnitsMode ? 12 : 11;
+  const tableColSpan = isAllUnitsMode ? 13 : 12;
 
   return (
     <div className="space-y-5">
@@ -931,8 +991,9 @@ export default function KartuPelangganPage() {
                 <th className="p-2.5">Perbaikan</th>
                 <th className="p-2.5">Suku Cadang</th>
                 <th className="p-2.5 text-center">Status</th>
-                <th className="p-2.5 text-right">Counter 1</th>
-                <th className="p-2.5 text-right">Counter 2</th>
+                <th className="p-2.5 text-right">Counter 1 (BW)</th>
+                <th className="p-2.5 text-right">Counter 2 (BW)</th>
+                <th className="p-2.5 text-right">Counter Warna</th>
                 <th className="p-2.5">Teknisi</th>
                 <th className="no-print p-2.5 text-center">Aksi</th>
               </tr>
@@ -1053,11 +1114,45 @@ export default function KartuPelangganPage() {
                           {row.status}
                         </span>
                       </td>
-                      <td className="p-2.5 text-right tabular-nums">
+                      <td className="p-2.5 text-right font-mono tabular-nums">
                         {row.counter_1 != null ? row.counter_1.toLocaleString("id-ID") : "-"}
                       </td>
-                      <td className="p-2.5 text-right tabular-nums">
-                        {row.counter_2 != null ? row.counter_2.toLocaleString("id-ID") : "-"}
+                      <td className="p-2.5 text-right font-mono tabular-nums">
+                        {row.counter_2 != null ? (
+                          <div>
+                            <div className="font-semibold text-[#0F1C2E]">
+                              {row.counter_2.toLocaleString("id-ID")}
+                            </div>
+                            {row.counter_1 != null && row.counter_2 > row.counter_1 && (
+                              <div className="text-[10px] font-bold text-emerald-700">
+                                +{(row.counter_2 - row.counter_1).toLocaleString("id-ID")} copy
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                      <td className="p-2.5 text-right font-mono tabular-nums">
+                        {row.counter_color_awal > 0 || row.counter_color_akhir > 0 ? (
+                          <div>
+                            <div className="font-semibold text-[#0F1C2E]">
+                              {row.counter_color_awal.toLocaleString("id-ID")} →{" "}
+                              {row.counter_color_akhir.toLocaleString("id-ID")}
+                            </div>
+                            {row.counter_color_akhir > row.counter_color_awal && (
+                              <div className="text-[10px] font-bold text-indigo-700">
+                                +
+                                {(row.counter_color_akhir - row.counter_color_awal).toLocaleString(
+                                  "id-ID"
+                                )}{" "}
+                                copy
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
                       </td>
                       <td className="p-2.5 font-semibold">{row.technician_name || "-"}</td>
                       <td className="no-print p-2.5 text-center">
@@ -1194,7 +1289,7 @@ export default function KartuPelangganPage() {
                 />
               </div>
 
-              <div>
+              <div className="sm:col-span-3">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Status *</label>
                 <select
                   value={form.status}
@@ -1206,24 +1301,27 @@ export default function KartuPelangganPage() {
                   <option value="Instalasi">Instalasi</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Counter 1 (Awal)</label>
-                <NumericInput
-                  min={0}
-                  value={form.hasCounter1 ? form.counter_1 : null}
-                  onValueChange={(v) => setForm({ ...form, counter_1: v, hasCounter1: true })}
-                  placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Counter 2 (Akhir)</label>
-                <NumericInput
-                  min={0}
-                  value={form.hasCounter2 ? form.counter_2 : null}
-                  onValueChange={(v) => setForm({ ...form, counter_2: v, hasCounter2: true })}
-                  placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border text-xs tabular-nums"
+              <div className="sm:col-span-3">
+                <CounterBwColorPanel
+                  idPrefix="kartu-manual"
+                  bwStart={form.hasCounter1 ? form.counter_1 : 0}
+                  bwEnd={form.hasCounter2 ? form.counter_2 : 0}
+                  colorStart={form.counter_color_awal}
+                  colorEnd={form.counter_color_akhir}
+                  onChangeBwStart={(v) => {
+                    const n = Math.max(0, parseInt(v, 10) || 0);
+                    setForm({ ...form, counter_1: n, hasCounter1: true });
+                  }}
+                  onChangeBwEnd={(v) => {
+                    const n = Math.max(0, parseInt(v, 10) || 0);
+                    setForm({ ...form, counter_2: n, hasCounter2: true });
+                  }}
+                  onChangeColorStart={(v) =>
+                    setForm({ ...form, counter_color_awal: Math.max(0, parseInt(v, 10) || 0) })
+                  }
+                  onChangeColorEnd={(v) =>
+                    setForm({ ...form, counter_color_akhir: Math.max(0, parseInt(v, 10) || 0) })
+                  }
                 />
               </div>
 

@@ -20,7 +20,15 @@ const optNum = (min = 0) =>
 
 const optInt = (min = 0) =>
   z.preprocess(
-    (v) => (v === undefined ? undefined : v === "" || v === null ? 0 : typeof v === "string" ? Number(v) : v),
+    (v) => {
+      if (v === undefined) return undefined;
+      if (v === "" || v === null) return 0;
+      if (typeof v === "number") return Number.isFinite(v) ? Math.round(v) : 0;
+      const cleaned = String(v).replace(/[^\d-]/g, "");
+      if (!cleaned || cleaned === "-") return 0;
+      const n = Number(cleaned);
+      return Number.isFinite(n) ? Math.round(n) : 0;
+    },
     z.number().int().min(min).optional()
   );
 
@@ -128,6 +136,8 @@ const serviceReportsSchema = z.object({
   sn: optStr(120),
   counter_awal: optInt(0).default(0),
   counter_akhir: optInt(0).default(0),
+  counter_color_awal: optInt(0).default(0),
+  counter_color_akhir: optInt(0).default(0),
   issue: optStr(1500),
   action_taken: optStr(1500),
   technician_name: optStr(160),
@@ -144,6 +154,8 @@ const pmReportsSchema = z.object({
   sn: optStr(120),
   counter_start: optInt(0).default(0),
   counter_end: optInt(0).default(0),
+  counter_color_awal: optInt(0).default(0),
+  counter_color_akhir: optInt(0).default(0),
   technician_name: optStr(160),
   time_in: optStr(40),
   time_out: optStr(40),

@@ -25,6 +25,13 @@ interface ParsedRowResult {
 function normalizeKey(str: string): string {
   return str
     .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function normalizeKeyNoParen(str: string): string {
+  return str
+    .toLowerCase()
     .replace(/\(.*?\)/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
@@ -94,8 +101,26 @@ const KEY_ALIASES: Record<string, string[]> = {
   technician_name: ["nama_teknisi", "teknisi", "teknisi_ditugaskan"],
   part_name: ["nama_sparepart", "sparepart", "nama_part", "part"],
   qty: ["jumlah", "kuantitas"],
-  counter_awal: ["counter_start", "awal_counter", "cnt_awal"],
-  counter_akhir: ["counter_end", "akhir_counter", "cnt_akhir"],
+  counter_awal: ["counter_start", "counter_awal_bw", "awal_bw", "bw_awal", "counter_1", "awal_counter", "cnt_awal"],
+  counter_akhir: ["counter_end", "counter_akhir_bw", "akhir_bw", "bw_akhir", "counter_2", "akhir_counter", "cnt_akhir"],
+  counter_start: ["counter_awal", "counter_awal_bw", "awal_bw", "bw_awal", "counter_1", "awal_counter", "cnt_awal"],
+  counter_end: ["counter_akhir", "counter_akhir_bw", "akhir_bw", "bw_akhir", "counter_2", "akhir_counter", "cnt_akhir"],
+  counter_color_awal: [
+    "counter_awal_warna",
+    "counter_warna_awal",
+    "color_awal",
+    "warna_awal",
+    "counter_color_start",
+    "cnt_color_awal",
+  ],
+  counter_color_akhir: [
+    "counter_akhir_warna",
+    "counter_warna_akhir",
+    "color_akhir",
+    "warna_akhir",
+    "counter_color_end",
+    "cnt_color_akhir",
+  ],
   damage_desc: ["deskripsi_kerusakan", "kerusakan", "catatan", "notes"],
   notes: ["note", "catatan", "note_catatan", "keterangan"],
   keterangan: ["keterangan", "ket", "catatan", "notes", "note"],
@@ -220,10 +245,16 @@ export function TechImportModal({
       }
 
       const results: ParsedRowResult[] = rawJson.map((rawObj, idx) => {
-        // Bangun map kolom ter-normalisasi untuk baris ini
+        // Bangun map kolom ter-normalisasi untuk baris ini (prioritaskan key lengkap termasuk isi kurung)
         const normRow = new Map<string, unknown>();
         for (const [k, v] of Object.entries(rawObj)) {
           normRow.set(normalizeKey(k), v);
+        }
+        for (const [k, v] of Object.entries(rawObj)) {
+          const stripped = normalizeKeyNoParen(k);
+          if (stripped && !normRow.has(stripped)) {
+            normRow.set(stripped, v);
+          }
         }
 
         const data: Record<string, unknown> = {};
@@ -257,6 +288,8 @@ export function TechImportModal({
               f.key === "counter_akhir" ||
               f.key === "counter_start" ||
               f.key === "counter_end" ||
+              f.key === "counter_color_awal" ||
+              f.key === "counter_color_akhir" ||
               f.key === "qty";
             const rawStr = String(rawVal ?? "").trim();
             if (rawStr === "") {

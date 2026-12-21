@@ -23,13 +23,21 @@ export default function LaporanServicePage() {
         enableSpareParts={true}
         enableExcelExport={true}
         refreshTrigger={refreshTick}
+        counterPanelConfig={{
+          bwStartKey: "counter_awal",
+          bwEndKey: "counter_akhir",
+          colorStartKey: "counter_color_awal",
+          colorEndKey: "counter_color_akhir",
+        }}
         fields={[
           { key: "report_date", label: "Tanggal Service", type: "date", required: true },
           { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama klien / PT" },
           { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Tipe mesin" },
           { key: "sn", label: "Serial Number", type: "text", placeholder: "SN mesin" },
-          { key: "counter_awal", label: "Counter Awal", type: "number", defaultValue: 0 },
-          { key: "counter_akhir", label: "Counter Akhir", type: "number", defaultValue: 0 },
+          { key: "counter_awal", label: "Counter Awal (BW)", type: "number", defaultValue: 0 },
+          { key: "counter_akhir", label: "Counter Akhir (BW)", type: "number", defaultValue: 0 },
+          { key: "counter_color_awal", label: "Counter Awal (Warna)", type: "number", defaultValue: 0 },
+          { key: "counter_color_akhir", label: "Counter Akhir (Warna)", type: "number", defaultValue: 0 },
           { key: "technician_name", label: "Nama Teknisi", type: "text", placeholder: "Teknisi pelaksana" },
           { key: "branch_name", label: "Cabang", type: "branch_name", required: true },
           { key: "issue", label: "Keluhan Awal", type: "textarea", colSpan: 2, placeholder: "Kerusakan yang dilaporkan" },
@@ -73,17 +81,106 @@ export default function LaporanServicePage() {
           { key: "sn", label: "SN", className: "font-mono" },
           {
             key: "counter_awal",
-            label: "Counter Awal",
+            label: "Counter Awal (BW)",
             className: "text-right font-mono tabular-nums",
-            csvValue: (r) => String(Number(r.counter_awal || 0)),
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_awal || 0),
             render: (r) => Number(r.counter_awal || 0).toLocaleString("id-ID"),
           },
           {
             key: "counter_akhir",
-            label: "Counter Akhir",
+            label: "Counter Akhir (BW)",
             className: "text-right font-mono tabular-nums",
-            csvValue: (r) => String(Number(r.counter_akhir || 0)),
-            render: (r) => Number(r.counter_akhir || 0).toLocaleString("id-ID"),
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_akhir || 0),
+            render: (r) => {
+              const start = Number(r.counter_awal || 0);
+              const end = Number(r.counter_akhir || 0);
+              const diff = Math.max(0, end - start);
+              return (
+                <div>
+                  <div className="font-semibold text-[#0B1F3A]">{end.toLocaleString("id-ID")}</div>
+                  {diff > 0 && (
+                    <div className="text-[11px] text-emerald-700 font-semibold">
+                      +{diff.toLocaleString("id-ID")} copy
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
+          {
+            key: "counter_color_display",
+            label: "Counter Warna",
+            className: "text-right font-mono tabular-nums",
+            hideInExport: true,
+            render: (r) => {
+              const cStart = Number(r.counter_color_awal || 0);
+              const cEnd = Number(r.counter_color_akhir || 0);
+              if (cStart <= 0 && cEnd <= 0) {
+                return <span className="text-slate-400">-</span>;
+              }
+              const cDiff = Math.max(0, cEnd - cStart);
+              return (
+                <div>
+                  <div className="font-semibold text-[#0B1F3A]">
+                    {cStart.toLocaleString("id-ID")} → {cEnd.toLocaleString("id-ID")}
+                  </div>
+                  {cDiff > 0 && (
+                    <div className="text-[11px] text-indigo-700 font-semibold">
+                      +{cDiff.toLocaleString("id-ID")} copy
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
+          {
+            key: "counter_color_awal",
+            label: "Counter Awal (Warna)",
+            exportOnly: true,
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_color_awal || 0),
+          },
+          {
+            key: "counter_color_akhir",
+            label: "Counter Akhir (Warna)",
+            exportOnly: true,
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_color_akhir || 0),
+          },
+          {
+            key: "bw_usage",
+            label: "Pemakaian BW",
+            exportOnly: true,
+            numericExport: true,
+            csvValue: (r) => Math.max(0, Number(r.counter_akhir || 0) - Number(r.counter_awal || 0)),
+          },
+          {
+            key: "color_usage",
+            label: "Pemakaian Warna",
+            exportOnly: true,
+            numericExport: true,
+            csvValue: (r) => Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0)),
+          },
+          {
+            key: "total_usage",
+            label: "Total Pemakaian",
+            className: "text-right font-mono tabular-nums",
+            numericExport: true,
+            csvValue: (r) =>
+              Math.max(0, Number(r.counter_akhir || 0) - Number(r.counter_awal || 0)) +
+              Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0)),
+            render: (r) => {
+              const total =
+                Math.max(0, Number(r.counter_akhir || 0) - Number(r.counter_awal || 0)) +
+                Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0));
+              return total > 0 ? (
+                <span className="font-bold text-[#0F1C2E]">+{total.toLocaleString("id-ID")}</span>
+              ) : (
+                <span className="text-slate-400">-</span>
+              );
+            },
           },
           { key: "technician_name", label: "Teknisi" },
           { key: "branch_name", label: "Cabang" },

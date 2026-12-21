@@ -37,6 +37,8 @@ export interface KartuCardEntry {
   status: string;
   counter_1: number | null;
   counter_2: number | null;
+  counter_color_awal?: number | null;
+  counter_color_akhir?: number | null;
   technician_name: string;
   created_at: string;
 }
@@ -101,6 +103,13 @@ function sanitizeFileSlug(name: string): string {
 function normalizeHeaderKey(str: string): string {
   return str
     .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function normalizeHeaderKeyNoParen(str: string): string {
+  return str
+    .toLowerCase()
     .replace(/\(.*?\)/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
@@ -148,11 +157,6 @@ function parseNullableCounter(val: unknown): number | null {
   if (!cleaned || cleaned === "-") return null;
   const n = Number(cleaned);
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
-}
-
-function computeSelisih(c1: number | null, c2: number | null): number | null {
-  if (c1 == null || c2 == null) return null;
-  return c2 - c1;
 }
 
 function getStatusBadgeClass(status: string): string {
@@ -323,6 +327,25 @@ export function ClientKartuPelangganModal({
       ? latestEntry.counter_2 ?? latestEntry.counter_1 ?? null
       : null;
 
+  const totalBwUsage = useMemo(
+    () =>
+      filteredEntries.reduce(
+        (acc, r) => acc + Math.max(0, Number(r.counter_2 || 0) - Number(r.counter_1 || 0)),
+        0
+      ),
+    [filteredEntries]
+  );
+
+  const totalColorUsage = useMemo(
+    () =>
+      filteredEntries.reduce(
+        (acc, r) =>
+          acc + Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0)),
+        0
+      ),
+    [filteredEntries]
+  );
+
   if (!target) return null;
 
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -350,7 +373,7 @@ export function ClientKartuPelangganModal({
         },
       });
 
-      ws.mergeCells("A1:N1");
+      ws.mergeCells("A1:R1");
       const kop = ws.getCell("A1");
       kop.value = "PT AUFA JAYA INDONESIA - KARTU PELANGGAN";
       kop.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
@@ -358,9 +381,9 @@ export function ClientKartuPelangganModal({
       kop.alignment = { horizontal: "center", vertical: "middle" };
       ws.getRow(1).height = 28;
 
-      ws.mergeCells("A2:N2");
+      ws.mergeCells("A2:R2");
       const info = ws.getCell("A2");
-      info.value = `Klien: ${target.clientName} | Cabang: ${clientBranches.join(", ") || "-"} | SN Filter: ${snFilter === "ALL" ? `Semua (${uniqueUnits.length} unit)` : snFilter} | Total: ${filteredEntries.length} riwayat`;
+      info.value = `Klien: ${target.clientName} | Cabang: ${clientBranches.join(", ") || "-"} | SN Filter: ${snFilter === "ALL" ? `Semua (${uniqueUnits.length} unit)` : snFilter} | Total: ${filteredEntries.length} riwayat | Pemakaian BW: +${totalBwUsage.toLocaleString("id-ID")} | Warna: +${totalColorUsage.toLocaleString("id-ID")}`;
       info.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F1C2E" } };
       info.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F7FA" } };
       info.alignment = { horizontal: "center", vertical: "middle" };
@@ -379,9 +402,13 @@ export function ClientKartuPelangganModal({
         "Perbaikan",
         "Suku Cadang",
         "Status",
-        "Counter 1",
-        "Counter 2",
-        "Selisih",
+        "Counter Awal (BW)",
+        "Counter Akhir (BW)",
+        "Pemakaian BW",
+        "Counter Awal (Warna)",
+        "Counter Akhir (Warna)",
+        "Pemakaian Warna",
+        "Total Pemakaian",
         "Teknisi",
       ];
       const hRow = ws.addRow(headers);
@@ -402,7 +429,13 @@ export function ClientKartuPelangganModal({
         const masukFmt = formatNormalizedTime(r.masuk);
         const keluarFmt = formatNormalizedTime(r.keluar);
         const dur = calculateDurationLabel(r.masuk, r.keluar);
-        const selisih = computeSelisih(r.counter_1, r.counter_2);
+        const c1 = Number(r.counter_1 || 0);
+        const c2 = Number(r.counter_2 || 0);
+        const bwUsage = Math.max(0, c2 - c1);
+        const cc1 = Number(r.counter_color_awal || 0);
+        const cc2 = Number(r.counter_color_akhir || 0);
+        const colorUsage = Math.max(0, cc2 - cc1);
+        const totalUsage = bwUsage + colorUsage;
         const unitLabel = r.machine_type ? `${r.sn || "-"} (${r.machine_type})` : r.sn || "-";
         const dRow = ws.addRow([
           idx + 1,
@@ -415,9 +448,13 @@ export function ClientKartuPelangganModal({
           r.perbaikan || "-",
           r.suku_cadang || "-",
           r.source === "MANUAL" ? `${r.status} (Manual)` : r.status,
-          r.counter_1 ?? "",
-          r.counter_2 ?? "",
-          selisih ?? "",
+          c1,
+          c2,
+          bwUsage,
+          cc1,
+          cc2,
+          colorUsage,
+          totalUsage,
           r.technician_name || "-",
         ]);
         dRow.eachCell((cell, colNum) => {
@@ -433,7 +470,7 @@ export function ClientKartuPelangganModal({
           }
           if ([1, 2, 4, 5, 6, 10].includes(colNum)) {
             cell.alignment = { horizontal: "center", vertical: "top" };
-          } else if ([11, 12, 13].includes(colNum)) {
+          } else if (colNum >= 11 && colNum <= 17) {
             cell.numFmt = "#,##0";
             cell.alignment = { horizontal: "right", vertical: "top" };
           } else {
@@ -442,7 +479,7 @@ export function ClientKartuPelangganModal({
         });
       });
 
-      const minWidths = [5, 12, 24, 9, 9, 13, 24, 28, 20, 12, 13, 13, 12, 18];
+      const minWidths = [5, 12, 24, 9, 9, 13, 22, 26, 18, 12, 14, 14, 13, 15, 15, 13, 14, 18];
       ws.columns.forEach((col, i) => {
         col.width = minWidths[i] || 14;
       });
@@ -490,7 +527,7 @@ export function ClientKartuPelangganModal({
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
       doc.text(
-        `Cabang: ${clientBranches.join(", ") || "-"}  |  Unit/SN: ${snFilter === "ALL" ? `${uniqueUnits.length} unit` : snFilter}  |  Total Riwayat: ${filteredEntries.length}  |  Dicetak: ${todayIso}`,
+        `Cabang: ${clientBranches.join(", ") || "-"}  |  Unit/SN: ${snFilter === "ALL" ? `${uniqueUnits.length} unit` : snFilter}  |  Pemakaian BW: +${totalBwUsage.toLocaleString("id-ID")}  |  Warna: +${totalColorUsage.toLocaleString("id-ID")}  |  Dicetak: ${todayIso}`,
         pageWidth / 2,
         72,
         { align: "center" }
@@ -505,9 +542,9 @@ export function ClientKartuPelangganModal({
         "Perbaikan",
         "Suku Cadang",
         "Status",
-        "Counter 1",
-        "Counter 2",
-        "Selisih",
+        "Counter BW",
+        "Counter Warna",
+        "Total Copy",
         "Teknisi",
       ]];
 
@@ -521,7 +558,13 @@ export function ClientKartuPelangganModal({
             : dur.label !== "-"
               ? `${masukFmt}-${keluarFmt}\n(${dur.label})`
               : `${masukFmt}-${keluarFmt}`;
-        const selisih = computeSelisih(r.counter_1, r.counter_2);
+        const c1 = Number(r.counter_1 || 0);
+        const c2 = Number(r.counter_2 || 0);
+        const bwUsage = Math.max(0, c2 - c1);
+        const cc1 = Number(r.counter_color_awal || 0);
+        const cc2 = Number(r.counter_color_akhir || 0);
+        const colorUsage = Math.max(0, cc2 - cc1);
+        const totalCopy = bwUsage + colorUsage;
         return [
           String(idx + 1),
           r.tanggal || "-",
@@ -531,9 +574,13 @@ export function ClientKartuPelangganModal({
           r.perbaikan || "-",
           r.suku_cadang || "-",
           r.status,
-          r.counter_1 != null ? r.counter_1.toLocaleString("id-ID") : "-",
-          r.counter_2 != null ? r.counter_2.toLocaleString("id-ID") : "-",
-          selisih != null ? selisih.toLocaleString("id-ID") : "-",
+          r.counter_1 != null || r.counter_2 != null
+            ? `${c1.toLocaleString("id-ID")} -> ${c2.toLocaleString("id-ID")}${bwUsage > 0 ? `\n(+${bwUsage.toLocaleString("id-ID")})` : ""}`
+            : "-",
+          cc1 > 0 || cc2 > 0
+            ? `${cc1.toLocaleString("id-ID")} -> ${cc2.toLocaleString("id-ID")}${colorUsage > 0 ? `\n(+${colorUsage.toLocaleString("id-ID")})` : ""}`
+            : "-",
+          totalCopy > 0 ? `+${totalCopy.toLocaleString("id-ID")}` : "-",
           r.technician_name || "-",
         ];
       });
@@ -544,8 +591,8 @@ export function ClientKartuPelangganModal({
         head,
         body,
         styles: {
-          fontSize: 7,
-          cellPadding: 3,
+          fontSize: 6.8,
+          cellPadding: 2.8,
           lineColor: [203, 213, 225],
           lineWidth: 0.4,
           textColor: [15, 28, 46],
@@ -557,18 +604,18 @@ export function ClientKartuPelangganModal({
           halign: "center",
         },
         columnStyles: {
-          0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 52, halign: "center" },
-          2: { cellWidth: 74 },
-          3: { cellWidth: 64, halign: "center" },
-          4: { cellWidth: 100 },
-          5: { cellWidth: 118 },
-          6: { cellWidth: 78 },
-          7: { cellWidth: 38, halign: "center" },
-          8: { cellWidth: 48, halign: "right" },
-          9: { cellWidth: 48, halign: "right" },
-          10: { cellWidth: 44, halign: "right" },
-          11: { cellWidth: 64 },
+          0: { cellWidth: 20, halign: "center" },
+          1: { cellWidth: 50, halign: "center" },
+          2: { cellWidth: 70 },
+          3: { cellWidth: 58, halign: "center" },
+          4: { cellWidth: 92 },
+          5: { cellWidth: 108 },
+          6: { cellWidth: 72 },
+          7: { cellWidth: 36, halign: "center" },
+          8: { cellWidth: 70, halign: "right" },
+          9: { cellWidth: 68, halign: "right" },
+          10: { cellWidth: 42, halign: "right" },
+          11: { cellWidth: 60 },
         },
       });
 
@@ -597,8 +644,10 @@ export function ClientKartuPelangganModal({
         "Perbaikan",
         "Suku Cadang",
         "Status",
-        "Counter 1",
-        "Counter 2",
+        "Counter Awal (BW)",
+        "Counter Akhir (BW)",
+        "Counter Awal (Warna)",
+        "Counter Akhir (Warna)",
         "Teknisi",
       ];
       const hRow = ws.addRow(headers);
@@ -620,11 +669,13 @@ export function ClientKartuPelangganModal({
         "PM",
         125000,
         125320,
+        0,
+        0,
         latestEntry?.technician_name || "Nama Teknisi",
       ]);
 
       ws.columns.forEach((col, i) => {
-        col.width = [14, 18, 10, 10, 26, 30, 22, 12, 13, 13, 18][i] || 14;
+        col.width = [14, 18, 10, 10, 26, 30, 22, 12, 16, 16, 18, 18, 18][i] || 14;
       });
 
       const out = await wb.xlsx.writeBuffer();
@@ -678,6 +729,12 @@ export function ClientKartuPelangganModal({
         for (const [k, v] of Object.entries(raw)) {
           normMap.set(normalizeHeaderKey(k), v);
         }
+        for (const [k, v] of Object.entries(raw)) {
+          const stripped = normalizeHeaderKeyNoParen(k);
+          if (stripped && !normMap.has(stripped)) {
+            normMap.set(stripped, v);
+          }
+        }
 
         const rawDate = pick(normMap, ["tanggal", "entry_date", "tgl", "date"]);
         const entryDate = parseFlexibleDate(rawDate);
@@ -711,8 +768,14 @@ export function ClientKartuPelangganModal({
               ? "Instalasi"
               : "PM";
 
-        const c1 = parseNullableCounter(pick(normMap, ["counter_1", "counter_awal", "counter_start"]));
-        const c2 = parseNullableCounter(pick(normMap, ["counter_2", "counter_akhir", "counter_end"]));
+        const c1 = parseNullableCounter(pick(normMap, ["counter_awal_bw", "counter_1", "counter_awal", "counter_start"]));
+        const c2 = parseNullableCounter(pick(normMap, ["counter_akhir_bw", "counter_2", "counter_akhir", "counter_end"]));
+        const cc1 = parseNullableCounter(
+          pick(normMap, ["counter_awal_warna", "counter_color_awal", "counter_warna_awal", "color_awal", "warna_awal"])
+        );
+        const cc2 = parseNullableCounter(
+          pick(normMap, ["counter_akhir_warna", "counter_color_akhir", "counter_warna_akhir", "color_akhir", "warna_akhir"])
+        );
 
         validRows.push({
           entry_date: entryDate,
@@ -727,6 +790,8 @@ export function ClientKartuPelangganModal({
           status: statusVal,
           counter_1: c1,
           counter_2: c2,
+          counter_color_awal: cc1 ?? 0,
+          counter_color_akhir: cc2 ?? 0,
           technician_name: String(pick(normMap, ["teknisi", "technician_name", "nama_teknisi"]) || "").trim() || null,
         });
       }
@@ -820,8 +885,8 @@ export function ClientKartuPelangganModal({
 
         {/* Body Scrollable */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1 bg-[#F5F7FA]">
-          {/* 4 KPI Mini Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 5 KPI Mini Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
               <div className="text-[11px] font-semibold text-slate-500">Nama Klien &amp; Cabang</div>
               <div className="text-sm font-extrabold text-[#0F1C2E] mt-0.5 truncate" title={target.clientName}>
@@ -861,6 +926,16 @@ export function ClientKartuPelangganModal({
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="bg-white rounded-xl border border-emerald-200 p-3.5">
+              <div className="text-[11px] font-semibold text-emerald-800">Akumulasi Pemakaian</div>
+              <div className="text-sm font-extrabold text-emerald-900 mt-0.5 font-mono tabular-nums">
+                BW: +{totalBwUsage.toLocaleString("id-ID")}
+              </div>
+              <div className="text-xs font-bold text-indigo-800 mt-0.5 font-mono tabular-nums">
+                Warna: +{totalColorUsage.toLocaleString("id-ID")}
+              </div>
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 p-3.5">
@@ -1121,9 +1196,9 @@ export function ClientKartuPelangganModal({
                     <th className="p-2.5">Perbaikan</th>
                     <th className="p-2.5">Suku Cadang</th>
                     <th className="p-2.5 text-center">Status</th>
-                    <th className="p-2.5 text-right">Counter 1</th>
-                    <th className="p-2.5 text-right">Counter 2</th>
-                    <th className="p-2.5 text-right">Selisih</th>
+                    <th className="p-2.5 text-right">Counter BW</th>
+                    <th className="p-2.5 text-right">Counter Warna</th>
+                    <th className="p-2.5 text-right">Total Copy</th>
                     <th className="p-2.5">Teknisi</th>
                   </tr>
                 </thead>
@@ -1164,7 +1239,13 @@ export function ClientKartuPelangganModal({
                       const masukFmt = formatNormalizedTime(r.masuk);
                       const keluarFmt = formatNormalizedTime(r.keluar);
                       const dur = calculateDurationLabel(r.masuk, r.keluar);
-                      const selisih = computeSelisih(r.counter_1, r.counter_2);
+                      const c1 = Number(r.counter_1 || 0);
+                      const c2 = Number(r.counter_2 || 0);
+                      const bwUsage = Math.max(0, c2 - c1);
+                      const cc1 = Number(r.counter_color_awal || 0);
+                      const cc2 = Number(r.counter_color_akhir || 0);
+                      const colorUsage = Math.max(0, cc2 - cc1);
+                      const totalCopy = bwUsage + colorUsage;
                       return (
                         <tr key={r.id} className="border-b hover:bg-slate-50/70 align-top">
                           <td className="p-2.5 text-center text-slate-500 tabular-nums">{idx + 1}</td>
@@ -1210,13 +1291,39 @@ export function ClientKartuPelangganModal({
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
-                            {r.counter_1 != null ? r.counter_1.toLocaleString("id-ID") : "-"}
+                            {r.counter_1 != null || r.counter_2 != null ? (
+                              <div>
+                                <div className="font-semibold text-[#0F1C2E]">
+                                  {c1.toLocaleString("id-ID")} → {c2.toLocaleString("id-ID")}
+                                </div>
+                                {bwUsage > 0 && (
+                                  <div className="text-[10px] font-bold text-emerald-700">
+                                    +{bwUsage.toLocaleString("id-ID")} copy
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
-                            {r.counter_2 != null ? r.counter_2.toLocaleString("id-ID") : "-"}
+                            {cc1 > 0 || cc2 > 0 ? (
+                              <div>
+                                <div className="font-semibold text-[#0F1C2E]">
+                                  {cc1.toLocaleString("id-ID")} → {cc2.toLocaleString("id-ID")}
+                                </div>
+                                {colorUsage > 0 && (
+                                  <div className="text-[10px] font-bold text-indigo-700">
+                                    +{colorUsage.toLocaleString("id-ID")} copy
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
                           </td>
-                          <td className="p-2.5 text-right font-mono tabular-nums font-bold text-emerald-800">
-                            {selisih != null ? selisih.toLocaleString("id-ID") : "-"}
+                          <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[#0F1C2E]">
+                            {totalCopy > 0 ? `+${totalCopy.toLocaleString("id-ID")}` : "-"}
                           </td>
                           <td className="p-2.5 font-semibold">{r.technician_name || "-"}</td>
                         </tr>

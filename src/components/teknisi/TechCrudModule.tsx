@@ -13,6 +13,7 @@ import {
 } from "@/components/teknisi/MonthPeriodFilter";
 import { invalidateCache } from "@/lib/client-cache";
 import { normalizeTimeInputValue } from "@/lib/time-utils";
+import { CounterBwColorPanel } from "@/components/teknisi/CounterBwColorPanel";
 
 const MODULE_DATE_KEYS: Record<string, string[]> = {
   "rental-machines": ["start_date", "created_at"],
@@ -64,6 +65,9 @@ export interface CrudColumn<T = Record<string, unknown>> {
   csvValue?: (row: T) => string | number;
   render?: (row: T) => React.ReactNode;
   className?: string;
+  exportOnly?: boolean;
+  hideInExport?: boolean;
+  numericExport?: boolean;
 }
 
 export interface SummaryCard {
@@ -109,6 +113,12 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enablePagination?: boolean;
   enableExcelExport?: boolean;
   enableStatusFilterAndSort?: boolean;
+  counterPanelConfig?: {
+    bwStartKey: string;
+    bwEndKey: string;
+    colorStartKey?: string;
+    colorEndKey?: string;
+  };
   refreshTrigger?: number;
   defaultPageSize?: number | "ALL";
   computeSummary?: (rows: T[]) => SummaryCard[];
@@ -174,6 +184,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enablePagination = true,
   enableExcelExport = false,
   enableStatusFilterAndSort = false,
+  counterPanelConfig,
   refreshTrigger = 0,
   defaultPageSize = 20,
   computeSummary,
@@ -459,6 +470,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     return list;
   }, [baseFiltered, enableStatusFilterAndSort, statusFilter, statusSort]);
 
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !c.exportOnly),
+    [columns]
+  );
+
   const summaryCards = useMemo(() => {
     return computeSummary ? computeSummary(enableStatusFilterAndSort ? baseFiltered : filtered) : [];
   }, [computeSummary, enableStatusFilterAndSort, baseFiltered, filtered]);
@@ -665,13 +681,14 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   }
 
   function handleExportCsv() {
-    const headers = ["No", ...columns.map((c) => c.label)];
+    const exportCols = columns.filter((c) => !c.hideInExport);
+    const headers = ["No", ...exportCols.map((c) => c.label)];
     const lines = [
       headers.map(toCsvCell).join(","),
       ...filtered.map((row, idx) =>
         [
           idx + 1,
-          ...columns.map((c) => (c.csvValue ? c.csvValue(row) : row[c.key] ?? "")),
+          ...exportCols.map((c) => (c.csvValue ? c.csvValue(row) : row[c.key] ?? "")),
         ]
           .map(toCsvCell)
           .join(",")
@@ -696,13 +713,17 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       wb.created = new Date();
       const ws = wb.addWorksheet(title.slice(0, 31) || "Data");
 
-      const exportCols = columns.filter((c) => c.key !== "file_url" && c.key !== "signature_url");
+      const exportCols = columns.filter(
+        (c) => !c.hideInExport && c.key !== "file_url" && c.key !== "signature_url"
+      );
       const headers = ["No", ...exportCols.map((c) => c.label)];
       const numericKeys = new Set([
         "counter_awal",
         "counter_akhir",
         "counter_start",
         "counter_end",
+        "counter_color_awal",
+        "counter_color_akhir",
         "qty",
         "lifetime_part",
         "duration_hours",
@@ -729,8 +750,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         const vals = [
           idx + 1,
           ...exportCols.map((c) => {
-            if (numericKeys.has(c.key)) {
-              const raw = row[c.key];
+            if (c.numericExport || numericKeys.has(c.key)) {
+              const raw = c.csvValue ? c.csvValue(row) : row[c.key];
               const n = Number(raw ?? 0);
               return Number.isFinite(n) ? n : 0;
             }
@@ -752,7 +773,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           const colMeta = colNum >= 2 ? exportCols[colNum - 2] : null;
           if (colNum === 1) {
             cell.alignment = { horizontal: "center", vertical: "top" };
-          } else if (colMeta && numericKeys.has(colMeta.key)) {
+          } else if (colMeta && (colMeta.numericExport || numericKeys.has(colMeta.key))) {
             cell.numFmt = "#,##0";
             cell.alignment = { horizontal: "right", vertical: "top" };
           } else {
@@ -992,7 +1013,18 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {fields.map((f) => {
+            {fields
+              .filter((f) => {
+                if (!counterPanelConfig) return true;
+                const skip = new Set([
+                  counterPanelConfig.bwStartKey,
+                  counterPanelConfig.bwEndKey,
+                  counterPanelConfig.colorStartKey || "counter_color_awal",
+                  counterPanelConfig.colorEndKey || "counter_color_akhir",
+                ]);
+                return !skip.has(f.key);
+              })
+              .map((f) => {
               const spanClass =
                 f.colSpan === 3
                   ? "sm:col-span-2 lg:col-span-3"
@@ -1174,6 +1206,44 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               );
             })}
           </div>
+
+          {counterPanelConfig && (
+            <CounterBwColorPanel
+              idPrefix={`tech-${moduleSlug}`}
+              bwStart={form[counterPanelConfig.bwStartKey] as string | number | null}
+              bwEnd={form[counterPanelConfig.bwEndKey] as string | number | null}
+              colorStart={
+                form[counterPanelConfig.colorStartKey || "counter_color_awal"] as
+                  | string
+                  | number
+                  | null
+              }
+              colorEnd={
+                form[counterPanelConfig.colorEndKey || "counter_color_akhir"] as
+                  | string
+                  | number
+                  | null
+              }
+              onChangeBwStart={(v) =>
+                setForm((prev) => ({ ...prev, [counterPanelConfig.bwStartKey]: v }))
+              }
+              onChangeBwEnd={(v) =>
+                setForm((prev) => ({ ...prev, [counterPanelConfig.bwEndKey]: v }))
+              }
+              onChangeColorStart={(v) =>
+                setForm((prev) => ({
+                  ...prev,
+                  [counterPanelConfig.colorStartKey || "counter_color_awal"]: v,
+                }))
+              }
+              onChangeColorEnd={(v) =>
+                setForm((prev) => ({
+                  ...prev,
+                  [counterPanelConfig.colorEndKey || "counter_color_akhir"]: v,
+                }))
+              }
+            />
+          )}
 
           {renderFormExtra && renderFormExtra(form)}
 
@@ -1509,7 +1579,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
             <thead className="bg-[#0B1F3A] text-white">
               <tr>
                 <th className="p-2.5">No</th>
-                {columns.map((c) => (
+                {visibleColumns.map((c) => (
                   <th key={c.key} className="p-2.5">
                     {enableStatusFilterAndSort && c.key === "status" ? (
                       <button
@@ -1546,13 +1616,13 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={columns.length + 2} className="p-6 text-center text-slate-500">
+                  <td colSpan={visibleColumns.length + 2} className="p-6 text-center text-slate-500">
                     Memuat data...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length + 2} className="p-6 text-center text-slate-500">
+                  <td colSpan={visibleColumns.length + 2} className="p-6 text-center text-slate-500">
                     Belum ada data yang sesuai filter.
                   </td>
                 </tr>
@@ -1567,7 +1637,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                     }`}
                   >
                     <td className="p-2.5">{startIndex + idx + 1}</td>
-                    {columns.map((c) => (
+                    {visibleColumns.map((c) => (
                       <td key={c.key} className={`p-2.5 ${c.className || ""}`}>
                         {c.render ? (
                           c.render(row)

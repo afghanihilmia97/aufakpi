@@ -9,19 +9,27 @@ export default function LaporanPmPage() {
     <TechCrudModule
       moduleSlug="pm-reports"
       title="Laporan PM (Preventive Maintenance)"
-      subtitle="Catatan perawatan berkala mesin sewa lengkap dengan counter awal, counter akhir, dan jam kunjungan."
+      subtitle="Catatan perawatan berkala mesin sewa lengkap dengan counter BW & Warna, pemakaian otomatis, dan jam kunjungan."
       csvFilename="laporan-pm"
       branchFilterMode="branch_name"
       enableSpareParts={true}
       enableExcelExport={true}
+      counterPanelConfig={{
+        bwStartKey: "counter_start",
+        bwEndKey: "counter_end",
+        colorStartKey: "counter_color_awal",
+        colorEndKey: "counter_color_akhir",
+      }}
       fields={[
         { key: "tanggal", label: "Tanggal PM", type: "date", required: true },
         { key: "client_pt", label: "Klien / PT", type: "text", required: true, placeholder: "Nama perusahaan / instansi" },
         { key: "machine_type", label: "Tipe Mesin", type: "text", placeholder: "Tipe mesin" },
         { key: "sn", label: "Serial Number", type: "text", placeholder: "SN mesin" },
         { key: "branch_name", label: "Cabang", type: "branch_name", required: true },
-        { key: "counter_start", label: "Counter Awal", type: "number", defaultValue: 0 },
-        { key: "counter_end", label: "Counter Akhir", type: "number", defaultValue: 0 },
+        { key: "counter_start", label: "Counter Awal (BW)", type: "number", defaultValue: 0 },
+        { key: "counter_end", label: "Counter Akhir (BW)", type: "number", defaultValue: 0 },
+        { key: "counter_color_awal", label: "Counter Awal (Warna)", type: "number", defaultValue: 0 },
+        { key: "counter_color_akhir", label: "Counter Akhir (Warna)", type: "number", defaultValue: 0 },
         { key: "technician_name", label: "Nama Teknisi", type: "text", placeholder: "Teknisi pelaksana PM" },
         { key: "time_in", label: "Jam Masuk", type: "time", placeholder: "09:00" },
         { key: "time_out", label: "Jam Keluar", type: "time", placeholder: "11:30" },
@@ -51,13 +59,17 @@ export default function LaporanPmPage() {
         { key: "sn", label: "SN", className: "font-mono" },
         {
           key: "counter_start",
-          label: "Counter Awal",
+          label: "Counter Awal (BW)",
+          className: "text-right font-mono tabular-nums",
+          numericExport: true,
           csvValue: (r) => Number(r.counter_start || 0),
           render: (r) => Number(r.counter_start || 0).toLocaleString("id-ID"),
         },
         {
           key: "counter_end",
-          label: "Counter Akhir",
+          label: "Counter Akhir (BW)",
+          className: "text-right font-mono tabular-nums",
+          numericExport: true,
           csvValue: (r) => Number(r.counter_end || 0),
           render: (r) => {
             const start = Number(r.counter_start || 0);
@@ -66,8 +78,85 @@ export default function LaporanPmPage() {
             return (
               <div>
                 <div className="font-semibold text-[#0B1F3A]">{end.toLocaleString("id-ID")}</div>
-                {diff > 0 && <div className="text-[11px] text-emerald-700">+{diff.toLocaleString("id-ID")} copy</div>}
+                {diff > 0 && (
+                  <div className="text-[11px] text-emerald-700 font-semibold">
+                    +{diff.toLocaleString("id-ID")} copy
+                  </div>
+                )}
               </div>
+            );
+          },
+        },
+        {
+          key: "counter_color_display",
+          label: "Counter Warna",
+          className: "text-right font-mono tabular-nums",
+          hideInExport: true,
+          render: (r) => {
+            const cStart = Number(r.counter_color_awal || 0);
+            const cEnd = Number(r.counter_color_akhir || 0);
+            if (cStart <= 0 && cEnd <= 0) {
+              return <span className="text-slate-400">-</span>;
+            }
+            const cDiff = Math.max(0, cEnd - cStart);
+            return (
+              <div>
+                <div className="font-semibold text-[#0B1F3A]">
+                  {cStart.toLocaleString("id-ID")} → {cEnd.toLocaleString("id-ID")}
+                </div>
+                {cDiff > 0 && (
+                  <div className="text-[11px] text-indigo-700 font-semibold">
+                    +{cDiff.toLocaleString("id-ID")} copy
+                  </div>
+                )}
+              </div>
+            );
+          },
+        },
+        {
+          key: "counter_color_awal",
+          label: "Counter Awal (Warna)",
+          exportOnly: true,
+          numericExport: true,
+          csvValue: (r) => Number(r.counter_color_awal || 0),
+        },
+        {
+          key: "counter_color_akhir",
+          label: "Counter Akhir (Warna)",
+          exportOnly: true,
+          numericExport: true,
+          csvValue: (r) => Number(r.counter_color_akhir || 0),
+        },
+        {
+          key: "bw_usage",
+          label: "Pemakaian BW",
+          exportOnly: true,
+          numericExport: true,
+          csvValue: (r) => Math.max(0, Number(r.counter_end || 0) - Number(r.counter_start || 0)),
+        },
+        {
+          key: "color_usage",
+          label: "Pemakaian Warna",
+          exportOnly: true,
+          numericExport: true,
+          csvValue: (r) => Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0)),
+        },
+        {
+          key: "total_usage",
+          label: "Total Pemakaian",
+          className: "text-right font-mono tabular-nums",
+          numericExport: true,
+          csvValue: (r) =>
+            Math.max(0, Number(r.counter_end || 0) - Number(r.counter_start || 0)) +
+            Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0)),
+          render: (r) => {
+            const total =
+              Math.max(0, Number(r.counter_end || 0) - Number(r.counter_start || 0)) +
+              Math.max(0, Number(r.counter_color_akhir || 0) - Number(r.counter_color_awal || 0));
+            return total > 0 ? (
+              <span className="font-bold text-[#0F1C2E]">+{total.toLocaleString("id-ID")}</span>
+            ) : (
+              <span className="text-slate-400">-</span>
             );
           },
         },
