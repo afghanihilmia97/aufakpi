@@ -56,7 +56,10 @@ export async function GET(request: Request) {
 
   const [contactsRes, devicesRes, salesRes] = await Promise.all([
     q,
-    supabase.from("whatsapp_devices").select("*, sales:sales_id(id, name, regional_id)").order("created_at", { ascending: false }),
+    supabase
+      .from("whatsapp_devices")
+      .select("id, sales_id, phone_number_id, display_phone, label, provider, is_active, created_at, connection_status, fonnte_package, fonnte_quota, fonnte_expired, fonnte_messages, webhook_synced_at, last_status_checked_at, sales:sales_id(id, name, regional_id)")
+      .order("created_at", { ascending: false }),
     salesQuery,
   ]);
 
