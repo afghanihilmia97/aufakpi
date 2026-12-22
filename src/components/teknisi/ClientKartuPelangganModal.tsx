@@ -542,9 +542,11 @@ export function ClientKartuPelangganModal({
         "Perbaikan",
         "Suku Cadang",
         "Status",
-        "Counter BW",
-        "Counter Warna",
-        "Total Copy",
+        "Awal (BW)",
+        "Akhir (BW)",
+        "Awal (Warna)",
+        "Akhir (Warna)",
+        "Total",
         "Teknisi",
       ]];
 
@@ -565,6 +567,8 @@ export function ClientKartuPelangganModal({
         const cc2 = Number(r.counter_color_akhir || 0);
         const colorUsage = Math.max(0, cc2 - cc1);
         const totalCopy = bwUsage + colorUsage;
+        const hasBw = r.counter_1 != null || r.counter_2 != null;
+        const hasColor = cc1 > 0 || cc2 > 0;
         return [
           String(idx + 1),
           r.tanggal || "-",
@@ -574,11 +578,13 @@ export function ClientKartuPelangganModal({
           r.perbaikan || "-",
           r.suku_cadang || "-",
           r.status,
-          r.counter_1 != null || r.counter_2 != null
-            ? `${c1.toLocaleString("id-ID")} -> ${c2.toLocaleString("id-ID")}${bwUsage > 0 ? `\n(+${bwUsage.toLocaleString("id-ID")})` : ""}`
+          hasBw ? c1.toLocaleString("id-ID") : "-",
+          hasBw
+            ? `${c2.toLocaleString("id-ID")}${bwUsage > 0 ? `\n(+${bwUsage.toLocaleString("id-ID")})` : ""}`
             : "-",
-          cc1 > 0 || cc2 > 0
-            ? `${cc1.toLocaleString("id-ID")} -> ${cc2.toLocaleString("id-ID")}${colorUsage > 0 ? `\n(+${colorUsage.toLocaleString("id-ID")})` : ""}`
+          hasColor ? cc1.toLocaleString("id-ID") : "-",
+          hasColor
+            ? `${cc2.toLocaleString("id-ID")}${colorUsage > 0 ? `\n(+${colorUsage.toLocaleString("id-ID")})` : ""}`
             : "-",
           totalCopy > 0 ? `+${totalCopy.toLocaleString("id-ID")}` : "-",
           r.technician_name || "-",
@@ -587,12 +593,12 @@ export function ClientKartuPelangganModal({
 
       autoTable(doc, {
         startY: 82,
-        margin: { left: 24, right: 24 },
+        margin: { left: 20, right: 20 },
         head,
         body,
         styles: {
-          fontSize: 6.8,
-          cellPadding: 2.8,
+          fontSize: 6.5,
+          cellPadding: 2.5,
           lineColor: [203, 213, 225],
           lineWidth: 0.4,
           textColor: [15, 28, 46],
@@ -604,18 +610,20 @@ export function ClientKartuPelangganModal({
           halign: "center",
         },
         columnStyles: {
-          0: { cellWidth: 20, halign: "center" },
-          1: { cellWidth: 50, halign: "center" },
-          2: { cellWidth: 70 },
-          3: { cellWidth: 58, halign: "center" },
-          4: { cellWidth: 92 },
-          5: { cellWidth: 108 },
-          6: { cellWidth: 72 },
-          7: { cellWidth: 36, halign: "center" },
-          8: { cellWidth: 70, halign: "right" },
-          9: { cellWidth: 68, halign: "right" },
-          10: { cellWidth: 42, halign: "right" },
-          11: { cellWidth: 60 },
+          0: { cellWidth: 18, halign: "center" },
+          1: { cellWidth: 46, halign: "center" },
+          2: { cellWidth: 66 },
+          3: { cellWidth: 52, halign: "center" },
+          4: { cellWidth: 82 },
+          5: { cellWidth: 96 },
+          6: { cellWidth: 64 },
+          7: { cellWidth: 32, halign: "center" },
+          8: { cellWidth: 44, halign: "right" },
+          9: { cellWidth: 48, halign: "right" },
+          10: { cellWidth: 44, halign: "right" },
+          11: { cellWidth: 48, halign: "right" },
+          12: { cellWidth: 40, halign: "right" },
+          13: { cellWidth: 54 },
         },
       });
 
@@ -1196,22 +1204,24 @@ export function ClientKartuPelangganModal({
                     <th className="p-2.5">Perbaikan</th>
                     <th className="p-2.5">Suku Cadang</th>
                     <th className="p-2.5 text-center">Status</th>
-                    <th className="p-2.5 text-right">Counter BW</th>
-                    <th className="p-2.5 text-right">Counter Warna</th>
-                    <th className="p-2.5 text-right">Total Copy</th>
+                    <th className="p-2.5 text-right">Counter Awal (BW)</th>
+                    <th className="p-2.5 text-right">Counter Akhir (BW)</th>
+                    <th className="p-2.5 text-right">Counter Awal (Warna)</th>
+                    <th className="p-2.5 text-right">Counter Akhir (Warna)</th>
+                    <th className="p-2.5 text-right">Total Pemakaian</th>
                     <th className="p-2.5">Teknisi</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={13} className="p-8 text-center text-slate-500">
+                      <td colSpan={15} className="p-8 text-center text-slate-500">
                         Memuat seluruh riwayat PM, CR/Service, dan Entri Manual untuk {target.clientName}...
                       </td>
                     </tr>
                   ) : filteredEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={13} className="p-8 text-center text-slate-500 space-y-2">
+                      <td colSpan={15} className="p-8 text-center text-slate-500 space-y-2">
                         <p>
                           {entries.length === 0
                             ? `Belum ada riwayat Kartu Pelanggan untuk ${target.clientName}.`
@@ -1291,10 +1301,17 @@ export function ClientKartuPelangganModal({
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
-                            {r.counter_1 != null || r.counter_2 != null ? (
+                            {r.counter_1 != null ? (
+                              c1.toLocaleString("id-ID")
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right font-mono tabular-nums">
+                            {r.counter_2 != null ? (
                               <div>
                                 <div className="font-semibold text-[#0F1C2E]">
-                                  {c1.toLocaleString("id-ID")} → {c2.toLocaleString("id-ID")}
+                                  {c2.toLocaleString("id-ID")}
                                 </div>
                                 {bwUsage > 0 && (
                                   <div className="text-[10px] font-bold text-emerald-700">
@@ -1307,10 +1324,19 @@ export function ClientKartuPelangganModal({
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
-                            {cc1 > 0 || cc2 > 0 ? (
+                            {cc1 === 0 && cc2 === 0 ? (
+                              <span className="text-slate-400">-</span>
+                            ) : (
+                              cc1.toLocaleString("id-ID")
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right font-mono tabular-nums">
+                            {cc1 === 0 && cc2 === 0 ? (
+                              <span className="text-slate-400">-</span>
+                            ) : (
                               <div>
                                 <div className="font-semibold text-[#0F1C2E]">
-                                  {cc1.toLocaleString("id-ID")} → {cc2.toLocaleString("id-ID")}
+                                  {cc2.toLocaleString("id-ID")}
                                 </div>
                                 {colorUsage > 0 && (
                                   <div className="text-[10px] font-bold text-indigo-700">
@@ -1318,8 +1344,6 @@ export function ClientKartuPelangganModal({
                                   </div>
                                 )}
                               </div>
-                            ) : (
-                              <span className="text-slate-400">-</span>
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[#0F1C2E]">

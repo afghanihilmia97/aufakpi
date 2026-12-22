@@ -15,6 +15,11 @@ import {
   History,
 } from "lucide-react";
 import { readSpreadsheetToObjects } from "@/lib/spreadsheet";
+import {
+  calculateDurationLabel,
+  formatNormalizedTime,
+  normalizeTimeInputValue,
+} from "@/lib/time-utils";
 
 export interface ServiceReportRow {
   id: string;
@@ -26,6 +31,8 @@ export interface ServiceReportRow {
   counter_akhir?: number | null;
   counter_color_awal?: number | null;
   counter_color_akhir?: number | null;
+  jam_masuk?: string | null;
+  jam_keluar?: string | null;
   issue?: string | null;
   action_taken?: string | null;
   technician_name?: string | null;
@@ -342,7 +349,7 @@ export function ClientServiceHistoryModal({
       });
 
       // Kop
-      ws.mergeCells("A1:O1");
+      ws.mergeCells("A1:R1");
       const kop = ws.getCell("A1");
       kop.value = "PT AUFA JAYA INDONESIA - HISTORI SERVICE KLIEN";
       kop.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FFFFFFFF" } };
@@ -350,7 +357,7 @@ export function ClientServiceHistoryModal({
       kop.alignment = { horizontal: "center", vertical: "middle" };
       ws.getRow(1).height = 28;
 
-      ws.mergeCells("A2:O2");
+      ws.mergeCells("A2:R2");
       const info1 = ws.getCell("A2");
       info1.value = `Klien: ${target.clientName} | Cabang: ${clientBranches.join(", ") || "-"} | Total Service: ${filteredRows.length} kunjungan | Pemakaian BW: +${totalBwUsage.toLocaleString("id-ID")} | Pemakaian Warna: +${totalColorUsage.toLocaleString("id-ID")}`;
       info1.font = { name: "Calibri", size: 10.5, bold: true, color: { argb: "FF0F1C2E" } };
@@ -365,6 +372,9 @@ export function ClientServiceHistoryModal({
         "Tanggal",
         "Tipe Mesin",
         "SN",
+        "Jam Masuk",
+        "Jam Keluar",
+        "Durasi",
         "Counter Awal (BW)",
         "Counter Akhir (BW)",
         "Pemakaian BW",
@@ -399,11 +409,17 @@ export function ClientServiceHistoryModal({
         const ccAkhir = Number(r.counter_color_akhir || 0);
         const colorUsage = Math.max(0, ccAkhir - ccAwal);
         const totalUsage = bwUsage + colorUsage;
+        const masukFmt = formatNormalizedTime(r.jam_masuk);
+        const keluarFmt = formatNormalizedTime(r.jam_keluar);
+        const dur = calculateDurationLabel(r.jam_masuk, r.jam_keluar);
         const dataRow = ws.addRow([
           idx + 1,
           r.report_date || "-",
           r.machine_type || "-",
           r.sn || "-",
+          masukFmt,
+          keluarFmt,
+          dur.label,
           cAwal,
           cAkhir,
           bwUsage,
@@ -427,9 +443,9 @@ export function ClientServiceHistoryModal({
           if (idx % 2 === 1) {
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
           }
-          if (colNum === 1 || colNum === 2) {
+          if ([1, 2, 5, 6, 7].includes(colNum)) {
             cell.alignment = { horizontal: "center", vertical: "top" };
-          } else if (colNum >= 5 && colNum <= 11) {
+          } else if (colNum >= 8 && colNum <= 14) {
             cell.numFmt = "#,##0";
             cell.alignment = { horizontal: "right", vertical: "top" };
           } else {
@@ -439,7 +455,7 @@ export function ClientServiceHistoryModal({
       });
 
       // Auto-width kolom
-      const minWidths = [5, 13, 18, 16, 15, 15, 14, 16, 16, 14, 15, 18, 14, 28, 32];
+      const minWidths = [5, 13, 18, 16, 11, 11, 14, 15, 15, 14, 16, 16, 14, 15, 18, 14, 28, 32];
       ws.columns.forEach((col, i) => {
         let maxLen = minWidths[i] || 14;
         col.eachCell?.({ includeEmpty: false }, (cell, rowNum) => {
@@ -505,9 +521,12 @@ export function ClientServiceHistoryModal({
         "Tanggal",
         "Tipe Mesin",
         "SN",
-        "Counter BW",
-        "Counter Warna",
-        "Total Copy",
+        "Jam Kerja",
+        "Awal (BW)",
+        "Akhir (BW)",
+        "Awal (Warna)",
+        "Akhir (Warna)",
+        "Total",
         "Teknisi",
         "Cabang",
         "Keluhan",
@@ -522,14 +541,27 @@ export function ClientServiceHistoryModal({
         const ccAkhir = Number(r.counter_color_akhir || 0);
         const colorUsage = Math.max(0, ccAkhir - ccAwal);
         const totalCopy = bwUsage + colorUsage;
+        const hasColor = ccAwal > 0 || ccAkhir > 0;
+        const masukFmt = formatNormalizedTime(r.jam_masuk);
+        const keluarFmt = formatNormalizedTime(r.jam_keluar);
+        const dur = calculateDurationLabel(r.jam_masuk, r.jam_keluar);
+        const jamStr =
+          masukFmt === "-" && keluarFmt === "-"
+            ? "-"
+            : dur.label !== "-"
+              ? `${masukFmt}-${keluarFmt}\n(${dur.label})`
+              : `${masukFmt}-${keluarFmt}`;
         return [
           String(idx + 1),
           r.report_date || "-",
           r.machine_type || "-",
           r.sn || "-",
-          `${cAwal.toLocaleString("id-ID")} -> ${cAkhir.toLocaleString("id-ID")}${bwUsage > 0 ? `\n(+${bwUsage.toLocaleString("id-ID")})` : ""}`,
-          ccAwal > 0 || ccAkhir > 0
-            ? `${ccAwal.toLocaleString("id-ID")} -> ${ccAkhir.toLocaleString("id-ID")}${colorUsage > 0 ? `\n(+${colorUsage.toLocaleString("id-ID")})` : ""}`
+          jamStr,
+          cAwal.toLocaleString("id-ID"),
+          `${cAkhir.toLocaleString("id-ID")}${bwUsage > 0 ? `\n(+${bwUsage.toLocaleString("id-ID")})` : ""}`,
+          hasColor ? ccAwal.toLocaleString("id-ID") : "-",
+          hasColor
+            ? `${ccAkhir.toLocaleString("id-ID")}${colorUsage > 0 ? `\n(+${colorUsage.toLocaleString("id-ID")})` : ""}`
             : "-",
           totalCopy > 0 ? `+${totalCopy.toLocaleString("id-ID")}` : "-",
           r.technician_name || "-",
@@ -541,12 +573,12 @@ export function ClientServiceHistoryModal({
 
       autoTable(doc, {
         startY: 82,
-        margin: { left: 24, right: 24 },
+        margin: { left: 20, right: 20 },
         head,
         body,
         styles: {
-          fontSize: 7.2,
-          cellPadding: 3.2,
+          fontSize: 6.5,
+          cellPadding: 2.6,
           lineColor: [203, 213, 225],
           lineWidth: 0.4,
           textColor: [15, 28, 46],
@@ -558,17 +590,20 @@ export function ClientServiceHistoryModal({
           halign: "center",
         },
         columnStyles: {
-          0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 52, halign: "center" },
-          2: { cellWidth: 66 },
-          3: { cellWidth: 60 },
-          4: { cellWidth: 74, halign: "right" },
-          5: { cellWidth: 72, halign: "right" },
-          6: { cellWidth: 46, halign: "right" },
-          7: { cellWidth: 62 },
-          8: { cellWidth: 50 },
-          9: { cellWidth: 138 },
-          10: { cellWidth: 152 },
+          0: { cellWidth: 18, halign: "center" },
+          1: { cellWidth: 46, halign: "center" },
+          2: { cellWidth: 58 },
+          3: { cellWidth: 52 },
+          4: { cellWidth: 54, halign: "center" },
+          5: { cellWidth: 44, halign: "right" },
+          6: { cellWidth: 48, halign: "right" },
+          7: { cellWidth: 44, halign: "right" },
+          8: { cellWidth: 48, halign: "right" },
+          9: { cellWidth: 40, halign: "right" },
+          10: { cellWidth: 54 },
+          11: { cellWidth: 44 },
+          12: { cellWidth: 112 },
+          13: { cellWidth: 120 },
         },
       });
 
@@ -592,6 +627,8 @@ export function ClientServiceHistoryModal({
         "Tanggal",
         "Tipe Mesin",
         "SN",
+        "Jam Masuk",
+        "Jam Keluar",
         "Counter Awal (BW)",
         "Counter Akhir (BW)",
         "Counter Awal (Warna)",
@@ -613,6 +650,8 @@ export function ClientServiceHistoryModal({
         todayIso,
         sampleUnit?.machineType || target.defaultMachineType || "Canon iR ADV 4545",
         sampleUnit?.sn || target.defaultSn || "SN123456",
+        "09:00",
+        "10:30",
         125000,
         125450,
         0,
@@ -624,7 +663,7 @@ export function ClientServiceHistoryModal({
       ]);
 
       ws.columns.forEach((col, i) => {
-        col.width = [14, 22, 18, 16, 16, 18, 18, 20, 15, 28, 34][i] || 16;
+        col.width = [14, 22, 18, 12, 12, 16, 16, 18, 18, 20, 15, 28, 34][i] || 16;
       });
 
       const out = await wb.xlsx.writeBuffer();
@@ -734,6 +773,20 @@ export function ClientServiceHistoryModal({
             "counter_color_end",
           ])
         );
+        const jamMasuk =
+          normalizeTimeInputValue(
+            pick(normMap, ["jam_masuk", "masuk", "time_in", "jam_mulai", "start_time"]) as
+              | string
+              | number
+              | null
+          ) || null;
+        const jamKeluar =
+          normalizeTimeInputValue(
+            pick(normMap, ["jam_keluar", "keluar", "time_out", "jam_selesai", "end_time"]) as
+              | string
+              | number
+              | null
+          ) || null;
         const techVal = String(
           pick(normMap, ["teknisi", "technician_name", "nama_teknisi"]) || ""
         ).trim();
@@ -756,6 +809,8 @@ export function ClientServiceHistoryModal({
           counter_akhir: counterAkhir,
           counter_color_awal: counterColorAwal,
           counter_color_akhir: counterColorAkhir,
+          jam_masuk: jamMasuk,
+          jam_keluar: jamKeluar,
           technician_name: techVal || null,
           branch_name: branchVal || null,
           issue: issueVal || null,
@@ -1154,9 +1209,12 @@ export function ClientServiceHistoryModal({
                     <th className="p-2.5">Tanggal</th>
                     <th className="p-2.5">Tipe Mesin</th>
                     <th className="p-2.5">SN</th>
-                    <th className="p-2.5 text-right">Counter BW</th>
-                    <th className="p-2.5 text-right">Counter Warna</th>
-                    <th className="p-2.5 text-right">Total Copy</th>
+                    <th className="p-2.5">Jam Kerja</th>
+                    <th className="p-2.5 text-right">Counter Awal (BW)</th>
+                    <th className="p-2.5 text-right">Counter Akhir (BW)</th>
+                    <th className="p-2.5 text-right">Counter Awal (Warna)</th>
+                    <th className="p-2.5 text-right">Counter Akhir (Warna)</th>
+                    <th className="p-2.5 text-right">Total Pemakaian</th>
                     <th className="p-2.5">Teknisi</th>
                     <th className="p-2.5">Cabang</th>
                     <th className="p-2.5">Keluhan</th>
@@ -1166,13 +1224,13 @@ export function ClientServiceHistoryModal({
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={11} className="p-8 text-center text-slate-500">
+                      <td colSpan={14} className="p-8 text-center text-slate-500">
                         Memuat seluruh histori service untuk {target.clientName}...
                       </td>
                     </tr>
                   ) : filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="p-8 text-center text-slate-500 space-y-2">
+                      <td colSpan={14} className="p-8 text-center text-slate-500 space-y-2">
                         <p>
                           {rows.length === 0
                             ? `Belum ada riwayat service tercatat untuk ${target.clientName}.`
@@ -1203,6 +1261,9 @@ export function ClientServiceHistoryModal({
                       const ccAkhir = Number(r.counter_color_akhir || 0);
                       const colorUsage = Math.max(0, ccAkhir - ccAwal);
                       const totalCopy = bwUsage + colorUsage;
+                      const masukFmt = formatNormalizedTime(r.jam_masuk);
+                      const keluarFmt = formatNormalizedTime(r.jam_keluar);
+                      const dur = calculateDurationLabel(r.jam_masuk, r.jam_keluar);
                       return (
                         <tr key={r.id} className="border-b hover:bg-slate-50/70 align-top">
                           <td className="p-2.5 text-center text-slate-500 tabular-nums">{idx + 1}</td>
@@ -1211,9 +1272,32 @@ export function ClientServiceHistoryModal({
                           </td>
                           <td className="p-2.5">{r.machine_type || "-"}</td>
                           <td className="p-2.5 font-mono font-semibold text-slate-800">{r.sn || "-"}</td>
+                          <td className="p-2.5 tabular-nums">
+                            {masukFmt === "-" && keluarFmt === "-" ? (
+                              <span className="text-slate-400">-</span>
+                            ) : (
+                              <div>
+                                <div className="font-semibold text-[#0F1C2E]">
+                                  {masukFmt} - {keluarFmt}
+                                </div>
+                                {dur.label !== "-" && (
+                                  <div
+                                    className={`text-[10px] font-semibold ${
+                                      dur.isInvalid ? "text-rose-700" : "text-emerald-700"
+                                    }`}
+                                  >
+                                    {dur.label}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right font-mono tabular-nums">
+                            {cAwal.toLocaleString("id-ID")}
+                          </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
                             <div className="font-semibold text-[#0F1C2E]">
-                              {cAwal.toLocaleString("id-ID")} → {cAkhir.toLocaleString("id-ID")}
+                              {cAkhir.toLocaleString("id-ID")}
                             </div>
                             {bwUsage > 0 && (
                               <div className="text-[11px] font-bold text-emerald-700">
@@ -1222,10 +1306,19 @@ export function ClientServiceHistoryModal({
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums">
-                            {ccAwal > 0 || ccAkhir > 0 ? (
+                            {ccAwal === 0 && ccAkhir === 0 ? (
+                              <span className="text-slate-400">-</span>
+                            ) : (
+                              ccAwal.toLocaleString("id-ID")
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right font-mono tabular-nums">
+                            {ccAwal === 0 && ccAkhir === 0 ? (
+                              <span className="text-slate-400">-</span>
+                            ) : (
                               <div>
                                 <div className="font-semibold text-[#0F1C2E]">
-                                  {ccAwal.toLocaleString("id-ID")} → {ccAkhir.toLocaleString("id-ID")}
+                                  {ccAkhir.toLocaleString("id-ID")}
                                 </div>
                                 {colorUsage > 0 && (
                                   <div className="text-[11px] font-bold text-indigo-700">
@@ -1233,8 +1326,6 @@ export function ClientServiceHistoryModal({
                                   </div>
                                 )}
                               </div>
-                            ) : (
-                              <span className="text-slate-400">-</span>
                             )}
                           </td>
                           <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[#0F1C2E]">

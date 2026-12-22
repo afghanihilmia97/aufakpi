@@ -612,7 +612,7 @@ export default function KartuPelangganPage() {
         .join(" | ")
     : "-";
 
-  const tableColSpan = isAllUnitsMode ? 13 : 12;
+  const tableColSpan = isAllUnitsMode ? 15 : 14;
 
   return (
     <div className="space-y-5">
@@ -991,9 +991,11 @@ export default function KartuPelangganPage() {
                 <th className="p-2.5">Perbaikan</th>
                 <th className="p-2.5">Suku Cadang</th>
                 <th className="p-2.5 text-center">Status</th>
-                <th className="p-2.5 text-right">Counter 1 (BW)</th>
-                <th className="p-2.5 text-right">Counter 2 (BW)</th>
-                <th className="p-2.5 text-right">Counter Warna</th>
+                <th className="p-2.5 text-right">Counter Awal (BW)</th>
+                <th className="p-2.5 text-right">Counter Akhir (BW)</th>
+                <th className="p-2.5 text-right">Counter Awal (Warna)</th>
+                <th className="p-2.5 text-right">Counter Akhir (Warna)</th>
+                <th className="p-2.5 text-right">Total Pemakaian</th>
                 <th className="p-2.5">Teknisi</th>
                 <th className="no-print p-2.5 text-center">Aksi</th>
               </tr>
@@ -1134,10 +1136,18 @@ export default function KartuPelangganPage() {
                         )}
                       </td>
                       <td className="p-2.5 text-right font-mono tabular-nums">
-                        {row.counter_color_awal > 0 || row.counter_color_akhir > 0 ? (
+                        {row.counter_color_awal === 0 && row.counter_color_akhir === 0 ? (
+                          <span className="text-slate-400">-</span>
+                        ) : (
+                          row.counter_color_awal.toLocaleString("id-ID")
+                        )}
+                      </td>
+                      <td className="p-2.5 text-right font-mono tabular-nums">
+                        {row.counter_color_awal === 0 && row.counter_color_akhir === 0 ? (
+                          <span className="text-slate-400">-</span>
+                        ) : (
                           <div>
                             <div className="font-semibold text-[#0F1C2E]">
-                              {row.counter_color_awal.toLocaleString("id-ID")} →{" "}
                               {row.counter_color_akhir.toLocaleString("id-ID")}
                             </div>
                             {row.counter_color_akhir > row.counter_color_awal && (
@@ -1150,9 +1160,18 @@ export default function KartuPelangganPage() {
                               </div>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-slate-400">-</span>
                         )}
+                      </td>
+                      <td className="p-2.5 text-right font-mono tabular-nums font-bold text-[#0F1C2E]">
+                        {(() => {
+                          const bwDiff = Math.max(0, Number(row.counter_2 || 0) - Number(row.counter_1 || 0));
+                          const colDiff = Math.max(
+                            0,
+                            Number(row.counter_color_akhir || 0) - Number(row.counter_color_awal || 0)
+                          );
+                          const tot = bwDiff + colDiff;
+                          return tot > 0 ? `+${tot.toLocaleString("id-ID")}` : <span className="text-slate-400 font-normal">-</span>;
+                        })()}
                       </td>
                       <td className="p-2.5 font-semibold">{row.technician_name || "-"}</td>
                       <td className="no-print p-2.5 text-center">

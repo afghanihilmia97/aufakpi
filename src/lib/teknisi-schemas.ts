@@ -1,7 +1,16 @@
 import { z } from "zod";
+import { normalizeTimeInputValue } from "@/lib/time-utils";
 
 const optStr = (max = 500) =>
   z.preprocess((v) => (v === "" ? null : v), z.string().trim().max(max).nullable().optional());
+
+const optTime = () =>
+  z.preprocess((v) => {
+    if (v === undefined) return undefined;
+    if (v === "" || v === null) return null;
+    const norm = normalizeTimeInputValue(v as string | number | null | undefined);
+    return norm || null;
+  }, z.string().max(40).nullable().optional());
 
 const optDate = () =>
   z.preprocess(
@@ -123,6 +132,8 @@ const serviceCallsSchema = z.object({
   technician_name: optStr(160),
   technician_wa: optStr(40),
   branch_name: optStr(120),
+  jam_masuk: optTime(),
+  jam_keluar: optTime(),
   status: z.string().trim().min(1).max(60).default("Menunggu antrian"),
   pembayaran_service: optStr(300),
   keterangan: optStr(1500),
@@ -143,6 +154,8 @@ const serviceReportsSchema = z.object({
   technician_name: optStr(160),
   report_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal laporan wajib YYYY-MM-DD"),
   branch_name: optStr(120),
+  jam_masuk: optTime(),
+  jam_keluar: optTime(),
   file_url: optStr(1000),
   signature_url: optStr(1000),
 });

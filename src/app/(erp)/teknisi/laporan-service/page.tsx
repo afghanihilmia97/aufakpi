@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { History } from "lucide-react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
+import { calculateDurationLabel, formatNormalizedTime } from "@/lib/time-utils";
 import {
   ClientServiceHistoryModal,
   type ClientHistoryTarget,
@@ -40,6 +41,8 @@ export default function LaporanServicePage() {
           { key: "counter_color_akhir", label: "Counter Akhir (Warna)", type: "number", defaultValue: 0 },
           { key: "technician_name", label: "Nama Teknisi", type: "text", placeholder: "Teknisi pelaksana" },
           { key: "branch_name", label: "Cabang", type: "branch_name", required: true },
+          { key: "jam_masuk", label: "Jam Masuk", type: "time", placeholder: "09:00" },
+          { key: "jam_keluar", label: "Jam Keluar", type: "time", placeholder: "11:30" },
           { key: "issue", label: "Keluhan Awal", type: "textarea", colSpan: 2, placeholder: "Kerusakan yang dilaporkan" },
           { key: "action_taken", label: "Tindakan Perbaikan", type: "textarea", colSpan: 2, placeholder: "Langkah perbaikan yang dilakukan" },
           { key: "file_url", label: "Foto Laporan / SPK", type: "file" },
@@ -110,22 +113,32 @@ export default function LaporanServicePage() {
             },
           },
           {
-            key: "counter_color_display",
-            label: "Counter Warna",
+            key: "counter_color_awal",
+            label: "Counter Awal (Warna)",
             className: "text-right font-mono tabular-nums",
-            hideInExport: true,
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_color_awal || 0),
             render: (r) => {
               const cStart = Number(r.counter_color_awal || 0);
               const cEnd = Number(r.counter_color_akhir || 0);
-              if (cStart <= 0 && cEnd <= 0) {
-                return <span className="text-slate-400">-</span>;
-              }
+              if (cStart === 0 && cEnd === 0) return <span className="text-slate-400">-</span>;
+              return cStart.toLocaleString("id-ID");
+            },
+          },
+          {
+            key: "counter_color_akhir",
+            label: "Counter Akhir (Warna)",
+            className: "text-right font-mono tabular-nums",
+            numericExport: true,
+            csvValue: (r) => Number(r.counter_color_akhir || 0),
+            render: (r) => {
+              const cStart = Number(r.counter_color_awal || 0);
+              const cEnd = Number(r.counter_color_akhir || 0);
+              if (cStart === 0 && cEnd === 0) return <span className="text-slate-400">-</span>;
               const cDiff = Math.max(0, cEnd - cStart);
               return (
                 <div>
-                  <div className="font-semibold text-[#0B1F3A]">
-                    {cStart.toLocaleString("id-ID")} → {cEnd.toLocaleString("id-ID")}
-                  </div>
+                  <div className="font-semibold text-[#0B1F3A]">{cEnd.toLocaleString("id-ID")}</div>
                   {cDiff > 0 && (
                     <div className="text-[11px] text-indigo-700 font-semibold">
                       +{cDiff.toLocaleString("id-ID")} copy
@@ -134,20 +147,6 @@ export default function LaporanServicePage() {
                 </div>
               );
             },
-          },
-          {
-            key: "counter_color_awal",
-            label: "Counter Awal (Warna)",
-            exportOnly: true,
-            numericExport: true,
-            csvValue: (r) => Number(r.counter_color_awal || 0),
-          },
-          {
-            key: "counter_color_akhir",
-            label: "Counter Akhir (Warna)",
-            exportOnly: true,
-            numericExport: true,
-            csvValue: (r) => Number(r.counter_color_akhir || 0),
           },
           {
             key: "bw_usage",
@@ -183,6 +182,59 @@ export default function LaporanServicePage() {
             },
           },
           { key: "technician_name", label: "Teknisi" },
+          {
+            key: "jam_kerja_display",
+            label: "Jam Kerja",
+            hideInExport: true,
+            render: (r) => {
+              const startFmt = formatNormalizedTime(r.jam_masuk as string | number | null);
+              const endFmt = formatNormalizedTime(r.jam_keluar as string | number | null);
+              if (startFmt === "-" && endFmt === "-") {
+                return <span className="text-slate-400">-</span>;
+              }
+              const label = `${startFmt} - ${endFmt}`;
+              const dur = calculateDurationLabel(
+                r.jam_masuk as string | number | null,
+                r.jam_keluar as string | number | null
+              );
+              return (
+                <div>
+                  <div className="font-semibold text-[#0B1F3A] tabular-nums">{label}</div>
+                  {dur.label !== "-" && (
+                    <div
+                      className={`text-[11px] font-medium ${
+                        dur.isInvalid ? "text-rose-700" : "text-emerald-700"
+                      }`}
+                    >
+                      {dur.label}
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
+          {
+            key: "jam_masuk",
+            label: "Jam Masuk",
+            exportOnly: true,
+            csvValue: (r) => formatNormalizedTime(r.jam_masuk as string | number | null),
+          },
+          {
+            key: "jam_keluar",
+            label: "Jam Keluar",
+            exportOnly: true,
+            csvValue: (r) => formatNormalizedTime(r.jam_keluar as string | number | null),
+          },
+          {
+            key: "durasi_kerja",
+            label: "Durasi",
+            exportOnly: true,
+            csvValue: (r) =>
+              calculateDurationLabel(
+                r.jam_masuk as string | number | null,
+                r.jam_keluar as string | number | null
+              ).label,
+          },
           { key: "branch_name", label: "Cabang" },
           { key: "issue", label: "Keluhan", className: "max-w-[200px] whitespace-normal" },
           { key: "action_taken", label: "Tindakan", className: "max-w-[220px] whitespace-normal" },

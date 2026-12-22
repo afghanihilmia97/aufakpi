@@ -88,22 +88,32 @@ export default function LaporanPmPage() {
           },
         },
         {
-          key: "counter_color_display",
-          label: "Counter Warna",
+          key: "counter_color_awal",
+          label: "Counter Awal (Warna)",
           className: "text-right font-mono tabular-nums",
-          hideInExport: true,
+          numericExport: true,
+          csvValue: (r) => Number(r.counter_color_awal || 0),
           render: (r) => {
             const cStart = Number(r.counter_color_awal || 0);
             const cEnd = Number(r.counter_color_akhir || 0);
-            if (cStart <= 0 && cEnd <= 0) {
-              return <span className="text-slate-400">-</span>;
-            }
+            if (cStart === 0 && cEnd === 0) return <span className="text-slate-400">-</span>;
+            return cStart.toLocaleString("id-ID");
+          },
+        },
+        {
+          key: "counter_color_akhir",
+          label: "Counter Akhir (Warna)",
+          className: "text-right font-mono tabular-nums",
+          numericExport: true,
+          csvValue: (r) => Number(r.counter_color_akhir || 0),
+          render: (r) => {
+            const cStart = Number(r.counter_color_awal || 0);
+            const cEnd = Number(r.counter_color_akhir || 0);
+            if (cStart === 0 && cEnd === 0) return <span className="text-slate-400">-</span>;
             const cDiff = Math.max(0, cEnd - cStart);
             return (
               <div>
-                <div className="font-semibold text-[#0B1F3A]">
-                  {cStart.toLocaleString("id-ID")} → {cEnd.toLocaleString("id-ID")}
-                </div>
+                <div className="font-semibold text-[#0B1F3A]">{cEnd.toLocaleString("id-ID")}</div>
                 {cDiff > 0 && (
                   <div className="text-[11px] text-indigo-700 font-semibold">
                     +{cDiff.toLocaleString("id-ID")} copy
@@ -112,20 +122,6 @@ export default function LaporanPmPage() {
               </div>
             );
           },
-        },
-        {
-          key: "counter_color_awal",
-          label: "Counter Awal (Warna)",
-          exportOnly: true,
-          numericExport: true,
-          csvValue: (r) => Number(r.counter_color_awal || 0),
-        },
-        {
-          key: "counter_color_akhir",
-          label: "Counter Akhir (Warna)",
-          exportOnly: true,
-          numericExport: true,
-          csvValue: (r) => Number(r.counter_color_akhir || 0),
         },
         {
           key: "bw_usage",

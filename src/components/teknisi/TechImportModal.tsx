@@ -145,6 +145,8 @@ const KEY_ALIASES: Record<string, string[]> = {
   address: ["alamat", "alamat_pemasangan", "alamat_klien", "alamat_domisili", "alamat_kantor_cabang"],
   time_in: ["jam_masuk", "masuk", "jam_mulai", "start_time", "waktu_masuk"],
   time_out: ["jam_keluar", "keluar", "jam_selesai", "end_time", "waktu_keluar"],
+  jam_masuk: ["time_in", "masuk", "jam_mulai", "start_time", "waktu_masuk"],
+  jam_keluar: ["time_out", "keluar", "jam_selesai", "end_time", "waktu_keluar"],
 };
 
 export function TechImportModal({
@@ -207,6 +209,7 @@ export function TechImportModal({
     const sampleRow = importableFields.map((f) => {
       if (f.type === "branch_name" || f.type === "branch_id") return branches[0]?.name || "Jakarta";
       if (f.type === "date") return today;
+      if (f.type === "time") return f.key.includes("out") || f.key.includes("keluar") ? "10:30" : "09:00";
       if (f.type === "select") return f.options?.[0]?.value || "";
       if (f.type === "number") return f.defaultValue ?? 1;
       if (f.type === "checkbox") return "true";
@@ -328,7 +331,13 @@ export function TechImportModal({
             continue;
           }
 
-          if (f.type === "time" || f.key === "time_in" || f.key === "time_out") {
+          if (
+            f.type === "time" ||
+            f.key === "time_in" ||
+            f.key === "time_out" ||
+            f.key === "jam_masuk" ||
+            f.key === "jam_keluar"
+          ) {
             const normTime = normalizeTimeInputValue(rawVal as string | number | null | undefined);
             if (!normTime && f.required) {
               rowErrors.push(`${f.label} wajib diisi dengan format HH:mm`);

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
+import { calculateDurationLabel, formatNormalizedTime } from "@/lib/time-utils";
 
 export default function ServiceCallPage() {
   return (
@@ -14,6 +15,7 @@ export default function ServiceCallPage() {
       enableSpareParts={true}
       enableUserAssignment={true}
       enableStatusFilterAndSort={true}
+      enableExcelExport={true}
       fields={[
         { key: "tanggal", label: "Tanggal", type: "date", required: true },
         { key: "client_name", label: "Nama Klien", type: "text", required: true, placeholder: "Nama PT / customer" },
@@ -35,6 +37,8 @@ export default function ServiceCallPage() {
         { key: "contact", label: "Kontak Klien (WA/Telp)", type: "text", placeholder: "0812..." },
         { key: "technician_name", label: "Teknisi Ditugaskan", type: "text", placeholder: "Nama teknisi" },
         { key: "technician_wa", label: "WA Teknisi", type: "text", placeholder: "0812..." },
+        { key: "jam_masuk", label: "Jam Masuk", type: "time", placeholder: "09:00" },
+        { key: "jam_keluar", label: "Jam Keluar", type: "time", placeholder: "11:30" },
         { key: "address", label: "Alamat Klien", type: "text", placeholder: "Lokasi pengerjaan" },
         { key: "pembayaran_service", label: "Pembayaran Service", type: "text", placeholder: "Contoh: Rp 150.000 / Lunas / Transfer" },
         { key: "issue", label: "Keluhan / Kerusakan", type: "textarea", required: true, colSpan: 2, placeholder: "Contoh: Paper jam, hasil bergaris, error E000" },
@@ -55,6 +59,59 @@ export default function ServiceCallPage() {
         { key: "issue", label: "Keluhan", className: "max-w-[240px] whitespace-normal" },
         { key: "branch_name", label: "Cabang" },
         { key: "technician_name", label: "Teknisi", className: "font-semibold" },
+        {
+          key: "jam_kerja_display",
+          label: "Jam Kerja",
+          hideInExport: true,
+          render: (r) => {
+            const startFmt = formatNormalizedTime(r.jam_masuk as string | number | null);
+            const endFmt = formatNormalizedTime(r.jam_keluar as string | number | null);
+            if (startFmt === "-" && endFmt === "-") {
+              return <span className="text-slate-400">-</span>;
+            }
+            const label = `${startFmt} - ${endFmt}`;
+            const dur = calculateDurationLabel(
+              r.jam_masuk as string | number | null,
+              r.jam_keluar as string | number | null
+            );
+            return (
+              <div>
+                <div className="font-semibold text-[#0B1F3A] tabular-nums">{label}</div>
+                {dur.label !== "-" && (
+                  <div
+                    className={`text-[11px] font-medium ${
+                      dur.isInvalid ? "text-rose-700" : "text-emerald-700"
+                    }`}
+                  >
+                    {dur.label}
+                  </div>
+                )}
+              </div>
+            );
+          },
+        },
+        {
+          key: "jam_masuk",
+          label: "Jam Masuk",
+          exportOnly: true,
+          csvValue: (r) => formatNormalizedTime(r.jam_masuk as string | number | null),
+        },
+        {
+          key: "jam_keluar",
+          label: "Jam Keluar",
+          exportOnly: true,
+          csvValue: (r) => formatNormalizedTime(r.jam_keluar as string | number | null),
+        },
+        {
+          key: "durasi_kerja",
+          label: "Durasi",
+          exportOnly: true,
+          csvValue: (r) =>
+            calculateDurationLabel(
+              r.jam_masuk as string | number | null,
+              r.jam_keluar as string | number | null
+            ).label,
+        },
         { key: "contact", label: "Kontak Klien" },
         {
           key: "pembayaran_service",
