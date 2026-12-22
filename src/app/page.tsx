@@ -2,15 +2,12 @@ import Link from "next/link";
 import {
   ArrowRight,
   Building2,
+  CheckCircle2,
   FileCheck2,
-  FileText,
-  FolderArchive,
   KeyRound,
   Landmark,
   Lock,
-  Map as MapIcon,
-  Megaphone,
-  Percent,
+  MapPin,
   ShieldCheck,
   TrendingUp,
   UsersRound,
@@ -21,7 +18,6 @@ import type { UserRole } from "@/types/database";
 
 function getDashboardHrefByRole(role?: UserRole | null): string {
   switch (role) {
-    case "OWNER":
     case "SEKRETARIS_OWNER":
       return "/owner-assistant";
     case "HRD":
@@ -52,94 +48,100 @@ function getDashboardHrefByRole(role?: UserRole | null): string {
 
 const HERO_STATS = [
   {
-    value: "9 Modul Divisi",
-    subtitle: "Terintegrasi End-to-End",
+    value: "9 Divisi Terintegrasi",
+    subtitle:
+      "Sales, Marketing, Teknisi, AR, Finance, Administrasi & GA, Pajak, HRD & SDM, serta Regional 1 & 2",
   },
   {
-    value: "11 Cabang",
-    subtitle: "Operasional Nasional",
+    value: "11 Cabang • 2 Regional",
+    subtitle: "Regional 1 (3 cabang) dan Regional 2 (8 cabang) operasional nasional",
   },
   {
-    value: "2 Wilayah",
-    subtitle: "Executive Regional 1 & 2",
+    value: "2.170+ Unit Mesin Sewa",
+    subtitle: "Terkelola aktif dengan riwayat PM, service, dan counter BW & Warna",
   },
   {
-    value: "Real-time",
-    subtitle: "Monitoring & Notifikasi",
+    value: "Real-Time Sync",
+    subtitle: "Live GPS Tracking, WA Sales Inbox & Multi-Level Approval terpusat",
   },
 ];
 
-const ECOSYSTEM_DIVISIONS = [
+const FEATURE_PILLARS = [
   {
-    number: "01",
-    title: "Divisi Sales",
-    description:
-      "Pipeline prospek, Closing Mesin, Visit/Canvasing GPS, Asisten Sales & Ranking.",
-    icon: TrendingUp,
-  },
-  {
-    number: "02",
-    title: "Divisi Marketing",
-    description:
-      "Pengelola Web Acoid, WhatsApp Sales Live Inbox, Iklan Google Ads & Artikel Web.",
-    icon: Megaphone,
-  },
-  {
-    number: "03",
-    title: "Technical Operations",
-    description:
-      "Manajemen Mesin Sewa, Service Call (Copy Service), Laporan Service (Sewa), Laporan PM, Part & Distribusi Invoice.",
+    tag: "OPERASIONAL & ARMADA",
+    title: "Divisi Teknisi & Armada",
     icon: Wrench,
+    highlights: [
+      "Monitoring 2.170+ unit Mesin Sewa, Service Call, Laporan Service & PM dengan Counter BW & Warna + Jam Kerja Otomatis.",
+      "Data Kartu Pelanggan & Modal Histori Klien terintegrasi dengan Import/Export Excel & Cetak PDF.",
+      "Rekap Kunjungan Bulanan 1-31 dengan 11 metrik otomatis & highlight konsumen belum dikunjungi.",
+      "Live GPS Tracking peta real-time & halaman Status Lapangan mobile untuk teknisi.",
+    ],
   },
   {
-    number: "04",
-    title: "Account Receivable (AR)",
-    description:
-      "Kontrak & Billing Counter otomatis, Daftar Invoice, Cash-In & Monitoring Piutang Macet.",
-    icon: FileText,
+    tag: "PERTUMBUHAN & KOMERSIAL",
+    title: "Divisi Sales & Marketing",
+    icon: TrendingUp,
+    highlights: [
+      "Data Leads & Pipeline terpadu lengkap dengan Readiness Score, Timeline aktivitas, dan ranking performa.",
+      "Schedule Visit & Canvasing berbasis GPS serta pelaporan Closing & Sales Order PDF/Excel.",
+      "Perhitungan Batch Insentif Sales resmi lintas regional dan target bulanan.",
+      "WA Sales Live Inbox dengan Scan QR Code & Kode Pairing Fonnte langsung di dalam aplikasi.",
+    ],
   },
   {
-    number: "05",
-    title: "Finance & Cashflow",
-    description:
-      "Saldo Kas & Bank, Hutang Supplier (AP), Pencairan Claim/Payroll & Laporan Laba Rugi.",
+    tag: "FINANSIAL & KEPATUHAN",
+    title: "Keuangan, AR, Administrasi & Pajak",
     icon: Landmark,
+    highlights: [
+      "Analisa Piutang & Import Laporan AR otomatis, Kontrak Sewa, dan monitoring Piutang Macet.",
+      "Distribusi Invoice terintegrasi lintas divisi AR, Administrasi, dan Teknisi.",
+      "Pengelolaan Kas & Bank, Hutang Supplier (AP), serta pencairan Claim & Payroll Finance.",
+      "Modul Perpajakan lengkap untuk Faktur PPN Keluaran/Masukan, Bupot PPh 23, dan SPT.",
+    ],
   },
   {
-    number: "06",
-    title: "Administrasi & GA",
-    description:
-      "Proses PO, Surat Jalan & BAST, Penomoran Surat Resmi, Arsip Kontrak & Aset Cabang.",
-    icon: FolderArchive,
-  },
-  {
-    number: "07",
-    title: "Perpajakan (Tax)",
-    description:
-      "Faktur Pajak PPN Keluaran/Masukan, Monitoring Bupot PPh 23, SPT & Export Coretax.",
-    icon: Percent,
-  },
-  {
-    number: "08",
-    title: "HRD & SDM",
-    description:
-      "Data Karyawan lintas cabang, Absensi, Approval Cuti/Izin, Kontrak PKWT & Evaluasi KPI.",
+    tag: "SDM & TATA KELOLA",
+    title: "HRD, Absensi & Approval Terpusat",
     icon: UsersRound,
+    highlights: [
+      "Absensi Harian Selfie + GPS dengan aturan jam kerja 08:00-17:00 WIB dan rekap kehadiran otomatis.",
+      "Pengajuan Cuti Terpusat: alur 3 tahap lintas divisi & 4 tahap khusus Teknisi (Kepala Teknisi > Manager > Regional > HRD).",
+      "Tab Riwayat Cuti Tim Saya untuk memantau status cuti bawahan secara transparan.",
+      "Approval Center terpusat bagi Manager Divisi, Kepala Regional 1 & 2, dan HRD.",
+    ],
+  },
+];
+
+const REGIONAL_COVERAGE = [
+  {
+    region: "Regional 1",
+    countLabel: "3 Cabang Aktif",
+    description: "Cakupan operasional Jabodetabek dan wilayah penyangga utama.",
+    branches: ["Jakarta", "Tangerang", "Bogor"],
   },
   {
-    number: "09",
-    title: "Regional 1 & 2",
-    description:
-      "Ringkasan 12 KPI eksekutif lintas divisi (Omset, Laba Rugi, Leads, Closing & Armada) per wilayah.",
-    icon: MapIcon,
+    region: "Regional 2",
+    countLabel: "8 Cabang Aktif",
+    description: "Cakupan operasional Jawa Barat, Jawa Tengah, dan Jawa Timur.",
+    branches: [
+      "Bandung",
+      "Cikarang",
+      "Cirebon",
+      "Purwakarta",
+      "Purwokerto",
+      "Semarang",
+      "Solo",
+      "Surabaya",
+    ],
   },
 ];
 
 const SECURITY_FEATURES = [
   {
-    title: "Enkripsi & SSL",
+    title: "Enkripsi & HTTPS",
     description:
-      "Seluruh pertukaran data antara perangkat karyawan dan server dilindungi koneksi HTTPS terenkripsi.",
+      "Seluruh pertukaran data antara perangkat karyawan dan server cloud dilindungi koneksi HTTPS terenkripsi.",
     icon: Lock,
   },
   {
@@ -151,13 +153,13 @@ const SECURITY_FEATURES = [
   {
     title: "Audit Log Aktivitas",
     description:
-      "Setiap penambahan, perubahan, dan penghapusan data tercatat lengkap beserta aktor dan stempel waktu.",
+      "Setiap penambahan, perubahan, import, dan persetujuan data tercatat lengkap beserta aktor dan stempel waktu.",
     icon: FileCheck2,
   },
   {
-    title: "Otorisasi RBAC Multi-Divisi",
+    title: "RBAC Multi-Divisi & Cabang",
     description:
-      "Pemisahan hak akses ketat per peran dan cabang di seluruh 9 divisi dengan isolasi data otomatis.",
+      "Pemisahan hak akses ketat per peran dan isolasi data cabang otomatis di seluruh 9 divisi operasional.",
     icon: ShieldCheck,
   },
 ];
@@ -174,18 +176,19 @@ export default async function HomePage() {
   const ctaHref = isLoggedIn ? getDashboardHrefByRole(profile?.role) : "/login";
   const topButtonLabel = isLoggedIn ? "Buka Dashboard" : "Masuk (Login)";
   const heroButtonLabel = isLoggedIn ? "Buka Dashboard" : "Masuk ke Sistem (NIP)";
+  const currentYear = new Date().getFullYear();
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F5F7FA] text-[#0F1C2E] flex flex-col">
       {/* Top Corporate Bar */}
-      <div className="bg-[#0B1F3A] text-white border-b border-white/10">
+      <div className="bg-[#0F1C2E] text-white border-b border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between text-[11px] sm:text-xs tracking-wider">
           <div className="flex items-center gap-2 font-semibold uppercase">
-            <Building2 className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" aria-hidden="true" />
+            <Building2 className="w-3.5 h-3.5 text-[#00A8E8] shrink-0" aria-hidden="true" />
             <span>PT AUFA JAYA INDONESIA</span>
           </div>
           <span className="hidden sm:inline text-slate-300 font-medium">
-            Enterprise ERP Portal
+            Enterprise ERP &amp; Real-Time Operational Platform
           </span>
         </div>
       </div>
@@ -195,19 +198,20 @@ export default async function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link
             href="/"
-            className="flex items-center gap-3 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A] rounded-lg"
+            className="flex items-center gap-3 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A8E8] rounded-lg"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo-aufa.png"
-              alt="Aufa Jaya"
+              alt="Logo PT Aufa Jaya Indonesia"
               className="w-10 h-10 rounded-xl object-contain shrink-0"
             />
             <div className="min-w-0">
-              <p className="text-sm sm:text-base font-bold text-[#0B1F3A] leading-tight truncate">
+              <p className="text-sm sm:text-base font-bold text-[#0F1C2E] leading-tight truncate">
                 Aufa Jaya Management System
               </p>
-              <p className="text-[11px] text-slate-500 leading-tight truncate">
-                Enterprise ERP &amp; KPI Portal
+              <p className="text-[11px] text-slate-600 leading-tight truncate">
+                PT Aufa Jaya Indonesia | Cloud ERP
               </p>
             </div>
           </Link>
@@ -217,20 +221,20 @@ export default async function HomePage() {
             className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
           >
             <a
-              href="#tentang"
-              className="hover:text-[#0B1F3A] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A] rounded"
+              href="#fitur"
+              className="hover:text-[#0F1C2E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A8E8] rounded"
             >
-              Tentang
+              Modul &amp; Fitur
             </a>
             <a
-              href="#divisi"
-              className="hover:text-[#0B1F3A] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A] rounded"
+              href="#cabang"
+              className="hover:text-[#0F1C2E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A8E8] rounded"
             >
-              9 Divisi
+              11 Cabang
             </a>
             <a
               href="#keamanan"
-              className="hover:text-[#0B1F3A] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A] rounded"
+              className="hover:text-[#0F1C2E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A8E8] rounded"
             >
               Keamanan
             </a>
@@ -238,7 +242,7 @@ export default async function HomePage() {
 
           <Link
             href={ctaHref}
-            className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-semibold text-sm shadow-sm transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#D97706]"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#192F4D] text-white font-semibold text-sm shadow-xs transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#00A8E8]"
           >
             {topButtonLabel}
           </Link>
@@ -247,52 +251,52 @@ export default async function HomePage() {
 
       <main className="flex-1">
         {/* Hero Section */}
-        <section id="tentang" className="bg-white border-b border-slate-200/80">
+        <section className="bg-[#0F1C2E] text-white border-b border-slate-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-14 sm:pt-16 sm:pb-20 lg:pt-20 lg:pb-24">
             <div className="max-w-4xl mx-auto text-center space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F1F5F9] border border-slate-200 text-[#0B1F3A] text-xs font-semibold tracking-wide">
-                <span className="w-2 h-2 rounded-full bg-[#D97706]" aria-hidden="true" />
-                <span>PT Aufa Jaya Indonesia • Enterprise ERP System</span>
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-sky-200 text-xs font-semibold tracking-wide">
+                <span className="w-2 h-2 rounded-full bg-[#00A8E8]" aria-hidden="true" />
+                <span>PT Aufa Jaya Indonesia | Real-Time Cloud ERP</span>
               </div>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0B1F3A] tracking-tight leading-[1.15]">
-                Satu Platform Terpadu untuk Seluruh Operasional PT Aufa Jaya Indonesia
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-[1.15]">
+                Aufa Jaya Management System: Enterprise ERP &amp; Real-Time Operational Platform
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-3xl mx-auto">
-                Mengintegrasikan Sales, Marketing, Technical Operations, Account Receivable,
-                Finance, Administrasi &amp; GA, Perpajakan, HRD, hingga Monitoring Regional 1 &amp; 2
-                dalam satu sistem real-time.
+              <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-3xl mx-auto">
+                Satu platform terpadu untuk operasional PT Aufa Jaya Indonesia. Menghubungkan 9 divisi
+                dan 11 cabang nasional dalam satu alur kerja real-time, mulai dari penjualan, layanan
+                teknisi lapangan, keuangan, perpajakan, hingga SDM.
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <Link
                   href={ctaHref}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0B1F3A] hover:bg-[#122C52] text-white font-semibold text-sm sm:text-base shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0B1F3A]"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#00A8E8] hover:bg-[#38BDF8] text-[#0F1C2E] font-extrabold text-sm sm:text-base shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F1C2E] focus-visible:ring-[#00A8E8]"
                 >
                   <span>{heroButtonLabel}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <a
-                  href="#divisi"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F1F5F9] hover:bg-slate-200/80 text-[#0B1F3A] font-semibold text-sm sm:text-base transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0B1F3A]"
+                  href="#fitur"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold text-sm sm:text-base transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F1C2E] focus-visible:ring-[#00A8E8]"
                 >
-                  Jelajahi 9 Divisi
+                  Lihat Fitur Terbaru
                 </a>
               </div>
             </div>
 
-            {/* 4 Clean Stat Strip */}
-            <div className="mt-12 sm:mt-14 grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+            {/* 4 Accurate Operational Stats */}
+            <div className="mt-12 sm:mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
               {HERO_STATS.map((stat) => (
                 <div
                   key={stat.value}
-                  className="rounded-2xl bg-[#0B1F3A] text-white px-5 py-5 border border-slate-800 shadow-sm flex flex-col justify-between"
+                  className="rounded-2xl bg-white/5 border border-white/10 px-5 py-5 flex flex-col justify-between"
                 >
-                  <p className="text-lg sm:text-xl font-extrabold text-amber-400 tracking-tight">
+                  <p className="text-lg sm:text-xl font-extrabold text-[#00A8E8] tracking-tight">
                     {stat.value}
                   </p>
-                  <p className="text-xs sm:text-sm text-slate-300 font-medium mt-1.5">
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mt-2">
                     {stat.subtitle}
                   </p>
                 </div>
@@ -301,42 +305,50 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Section: Ekosistem 9 Divisi Terintegrasi */}
-        <section id="divisi" className="bg-[#F1F5F9] py-16 sm:py-20 border-b border-slate-200/80">
+        {/* Section: Grid Fitur Unggulan Terbaru */}
+        <section id="fitur" className="bg-[#F5F7FA] py-16 sm:py-20 border-b border-slate-200/80">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl mb-10 sm:mb-12">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#B45309]">
-                Arsitektur Modul Enterprise
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                Kapabilitas Sistem Live Terbaru
               </p>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F3A] mt-1.5 tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F1C2E] mt-1.5 tracking-tight">
                 Ekosistem 9 Divisi Terintegrasi
               </h2>
               <p className="text-sm sm:text-base text-slate-600 mt-2.5 leading-relaxed">
-                Setiap divisi beroperasi dalam ruang kerja khusus sesuai otorisasi akun, terhubung
-                langsung ke pelaporan manajemen dan monitoring eksekutif.
+                Seluruh modul operasional dirancang saling terhubung untuk mempercepat koordinasi
+                cabang, akurasi pelaporan counter mesin, dan ketepatan persetujuan berjenjang.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {ECOSYSTEM_DIVISIONS.map((div) => {
-                const Icon = div.icon;
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {FEATURE_PILLARS.map((pillar) => {
+                const Icon = pillar.icon;
                 return (
                   <article
-                    key={div.number}
-                    className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:border-[#0B1F3A]/30 hover:shadow-md transition-all flex flex-col"
+                    key={pillar.title}
+                    className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs hover:border-[#00A8E8]/60 transition-colors flex flex-col"
                   >
                     <div className="flex items-center justify-between gap-3 mb-4">
-                      <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-amber-400 flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#0F1C2E] text-[#00A8E8] flex items-center justify-center shrink-0">
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
-                      <span className="text-[11px] font-bold tracking-widest text-slate-400 uppercase tabular-nums">
-                        DIVISI {div.number}
+                      <span className="text-[11px] font-bold tracking-widest text-slate-500 uppercase">
+                        {pillar.tag}
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-[#0B1F3A]">{div.title}</h3>
-                    <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                      {div.description}
-                    </p>
+                    <h3 className="text-lg font-extrabold text-[#0F1C2E]">{pillar.title}</h3>
+                    <ul className="mt-3.5 space-y-2.5 text-sm text-slate-700 leading-relaxed">
+                      {pillar.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5">
+                          <CheckCircle2
+                            className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </article>
                 );
               })}
@@ -344,19 +356,71 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Section: Keamanan */}
-        <section id="keamanan" className="bg-white py-16 sm:py-20">
+        {/* Section: Cakupan Jaringan 11 Cabang */}
+        <section id="cabang" className="bg-white py-16 sm:py-20 border-b border-slate-200/80">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl mb-10 sm:mb-12">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#B45309]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                Jaringan Operasional Nasional
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F1C2E] mt-1.5 tracking-tight">
+                11 Cabang Aktif dalam 2 Wilayah Regional
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 mt-2.5 leading-relaxed">
+                Setiap cabang terisolasi otomatis berdasarkan hak akses pengguna dan teragregasi
+                real-time pada dashboard Kepala Regional 1 &amp; Regional 2.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {REGIONAL_COVERAGE.map((reg) => (
+                <div
+                  key={reg.region}
+                  className="rounded-2xl bg-[#F5F7FA] border border-slate-200 p-6 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-lg font-extrabold text-[#0F1C2E] flex items-center gap-2">
+                        <MapPin className="w-5 h-5 text-[#0284C7]" aria-hidden="true" />
+                        {reg.region}
+                      </h3>
+                      <span className="px-3 py-1 rounded-full bg-[#0F1C2E] text-[#00A8E8] text-xs font-bold">
+                        {reg.countLabel}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-600">{reg.description}</p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-200/80">
+                    {reg.branches.map((branch) => (
+                      <span
+                        key={branch}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F1C2E]"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00A8E8]" aria-hidden="true" />
+                        {branch}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section: Keamanan */}
+        <section id="keamanan" className="bg-[#F5F7FA] py-16 sm:py-20">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="max-w-3xl mb-10 sm:mb-12">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0284C7]">
                 Tata Kelola &amp; Perlindungan Data
               </p>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F3A] mt-1.5 tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F1C2E] mt-1.5 tracking-tight">
                 Keamanan Korporasi &amp; Audit Log
               </h2>
               <p className="text-sm sm:text-base text-slate-600 mt-2.5 leading-relaxed">
-                Dirancang untuk kebutuhan korporasi dengan pemisahan hak akses ketat dan jejak
-                audit penuh di setiap aktivitas pengguna.
+                Dirancang khusus untuk kebutuhan operasional korporasi dengan otorisasi peran ketat
+                dan jejak audit lengkap.
               </p>
             </div>
 
@@ -366,12 +430,12 @@ export default async function HomePage() {
                 return (
                   <div
                     key={item.title}
-                    className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-6 flex flex-col"
+                    className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col"
                   >
-                    <div className="w-11 h-11 rounded-xl bg-[#0B1F3A] text-amber-400 flex items-center justify-center mb-4">
+                    <div className="w-11 h-11 rounded-xl bg-[#0F1C2E] text-[#00A8E8] flex items-center justify-center mb-4">
                       <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
-                    <h3 className="text-base font-bold text-[#0B1F3A]">{item.title}</h3>
+                    <h3 className="text-base font-bold text-[#0F1C2E]">{item.title}</h3>
                     <p className="text-sm text-slate-600 mt-2 leading-relaxed">
                       {item.description}
                     </p>
@@ -383,24 +447,24 @@ export default async function HomePage() {
         </section>
 
         {/* Bottom CTA Banner */}
-        <section className="bg-[#F1F5F9] py-12 sm:py-16 border-t border-slate-200/80">
+        <section className="bg-white py-12 sm:py-16 border-t border-slate-200/80">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="rounded-2xl bg-[#0B1F3A] text-white px-6 py-10 sm:px-10 sm:py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-lg">
+            <div className="rounded-2xl bg-[#0F1C2E] text-white px-6 py-10 sm:px-10 sm:py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-lg">
               <div className="max-w-2xl">
-                <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#00A8E8]">
                   PT Aufa Jaya Indonesia
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
                   Akses Portal Karyawan Internal
                 </h2>
                 <p className="text-sm sm:text-base text-slate-300 mt-2 leading-relaxed">
-                  Gunakan NIP dan kata sandi resmi Anda untuk masuk ke ruang kerja divisi sesuai
-                  otorisasi akun.
+                  Gunakan NIP dan kata sandi resmi perusahaan untuk masuk ke ruang kerja divisi sesuai
+                  otorisasi akun Anda.
                 </p>
               </div>
               <Link
                 href={ctaHref}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-semibold text-sm sm:text-base shadow-sm transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F3A] focus-visible:ring-[#D97706]"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#00A8E8] hover:bg-[#38BDF8] text-[#0F1C2E] font-extrabold text-sm sm:text-base shadow-sm transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F1C2E] focus-visible:ring-[#00A8E8]"
               >
                 <span>{heroButtonLabel}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -410,21 +474,33 @@ export default async function HomePage() {
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm text-slate-500">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/logo-aufa.png"
-              alt="Aufa Jaya"
-              className="w-6 h-6 rounded-md object-contain"
-            />
-            <span className="font-semibold text-[#0B1F3A]">Aufa Jaya Management System</span>
+      {/* Official Corporate Footer */}
+      <footer className="bg-[#0F1C2E] text-slate-300 border-t border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-xs sm:text-sm">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-aufa.png"
+                alt="Logo PT Aufa Jaya Indonesia"
+                className="w-7 h-7 rounded-md object-contain bg-white p-0.5"
+              />
+              <span className="font-bold text-white text-sm">PT Aufa Jaya Indonesia</span>
+            </div>
+            <p className="text-slate-400 text-xs">
+              Jl. BCL Raya No. 8 Lemahabang, Cikarang Utara, Kab. Bekasi
+            </p>
           </div>
-          <p className="text-center sm:text-right">
-            &copy; 2026 PT Aufa Jaya Indonesia — Aufa Jaya Management System. Akses terbatas untuk
-            karyawan internal.
-          </p>
+
+          <div className="flex flex-col md:items-end gap-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold text-sky-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+              Role-Based Access Control • Real-Time Cloud ERP
+            </span>
+            <p className="text-xs text-slate-400">
+              &copy; {currentYear} PT Aufa Jaya Indonesia. Hak cipta dilindungi.
+            </p>
+          </div>
         </div>
       </footer>
     </div>
