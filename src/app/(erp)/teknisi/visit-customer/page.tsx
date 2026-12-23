@@ -8,7 +8,6 @@ import {
   Search,
   X,
   Download,
-  Calendar,
   Image as ImageIcon,
   CheckCircle2,
   AlertTriangle,
@@ -72,9 +71,44 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   DIBATALKAN: { label: "Dibatalkan", cls: "bg-slate-100 text-slate-600 border-slate-200" },
 };
 
-function getCurrentYm() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+function normalizeBranchToken(val: string | null | undefined): string {
+  return String(val || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^cabang\s+/i, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchesSelectedBranch(
+  machineBranch: string | null | undefined,
+  selectedBranchName: string,
+  branches: BranchItem[]
+): boolean {
+  if (!selectedBranchName.trim()) return false;
+  const rawMachine = String(machineBranch || "").trim().toLowerCase();
+  const normMachine = normalizeBranchToken(machineBranch);
+  const normSelected = normalizeBranchToken(selectedBranchName);
+  if (!normMachine || !normSelected) return false;
+  if (normMachine === normSelected) return true;
+
+  const branchObj = branches.find(
+    (b) =>
+      normalizeBranchToken(b.name) === normSelected ||
+      b.code.trim().toLowerCase() === normSelected
+  );
+  if (branchObj) {
+    const codeLower = branchObj.code.trim().toLowerCase();
+    if (
+      rawMachine === codeLower ||
+      normMachine === codeLower ||
+      rawMachine.includes(`(${codeLower})`)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export default function TeknisiVisitCustomerPage() {
@@ -98,6 +132,7 @@ export default function TeknisiVisitCustomerPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [rentalSearch, setRentalSearch] = useState("");
+  const machinesLoadedRef = React.useRef(false);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
@@ -127,6 +162,7 @@ export default function TeknisiVisitCustomerPage() {
       if (yearFilter) qs.set("year", yearFilter);
       if (monthFilter) qs.set("month", monthFilter);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
+      if (machinesLoadedRef.current) qs.set("includeMachines", "0");
       const res = await fetch(`/api/teknisi/visit-customer?${qs.toString()}`);
       const json = await res.json();
       if (!res.ok) {
@@ -135,13 +171,16 @@ export default function TeknisiVisitCustomerPage() {
         setVisits(json.data || []);
         const br: BranchItem[] = json.branches || [];
         setBranches(br);
-        setRentalMachines(json.rentalMachines || []);
+        if (Array.isArray(json.rentalMachines)) {
+          setRentalMachines(json.rentalMachines);
+          machinesLoadedRef.current = true;
+        }
         if (json.viewer) {
           setViewer(json.viewer);
           setForm((prev) => ({
             ...prev,
             visitor_name: prev.visitor_name || json.viewer.full_name || "",
-            branch_name: br.length === 1 ? br[0].name : prev.branch_name || br[0]?.name || "",
+            branch_name: br.length === 1 ? br[0].name : prev.branch_name || "",
           }));
         }
       }
@@ -179,6 +218,38 @@ export default function TeknisiVisitCustomerPage() {
 
   const pagination = useTablePagination(filtered, 20);
 
+  const branchFilteredMachines = useMemo(() => {
+    if (!form.branch_name) return [];
+    return rentalMachines.filter((m) =>
+      matchesSelectedBranch(m.branch_name, form.branch_name, branches)
+    );
+  }, [rentalMachines, form.branch_name, branches]);
+
+  const searchedBranchMachines = useMemo(() => {
+    const q = rentalSearch.trim().toLowerCase();
+    if (!q) return branchFilteredMachines.slice(0, 80);
+    return branchFilteredMachines
+      .filter((m) =>
+        `${m.client_pt} ${m.sn} ${m.machine_type} ${m.branch_name} ${m.address || ""}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 80);
+  }, [branchFilteredMachines, rentalSearch]);
+
+  function handleBranchChange(nextBranch: string) {
+    setRentalSearch("");
+    setForm((prev) => ({
+      ...prev,
+      branch_name: nextBranch,
+      rental_machine_id: "",
+      client_name: "",
+      machine_type: "",
+      sn: "",
+      location: "",
+    }));
+  }
+
   function resetForm() {
     setEditingId(null);
     setRentalSearch("");
@@ -186,7 +257,7 @@ export default function TeknisiVisitCustomerPage() {
       visit_date: todayIso,
       rental_machine_id: "",
       client_name: "",
-      branch_name: branches[0]?.name || "",
+      branch_name: branches.length === 1 ? branches[0].name : "",
       location: "",
       machine_type: "",
       sn: "",
@@ -430,63 +501,94 @@ export default function TeknisiVisitCustomerPage() {
             <button type="button" onClick={() => setShowForm(false)} className="p-1 cursor-pointer"><X className="w-4 h-4 text-slate-600" /></button>
           </div>
 
-          {/* Shortcut Pilih Customer dari Data Mesin Sewa */}
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+          {/* Langkah 1: Pilih Cabang -> Langkah 2: Pilih Customer dari Data Mesin Sewa */}
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="vc-rental-search" className="text-[11px] font-bold text-[#0B1F3A]">
-                Pilih Customer dari Data Mesin Sewa (Opsional, Auto-Fill)
-              </label>
-              <span className="text-[11px] text-slate-500">
-                {rentalMachines.length.toLocaleString("id-ID")} unit tersedia di wilayah Anda
+              <div className="text-xs font-bold text-[#0F1C2E]">
+                Pilih Cabang &amp; Customer dari Data Mesin Sewa (Auto-Fill)
+              </div>
+              <span className="text-[11px] font-semibold text-indigo-900 bg-white border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                {form.branch_name
+                  ? `${branchFilteredMachines.length.toLocaleString("id-ID")} unit tersedia di Cabang ${form.branch_name}`
+                  : "Pilih cabang terlebih dahulu"}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                id="vc-rental-search"
-                type="text"
-                value={rentalSearch}
-                onChange={(e) => setRentalSearch(e.target.value)}
-                placeholder="Cari Klien / PT, SN, Tipe Mesin, atau Lokasi..."
-                className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white"
-              />
+
+            {/* Langkah 1: Pilih Cabang */}
+            <div>
+              <label htmlFor="vc-branch-select" className="block text-[11px] font-bold text-[#0F1C2E] mb-1">
+                Langkah 1: Pilih Cabang *
+              </label>
               <select
-                aria-label="Pilih customer mesin sewa"
-                value={form.rental_machine_id}
-                onChange={(e) => {
-                  const mid = e.target.value;
-                  const picked = rentalMachines.find((m) => m.id === mid);
-                  if (!picked) {
-                    setForm((p) => ({ ...p, rental_machine_id: "" }));
-                    return;
-                  }
-                  setForm((p) => ({
-                    ...p,
-                    rental_machine_id: picked.id,
-                    client_name: picked.client_pt,
-                    branch_name: picked.branch_name,
-                    location: picked.address || p.location,
-                    machine_type: picked.machine_type,
-                    sn: picked.sn,
-                  }));
-                }}
-                className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white cursor-pointer"
+                id="vc-branch-select"
+                required
+                value={form.branch_name}
+                onChange={(e) => handleBranchChange(e.target.value)}
+                disabled={branches.length === 1}
+                className="w-full sm:max-w-sm px-3 py-2 rounded-xl border border-indigo-300 text-xs font-semibold bg-white text-[#0F1C2E] cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
               >
-                <option value="">-- Pilih Customer Mesin Sewa (atau isi manual) --</option>
-                {rentalMachines
-                  .filter((m) => {
-                    const q = rentalSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return `${m.client_pt} ${m.sn} ${m.machine_type} ${m.branch_name} ${m.address || ""}`
-                      .toLowerCase()
-                      .includes(q);
-                  })
-                  .slice(0, 60)
-                  .map((m) => (
+                {branches.length !== 1 && <option value="">-- Pilih Cabang --</option>}
+                {branches.map((b) => (
+                  <option key={b.id} value={b.name}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Langkah 2: Cari & Pilih Customer / PT sesuai Cabang */}
+            <div className="space-y-1.5">
+              <label htmlFor="vc-rental-search" className="block text-[11px] font-bold text-[#0F1C2E]">
+                Langkah 2: Cari &amp; Pilih Customer / PT (Database Mesin Sewa Cabang Terpilih)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  id="vc-rental-search"
+                  type="text"
+                  disabled={!form.branch_name}
+                  value={rentalSearch}
+                  onChange={(e) => setRentalSearch(e.target.value)}
+                  placeholder={
+                    form.branch_name
+                      ? `Cari Klien / PT, SN, atau Tipe Mesin di Cabang ${form.branch_name}...`
+                      : "-- Pilih Cabang terlebih dahulu --"
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                />
+                <select
+                  aria-label="Pilih customer mesin sewa"
+                  disabled={!form.branch_name}
+                  value={form.rental_machine_id}
+                  onChange={(e) => {
+                    const mid = e.target.value;
+                    const picked = branchFilteredMachines.find((m) => m.id === mid);
+                    if (!picked) {
+                      setForm((p) => ({ ...p, rental_machine_id: "" }));
+                      return;
+                    }
+                    setForm((p) => ({
+                      ...p,
+                      rental_machine_id: picked.id,
+                      client_name: picked.client_pt,
+                      location: picked.address || p.location,
+                      machine_type: picked.machine_type,
+                      sn: picked.sn,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-indigo-200 text-xs bg-white cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {form.branch_name
+                      ? `-- Pilih Customer Cabang ${form.branch_name} (atau isi manual di bawah) --`
+                      : "-- Pilih Cabang terlebih dahulu --"}
+                  </option>
+                  {searchedBranchMachines.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.client_pt} | {m.sn} ({m.machine_type} - {m.branch_name})
+                      {m.client_pt} | {m.sn} ({m.machine_type})
                     </option>
                   ))}
-              </select>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -497,16 +599,9 @@ export default function TeknisiVisitCustomerPage() {
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Klien / PT *</label>
-              <input type="text" required value={form.client_name} onChange={(e) => setForm({ ...form, client_name: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs" />
+              <input type="text" required value={form.client_name} onChange={(e) => setForm({ ...form, client_name: e.target.value })} placeholder="Otomatis terisi atau ketik manual" className="w-full px-3 py-2 rounded-xl border text-xs" />
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Cabang *</label>
-              <select required value={form.branch_name} onChange={(e) => setForm({ ...form, branch_name: e.target.value })} className="w-full px-3 py-2 rounded-xl border text-xs bg-white cursor-pointer">
-                <option value="">Pilih Cabang</option>
-                {branches.map((b) => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
-              </select>
-            </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Lokasi / Alamat</label>
               <input type="text" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Kawasan Industri / Alamat" className="w-full px-3 py-2 rounded-xl border text-xs" />
             </div>
@@ -694,6 +789,7 @@ export default function TeknisiVisitCustomerPage() {
                             type="button"
                             onClick={() => {
                               setEditingId(v.id);
+                              setRentalSearch("");
                               setForm({
                                 visit_date: v.visit_date,
                                 rental_machine_id: v.rental_machine_id || "",

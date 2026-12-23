@@ -90,13 +90,16 @@ export async function GET(request: Request) {
   const yearParam = (searchParams.get("year") || "").trim();
   const monthParam = (searchParams.get("month") || searchParams.get("period") || "").trim();
   const statusParam = (searchParams.get("status") || "ALL").trim();
+  const includeMachines = searchParams.get("includeMachines") !== "0";
 
   const scope = await getTechBranchScope(profile);
   const admin = getAdminSupabase();
 
   let visitsQuery = admin
     .from("tech_customer_visits")
-    .select("*")
+    .select(
+      "id, visit_date, rental_machine_id, client_name, branch_name, location, machine_type, sn, pic_name, pic_phone, visitor_name, visit_purpose, satisfaction_level, status, notes, photo_url, created_at"
+    )
     .order("visit_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(5000);
@@ -105,14 +108,41 @@ export async function GET(request: Request) {
     visitsQuery = visitsQuery.eq("status", statusParam);
   }
 
-  const [branchesRes, visitsRes, machinesRes] = await Promise.all([
-    admin.from("tech_branches").select("id, code, name, is_active").eq("is_active", true).order("name", { ascending: true }),
-    visitsQuery,
+  async function loadAllScopedMachines() {
+    if (!includeMachines) return [];
+    const list: {
+      id: string;
+      sn: string;
+      machine_type: string;
+      client_pt: string;
+      address: string | null;
+      branch_name: string;
+    }[] = [];
+    for (let from = 0; from < 10000; from += 1000) {
+      let mq = admin
+        .from("tech_rental_machines")
+        .select("id, sn, machine_type, client_pt, address, branch_name")
+        .order("client_pt", { ascending: true })
+        .range(from, from + 999);
+      if (!scope.unrestricted && scope.allowedBranchNames.length > 0) {
+        mq = mq.in("branch_name", scope.allowedBranchNames);
+      }
+      const { data: chunk, error: mErr } = await mq;
+      if (mErr || !chunk || chunk.length === 0) break;
+      list.push(...chunk);
+      if (chunk.length < 1000) break;
+    }
+    return list;
+  }
+
+  const [branchesRes, visitsRes, allMachines] = await Promise.all([
     admin
-      .from("tech_rental_machines")
-      .select("id, sn, machine_type, client_pt, address, branch_name")
-      .order("client_pt", { ascending: true })
-      .limit(5000),
+      .from("tech_branches")
+      .select("id, code, name, is_active")
+      .eq("is_active", true)
+      .order("name", { ascending: true }),
+    visitsQuery,
+    loadAllScopedMachines(),
   ]);
 
   if (visitsRes.error) return NextResponse.json({ error: visitsRes.error.message }, { status: 500 });
@@ -133,7 +163,7 @@ export async function GET(request: Request) {
     rows = rows.filter((r) => String(r.branch_name || "").trim().toLowerCase() === branchParam.toLowerCase());
   }
 
-  const rentalMachines = (machinesRes.data || []).filter((m) =>
+  const rentalMachines = allMachines.filter((m) =>
     scope.unrestricted ? true : isBranchNameAllowed(scope, m.branch_name)
   );
 
@@ -145,7 +175,7 @@ export async function GET(request: Request) {
       allowed_branches: scope.unrestricted ? null : scope.allowedBranchNames,
     },
     branches,
-    rentalMachines,
+    ...(includeMachines ? { rentalMachines } : {}),
     data: rows,
   });
 }
