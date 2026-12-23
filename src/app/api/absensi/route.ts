@@ -162,16 +162,19 @@ export async function GET(req: NextRequest) {
   const lastDay = y && m ? new Date(y, m, 0).getDate() : 31;
   const endMonth = `${monthParam}-${String(lastDay).padStart(2, "0")}`;
 
+  const attendanceCols =
+    "id, user_id, employee_name, employee_role, division, branch_name, attendance_date, work_mode, check_in_at, check_in_time, check_in_photo_url, check_in_lat, check_in_lng, check_in_address, check_out_at, check_out_time, check_out_photo_url, check_out_lat, check_out_lng, check_out_address, late_minutes, early_leave_minutes, status, notes, source";
+
   const [todayRes, historyRes, ctx] = await Promise.all([
     admin
       .from("employee_attendances")
-      .select("*")
+      .select(attendanceCols)
       .eq("user_id", profile.id)
       .eq("attendance_date", wib.dateStr)
       .maybeSingle(),
     admin
       .from("employee_attendances")
-      .select("*")
+      .select(attendanceCols)
       .eq("user_id", profile.id)
       .gte("attendance_date", startMonth)
       .lte("attendance_date", endMonth)
@@ -184,12 +187,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: todayRes.error.message }, { status: 500 });
   }
 
+  const stripBase64Photo = (row: Record<string, unknown> | null) => {
+    if (!row) return null;
+    const inB64 = typeof row.check_in_photo_url === "string" && row.check_in_photo_url.startsWith("data:image");
+    const outB64 = typeof row.check_out_photo_url === "string" && row.check_out_photo_url.startsWith("data:image");
+    if (!inB64 && !outB64) return row;
+    return {
+      ...row,
+      ...(inB64 ? { check_in_photo_url: null, has_photo_in: true } : {}),
+      ...(outB64 ? { check_out_photo_url: null, has_photo_out: true } : {}),
+    };
+  };
+
   return NextResponse.json({
     serverNowIso: wib.nowUtcIso,
     todayDate: wib.dateStr,
     serverWibTime: wib.timeStr,
-    todayRecord: todayRes.data || null,
-    history: historyRes.data || [],
+    todayRecord: stripBase64Photo(todayRes.data as unknown as Record<string, unknown> | null),
+    history: (historyRes.data || []).map((r) => stripBase64Photo(r as unknown as Record<string, unknown>)),
     profileInfo: {
       id: profile.id,
       full_name: profile.full_name,

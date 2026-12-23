@@ -111,25 +111,32 @@ export default function LiveTrackingMonitoringPage() {
     loadLocations(false);
   }, [loadLocations]);
 
-  // Supabase Realtime subscription + fallback polling 30 detik
+  // Supabase Realtime subscription (debounced) + fallback polling 60 detik hanya saat tab aktif
   useEffect(() => {
     const supabase = createClient();
+    let rtDebounce: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("tech-live-locations-monitor")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "tech_live_locations" },
         () => {
-          loadLocations(true);
+          if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+          if (rtDebounce) clearTimeout(rtDebounce);
+          rtDebounce = setTimeout(() => {
+            loadLocations(true);
+          }, 1500);
         }
       )
       .subscribe();
 
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       loadLocations(true);
-    }, 30000);
+    }, 60000);
 
     return () => {
+      if (rtDebounce) clearTimeout(rtDebounce);
       clearInterval(interval);
       supabase.removeChannel(channel);
     };

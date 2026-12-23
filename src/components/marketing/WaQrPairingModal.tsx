@@ -133,10 +133,11 @@ export default function WaQrPairingModal({
     fetchQr();
   }, [device, activeTab, connectedSuccess, fetchQr]);
 
-  // 20-second countdown auto-refresh for QR tab
+  // 20-second countdown auto-refresh for QR tab (paused when tab is hidden)
   useEffect(() => {
     if (!device || activeTab !== "qr" || connectedSuccess) return;
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       setCountdown((prev) => {
         if (prev <= 1) {
           fetchQr();
@@ -148,10 +149,11 @@ export default function WaQrPairingModal({
     return () => clearInterval(interval);
   }, [device, activeTab, connectedSuccess, fetchQr]);
 
-  // Auto-detect connection every 4 seconds while modal is open
+  // Auto-detect connection every 4 seconds while modal is open and tab is visible
   useEffect(() => {
     if (!device || connectedSuccess) return;
     const poll = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       try {
         const res = await fetch(
           `/api/marketing/wa-devices/status?device_id=${encodeURIComponent(device.id)}`,

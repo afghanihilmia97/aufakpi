@@ -60,8 +60,22 @@ export async function GET(request: Request) {
   const todayIso = getTodayIso();
 
   const [branchesRes, invoicesRes, paymentsRes, contractsRes] = await Promise.all([
-    admin.from("tech_branches").select("id, code, name, is_active").eq("is_active", true).order("name", { ascending: true }),
-    admin.from("ar_invoices").select("*").order("due_date", { ascending: true }).limit(10000),
+    summaryOnly
+      ? Promise.resolve({ data: [] as { id: string; code: string; name: string; is_active: boolean }[], error: null })
+      : admin.from("tech_branches").select("id, code, name, is_active").eq("is_active", true).order("name", { ascending: true }),
+    summaryOnly
+      ? admin
+          .from("ar_invoices")
+          .select("id, branch_name, total_amount, paid_amount, pph23_amount, due_date, status")
+          .order("due_date", { ascending: true })
+          .limit(10000)
+      : admin
+          .from("ar_invoices")
+          .select(
+            "id, invoice_number, contract_id, client_name, branch_name, category, billing_period, issue_date, due_date, subtotal, ppn_amount, total_amount, paid_amount, pph23_amount, faktur_pajak_no, status, paid_at"
+          )
+          .order("due_date", { ascending: true })
+          .limit(10000),
     summaryOnly
       ? Promise.resolve({ data: [], error: null })
       : admin.from("ar_payments").select("id, invoice_id, payment_date, amount, pph23_deducted").limit(10000),
@@ -90,7 +104,27 @@ export async function GET(request: Request) {
     return (branchName || "").trim().toLowerCase() === branchParam.toLowerCase();
   };
 
-  const scopedInvoices = (invoicesRes.data || [])
+  interface ArInvoiceRow {
+    id: string;
+    invoice_number?: string | null;
+    contract_id?: string | null;
+    client_name?: string | null;
+    branch_name?: string | null;
+    category?: string | null;
+    billing_period?: string | null;
+    issue_date?: string | null;
+    due_date?: string | null;
+    subtotal?: number | null;
+    ppn_amount?: number | null;
+    total_amount?: number | null;
+    paid_amount?: number | null;
+    pph23_amount?: number | null;
+    faktur_pajak_no?: string | null;
+    status?: string | null;
+    paid_at?: string | null;
+  }
+
+  const scopedInvoices = ((invoicesRes.data || []) as unknown as ArInvoiceRow[])
     .filter((inv) => matchBranch(inv.branch_name))
     .map((inv) => ({
       ...inv,
@@ -100,9 +134,10 @@ export async function GET(request: Request) {
   const badDebtInvoices = scopedInvoices.filter((inv) => inv.remaining_amount > 0 && inv.days_overdue > 60);
 
   if (summaryOnly) {
-    return NextResponse.json({
-      badDebtCount: badDebtInvoices.length,
-    });
+    return NextResponse.json(
+      { badDebtCount: badDebtInvoices.length },
+      { headers: { "Cache-Control": "private, max-age=60, stale-while-revalidate=120" } }
+    );
   }
 
   const contractPhoneById = new Map<string, { name: string | null; phone: string | null }>();

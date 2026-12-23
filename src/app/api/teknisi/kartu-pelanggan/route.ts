@@ -162,31 +162,34 @@ export async function GET(request: Request) {
   const machineId = (searchParams.get("machineId") || "").trim();
   const snParam = (searchParams.get("sn") || "").trim();
   const clientParam = (searchParams.get("client") || "").trim();
+  const includeMachines = searchParams.get("includeMachines") !== "0";
   const normClientParam = normalizeClient(clientParam);
 
   const scope = await getTechBranchScope(profile);
   const admin = getAdminSupabase();
 
-  // Muat seluruh mesin sewa + seluruh riwayat (PM, Service, Part, Manual) secara paralel sesuai isolasi cabang
+  // Muat seluruh mesin sewa + seluruh riwayat (PM, Service, Part, Manual) dengan kolom minimal (bukan SELECT *)
   const [machinesRes, techRes, pmRes, srvRes, partsRes, manualRes] = await Promise.all([
     fetchScopedRows(
       admin,
       "tech_rental_machines",
-      "*",
+      "id, sn, machine_type, category, client_pt, branch_name, no_bukti, keterangan",
       scope,
       [{ column: "client_pt", ascending: true }],
       10000
     ),
-    admin
-      .from("tech_technicians")
-      .select("name")
-      .eq("is_active", true)
-      .order("name", { ascending: true })
-      .limit(500),
+    includeMachines
+      ? admin
+          .from("tech_technicians")
+          .select("name")
+          .eq("is_active", true)
+          .order("name", { ascending: true })
+          .limit(500)
+      : Promise.resolve({ data: [] as { name: string }[], error: null }),
     fetchScopedRows(
       admin,
       "tech_pm_reports",
-      "*",
+      "id, tanggal, client_pt, machine_type, sn, counter_start, counter_end, counter_color_awal, counter_color_akhir, technician_name, time_in, time_out, branch_name, notes, created_at",
       scope,
       [{ column: "created_at", ascending: false }],
       10000
@@ -194,7 +197,7 @@ export async function GET(request: Request) {
     fetchScopedRows(
       admin,
       "tech_service_reports",
-      "*",
+      "id, report_date, client_name, machine_type, sn, counter_awal, counter_akhir, counter_color_awal, counter_color_akhir, jam_masuk, jam_keluar, issue, action_taken, technician_name, branch_name, created_at",
       scope,
       [
         { column: "report_date", ascending: false },
@@ -213,7 +216,7 @@ export async function GET(request: Request) {
     fetchScopedRows(
       admin,
       "tech_customer_card_entries",
-      "*",
+      "id, rental_machine_id, sn, client_pt, branch_name, entry_date, time_in, time_out, kerusakan, perbaikan, suku_cadang, status, counter_1, counter_2, counter_color_awal, counter_color_akhir, technician_name, created_at",
       scope,
       [
         { column: "entry_date", ascending: false },
@@ -527,9 +530,8 @@ export async function GET(request: Request) {
       full_name: profile.full_name,
       canDelete: profile.role !== "TEKNISI",
     },
-    machines: machinesWithCount,
+    ...(includeMachines ? { machines: machinesWithCount, technicians } : {}),
     clientMachines,
-    technicians,
     selectedMachine: selectedMachineWithCount,
     entries: merged,
     migrationRequired,

@@ -206,7 +206,7 @@ const operationalClaimsSchema = z.object({
 export const TECH_MODULES: Record<string, TechModuleConfig> = {
   branches: {
     table: "tech_branches",
-    select: "*",
+    select: "id, code, name, regional, address, pic, is_active",
     orderBy: [{ column: "name", ascending: true }],
     hasCreatedBy: false,
     managerOnlyWrite: true,
@@ -215,7 +215,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   technicians: {
     table: "tech_technicians",
-    select: "*, branch:branch_id(id, code, name)",
+    select: "id, name, join_date, employment_status, birth_date, phone, address, branch_id, is_active, created_at, branch:branch_id(id, code, name)",
     orderBy: [{ column: "name", ascending: true }],
     hasCreatedBy: false,
     managerOnlyWrite: true,
@@ -224,7 +224,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "rental-machines": {
     table: "tech_rental_machines",
-    select: "*",
+    select: "id, sn, machine_type, category, client_pt, address, branch_name, start_date, no_bukti, keterangan, created_at",
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
@@ -234,7 +234,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "machine-withdrawals": {
     table: "tech_machine_withdrawals",
-    select: "*",
+    select: "id, sn, machine_type, client_pt, address, branch_name, withdrawal_date, reason, created_at",
     orderBy: [
       { column: "withdrawal_date", ascending: false },
       { column: "created_at", ascending: false },
@@ -247,7 +247,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "part-replacements": {
     table: "tech_part_replacements",
-    select: "*",
+    select: "id, client_name, machine_type, sn, part_name, qty, counter_awal, counter_akhir, lifetime_part, damage_desc, status, branch_name, file_url, signature_url, created_at",
     orderBy: [{ column: "created_at", ascending: false }],
     hasCreatedBy: true,
     branchColumn: "branch_name",
@@ -257,7 +257,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "service-calls": {
     table: "tech_service_calls",
-    select: "*",
+    select: "id, tanggal, client_name, issue, machine_type, address, contact, technician_name, technician_wa, branch_name, jam_masuk, jam_keluar, status, pembayaran_service, keterangan, assigned_user_id, notify_assigned_user, created_at",
     orderBy: [
       { column: "tanggal", ascending: false },
       { column: "created_at", ascending: false },
@@ -270,7 +270,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "service-reports": {
     table: "tech_service_reports",
-    select: "*",
+    select: "id, report_date, client_name, machine_type, sn, counter_awal, counter_akhir, counter_color_awal, counter_color_akhir, jam_masuk, jam_keluar, issue, action_taken, technician_name, branch_name, file_url, signature_url, created_at",
     orderBy: [
       { column: "report_date", ascending: false },
       { column: "created_at", ascending: false },
@@ -283,7 +283,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "pm-reports": {
     table: "tech_pm_reports",
-    select: "*",
+    select: "id, tanggal, client_pt, machine_type, sn, counter_start, counter_end, counter_color_awal, counter_color_akhir, technician_name, time_in, time_out, branch_name, location, notes, file_url, signature_url, created_at",
     orderBy: [
       { column: "tanggal", ascending: false },
       { column: "created_at", ascending: false },
@@ -296,7 +296,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "overtime-logs": {
     table: "tech_overtime_logs",
-    select: "*",
+    select: "id, overtime_date, technician_name, branch_name, overtime_hours_label, day_type, duration_hours, rate_per_hour, total_amount, task_notes, status, created_by, created_at",
     orderBy: [
       { column: "overtime_date", ascending: false },
       { column: "created_at", ascending: false },
@@ -309,7 +309,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "operational-claims": {
     table: "tech_operational_claims",
-    select: "*",
+    select: "id, technician_name, branch_name, claim_type, contact, claim_date, amount, status, file_url, created_by, created_at",
     orderBy: [
       { column: "claim_date", ascending: false },
       { column: "created_at", ascending: false },

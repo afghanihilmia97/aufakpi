@@ -154,7 +154,10 @@ export default function StatusLapanganGpsPage() {
   // Timer 1 detik untuk durasi perjalanan live saat ON_THE_WAY
   useEffect(() => {
     if (current?.status !== "ON_THE_WAY") return;
-    const t = setInterval(() => setNowTick(Date.now()), 1000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      setNowTick(Date.now());
+    }, 1000);
     return () => clearInterval(t);
   }, [current?.status]);
 

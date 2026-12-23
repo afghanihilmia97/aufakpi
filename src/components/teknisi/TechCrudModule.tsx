@@ -221,6 +221,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [spareParts, setSpareParts] = useState<{ part_name: string; qty: string; notes: string }[]>([]);
+  const refsLoadedRef = React.useRef(false);
 
   const buildEmptyForm = (branchList: BranchOption[], selfTechName?: string) => {
     const obj: Record<string, unknown> = {};
@@ -287,15 +288,17 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       }
       const queryStr = qs.toString() ? `?${qs.toString()}` : "";
 
+      const shouldFetchRefs = !refsLoadedRef.current;
+
       const [dataRes, branchRes, assignRes, rentalRes] = await Promise.all([
         fetch(`/api/teknisi/${moduleSlug}${queryStr}`),
-        fetch("/api/teknisi/branches"),
-        enableUserAssignment ? fetch("/api/teknisi/users?assignable=1") : Promise.resolve(null),
-        enableRentalMachinePicker ? fetch("/api/teknisi/rental-machines") : Promise.resolve(null),
+        shouldFetchRefs ? fetch("/api/teknisi/branches") : Promise.resolve(null),
+        shouldFetchRefs && enableUserAssignment ? fetch("/api/teknisi/users?assignable=1") : Promise.resolve(null),
+        shouldFetchRefs && enableRentalMachinePicker ? fetch("/api/teknisi/rental-machines") : Promise.resolve(null),
       ]);
 
       const dataJson = await dataRes.json();
-      const branchJson = await branchRes.json();
+      const branchJson = branchRes ? await branchRes.json() : null;
       if (assignRes && assignRes.ok) {
         const assignJson = await assignRes.json();
         setAssignableUsers(assignJson.data || []);
@@ -309,11 +312,17 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         setErrorMsg(dataJson.error || "Gagal memuat data.");
       }
 
-      const loadedBranches: BranchOption[] = branchRes.ok ? branchJson.data || [] : [];
-      setBranches(loadedBranches);
+      const loadedBranches: BranchOption[] =
+        branchRes && branchRes.ok && branchJson ? branchJson.data || [] : branches;
+      if (branchRes && branchRes.ok && branchJson) {
+        setBranches(loadedBranches);
+      }
+      if (shouldFetchRefs) {
+        refsLoadedRef.current = true;
+      }
       setRows((dataJson.data || []) as T[]);
-      const resolvedRole = dataJson.viewer?.role || branchJson.viewer?.role || "";
-      const resolvedName = dataJson.viewer?.full_name || branchJson.viewer?.full_name || "";
+      const resolvedRole = dataJson.viewer?.role || branchJson?.viewer?.role || "";
+      const resolvedName = dataJson.viewer?.full_name || branchJson?.viewer?.full_name || "";
       if (resolvedRole) setViewerRole(resolvedRole);
       if (resolvedName) setViewerName(resolvedName);
 

@@ -209,7 +209,7 @@ export function ClientKartuPelangganModal({
     setLoading(true);
     setErrorMsg("");
     try {
-      const qs = new URLSearchParams({ client: currentTarget.clientName });
+      const qs = new URLSearchParams({ client: currentTarget.clientName, includeMachines: "0" });
       const res = await fetch(`/api/teknisi/kartu-pelanggan?${qs.toString()}`);
       const json = await res.json();
       if (!res.ok) {

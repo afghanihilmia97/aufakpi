@@ -92,10 +92,11 @@ export function NotificationBell({ userId }: { userId: string }) {
     }
     fetchNotifications(true);
 
-    // Fallback polling ringan setiap 30 detik
+    // Fallback polling ringan setiap 120 detik (hanya saat tab aktif; real-time ditangani Supabase Realtime)
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       fetchNotifications(false);
-    }, 30000);
+    }, 120000);
 
     // Supabase Realtime listener khusus user login
     const supabase = createClient();

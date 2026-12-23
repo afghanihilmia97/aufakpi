@@ -125,19 +125,23 @@ export default function KartuPelangganPage() {
     technician_name: "",
   });
 
-  async function loadMachinesAndCard(mId: string) {
+  async function loadMachinesAndCard(mId: string, forceReloadMachines = false) {
     setLoadingCard(true);
-    if (machines.length === 0) setLoadingMachines(true);
+    const needMachines = forceReloadMachines || machines.length === 0;
+    if (needMachines) setLoadingMachines(true);
     setErrorMsg("");
     try {
-      const qs = mId ? `?machineId=${encodeURIComponent(mId)}` : "";
+      const sp = new URLSearchParams();
+      if (mId) sp.set("machineId", mId);
+      if (!needMachines) sp.set("includeMachines", "0");
+      const qs = sp.toString() ? `?${sp.toString()}` : "";
       const res = await fetch(`/api/teknisi/kartu-pelanggan${qs}`);
       const json = await res.json();
       if (!res.ok) {
         setErrorMsg(json.error || "Gagal memuat data kartu pelanggan.");
       } else {
-        setMachines(json.machines || []);
-        setTechnicians(json.technicians || []);
+        if (Array.isArray(json.machines)) setMachines(json.machines);
+        if (Array.isArray(json.technicians)) setTechnicians(json.technicians);
         setViewer(json.viewer || null);
         setMigrationRequired(Boolean(json.migrationRequired));
         setSelectedMachine(mId ? json.selectedMachine || null : null);

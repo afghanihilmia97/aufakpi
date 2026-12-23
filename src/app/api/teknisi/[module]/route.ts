@@ -118,16 +118,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ modu
   // Khusus daftar cabang (/api/teknisi/branches): gunakan service role agar tidak terblokir RLS untuk role TEKNISI
   if (moduleSlug === "branches") {
     const adminDb = getServiceSupabase() || (await createServerSupabase());
-    let bQuery = adminDb.from("tech_branches").select("*").order("name", { ascending: true });
+    let bQuery = adminDb
+      .from("tech_branches")
+      .select("id, code, name, regional, address, pic, is_active")
+      .order("name", { ascending: true });
     if (!scope.unrestricted) {
       if (scope.allowedBranchIds.length === 0) {
-        return NextResponse.json({ data: [], viewer: viewerPayload });
+        return NextResponse.json(
+          { data: [], viewer: viewerPayload },
+          { headers: { "Cache-Control": "private, max-age=300, stale-while-revalidate=600" } }
+        );
       }
       bQuery = bQuery.in("id", scope.allowedBranchIds);
     }
     const { data: bData, error: bErr } = await bQuery;
     if (bErr) return NextResponse.json({ error: bErr.message }, { status: 500 });
-    return NextResponse.json({ data: bData || [], viewer: viewerPayload });
+    return NextResponse.json(
+      { data: bData || [], viewer: viewerPayload },
+      { headers: { "Cache-Control": "private, max-age=300, stale-while-revalidate=600" } }
+    );
   }
 
   // Jika user ter-scope wilayah tapi belum punya cabang terdaftar, kembalikan kosong
@@ -211,8 +220,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ modu
         )
       : clientScopedRows;
 
+  // Cegah kebocoran payload base64 (data:image/...) pada daftar tabel
+  const safeRows = finalRows.map((row) => {
+    const rec = row as Record<string, unknown>;
+    const hasBase64File = typeof rec.file_url === "string" && rec.file_url.startsWith("data:image");
+    const hasBase64Sig = typeof rec.signature_url === "string" && rec.signature_url.startsWith("data:image");
+    if (!hasBase64File && !hasBase64Sig) return rec;
+    return {
+      ...rec,
+      ...(hasBase64File ? { file_url: null, has_photo: true } : {}),
+      ...(hasBase64Sig ? { signature_url: null, has_signature: true } : {}),
+    };
+  });
+
   return NextResponse.json({
-    data: finalRows,
+    data: safeRows,
     viewer: viewerPayload,
   });
 }

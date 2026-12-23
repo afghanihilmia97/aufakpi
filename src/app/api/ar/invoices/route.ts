@@ -94,7 +94,14 @@ export async function GET(request: Request) {
 
   const [branchesRes, invoicesRes, contractsRes, nextInvoiceNumber] = await Promise.all([
     admin.from("tech_branches").select("id, code, name, is_active").eq("is_active", true).order("name", { ascending: true }),
-    admin.from("ar_invoices").select("*").order("issue_date", { ascending: false }).order("created_at", { ascending: false }).limit(5000),
+    admin
+      .from("ar_invoices")
+      .select(
+        "id, invoice_number, contract_id, pm_report_id, client_name, branch_name, category, billing_period, issue_date, due_date, subtotal, ppn_amount, total_amount, paid_amount, pph23_amount, faktur_pajak_no, faktur_pajak_file_url, status, paid_at, notes, created_at"
+      )
+      .order("issue_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(5000),
     admin.from("ar_contracts").select("id, client_name, branch_name, machine_type, sn, monthly_fee, top_days, pic_finance_name, pic_finance_phone, npwp").order("client_name", { ascending: true }).limit(5000),
     generateNextInvoiceNumber(admin, todayIso),
   ]);
