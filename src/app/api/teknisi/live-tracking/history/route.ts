@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSessionProfile, hasRole } from "@/lib/auth-server";
+
+export const dynamic = "force-dynamic";
 import { getTechBranchScope } from "@/lib/tech-branch-scope";
 import {
   REGIONAL_1_BRANCHES,
@@ -48,7 +50,9 @@ export async function GET(request: Request) {
   const admin = getAdminSupabase();
   const { data: logs, error } = await admin
     .from("tech_location_logs")
-    .select("*")
+    .select(
+      "id, user_id, technician_name, branch, event_type, status, latitude, longitude, speed_kmh, target_client_name, target_machine_sn, notes, recorded_at"
+    )
     .eq("user_id", targetUserId)
     .gte("recorded_at", startUtc)
     .lte("recorded_at", endUtc)
@@ -80,9 +84,17 @@ export async function GET(request: Request) {
     );
   }
 
-  return NextResponse.json({
-    date: dateIso,
-    user_id: targetUserId,
-    logs: scopedLogs,
-  });
+  const isPastDate = dateIso < getTodayWibIso();
+  return NextResponse.json(
+    {
+      date: dateIso,
+      user_id: targetUserId,
+      logs: scopedLogs,
+    },
+    {
+      headers: isPastDate
+        ? { "Cache-Control": "private, max-age=300, stale-while-revalidate=600" }
+        : { "Cache-Control": "no-store" },
+    }
+  );
 }

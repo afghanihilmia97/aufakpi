@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { LiveTrackingMap } from "@/components/teknisi/LiveTrackingMap";
+import { TechnicianTimelineView } from "@/components/teknisi/TechnicianTimelineView";
 import {
   formatRelativeTime,
   formatWibTime,
@@ -69,6 +70,7 @@ export default function LiveTrackingMonitoringPage() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"live" | "timeline">("live");
   const [routeDate, setRouteDate] = useState<string>(() => getTodayWibIso());
   const [routeLogs, setRouteLogs] = useState<LocationLogItem[]>([]);
   const [showRoutePanel, setShowRoutePanel] = useState(false);
@@ -111,8 +113,9 @@ export default function LiveTrackingMonitoringPage() {
     loadLocations(false);
   }, [loadLocations]);
 
-  // Supabase Realtime subscription (debounced) + fallback polling 60 detik hanya saat tab aktif
+  // Supabase Realtime subscription (debounced) + fallback polling 60 detik hanya saat Mode Peta Live & tab aktif
   useEffect(() => {
+    if (viewMode !== "live") return;
     const supabase = createClient();
     let rtDebounce: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
@@ -140,7 +143,7 @@ export default function LiveTrackingMonitoringPage() {
       clearInterval(interval);
       supabase.removeChannel(channel);
     };
-  }, [loadLocations]);
+  }, [loadLocations, viewMode]);
 
   const loadRouteHistory = useCallback(async (userId: string, dateIso: string) => {
     setLoadingRoute(true);
@@ -380,7 +383,43 @@ export default function LiveTrackingMonitoringPage() {
         </div>
       </div>
 
-      {/* 4 KPI Cards */}
+      {/* Switch Mode: Peta Live vs Linimasa Teknisi (Google Maps Style) */}
+      <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-200/80 border border-slate-200">
+        <button
+          type="button"
+          onClick={() => setViewMode("live")}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            viewMode === "live"
+              ? "bg-[#0F1C2E] text-white shadow-xs"
+              : "text-slate-700 hover:text-[#0F1C2E]"
+          }`}
+        >
+          <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+          Peta Live
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode("timeline")}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            viewMode === "timeline"
+              ? "bg-[#0F1C2E] text-white shadow-xs"
+              : "text-slate-700 hover:text-[#0F1C2E]"
+          }`}
+        >
+          <Route className="w-3.5 h-3.5" aria-hidden="true" />
+          Linimasa Teknisi (Google Maps Style)
+        </button>
+      </div>
+
+      {viewMode === "timeline" ? (
+        <TechnicianTimelineView
+          technicians={locations}
+          initialUserId={selectedUserId}
+          initialDate={routeDate}
+        />
+      ) : (
+        <>
+          {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="text-xs font-semibold text-slate-500">Total Teknisi Aktif</div>
@@ -643,12 +682,21 @@ export default function LiveTrackingMonitoringPage() {
 
                   <button
                     type="button"
+                    onClick={() => setViewMode("timeline")}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#00A8E8] text-[#0F1C2E] text-xs font-bold hover:bg-[#38BDF8] cursor-pointer"
+                  >
+                    <Route className="w-3.5 h-3.5" aria-hidden="true" />
+                    Linimasa / Rute
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => loadRouteHistory(selectedTech.user_id, routeDate)}
                     disabled={loadingRoute}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#192F4D] cursor-pointer disabled:opacity-50"
                   >
                     <Route className="w-3.5 h-3.5" aria-hidden="true" />
-                    {loadingRoute ? "Memuat..." : "Lihat Rute Hari Ini"}
+                    {loadingRoute ? "Memuat..." : "Rute Cepat"}
                   </button>
                 </div>
               </div>
@@ -747,6 +795,8 @@ export default function LiveTrackingMonitoringPage() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
