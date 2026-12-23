@@ -13,6 +13,7 @@ import {
 } from "@/components/teknisi/MonthPeriodFilter";
 import { invalidateCache } from "@/lib/client-cache";
 import { normalizeTimeInputValue } from "@/lib/time-utils";
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import { CounterBwColorPanel } from "@/components/teknisi/CounterBwColorPanel";
 
 const MODULE_DATE_KEYS: Record<string, string[]> = {
@@ -505,17 +506,20 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     setUploadingKey(fieldKey);
     setErrorMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setForm((prev) => ({ ...prev, [fieldKey]: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah file.");
-      }
-    } catch {
-      setErrorMsg("Gagal mengunggah file.");
+      const isSignature = fieldKey === "signature_url" && file.type === "image/png";
+      const publicUrl = await uploadFileDirectToSupabase(
+        file,
+        "transaction-proofs",
+        moduleSlug,
+        {
+          maxWidth: isSignature ? 800 : 1280,
+          quality: 0.72,
+          preserveTransparency: isSignature,
+        }
+      );
+      setForm((prev) => ({ ...prev, [fieldKey]: publicUrl }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah file.");
     } finally {
       setUploadingKey(null);
     }

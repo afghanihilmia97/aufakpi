@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -119,17 +121,10 @@ export default function ArPembayaranPage() {
     setUploading(true);
     setErrorMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setForm((p) => ({ ...p, proof_url: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah bukti transfer.");
-      }
-    } catch {
-      setErrorMsg("Gagal mengunggah bukti transfer.");
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "ar-pembayaran");
+      setForm((p) => ({ ...p, proof_url: url }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah bukti transfer.");
     } finally {
       setUploading(false);
     }

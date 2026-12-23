@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useState } from "react";
@@ -122,11 +124,10 @@ export default function AdministrasiSuratJalanPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) setForm((p) => ({ ...p, bast_file_url: json.url, status: "BAST_KEMBALI" }));
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "surat-jalan");
+      setForm((p) => ({ ...p, bast_file_url: url, status: "BAST_KEMBALI" }));
+    } catch {
+      // Abaikan error upload sementara
     } finally {
       setUploading(false);
     }

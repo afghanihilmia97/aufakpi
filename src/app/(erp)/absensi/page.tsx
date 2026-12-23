@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
@@ -383,17 +385,24 @@ export default function AbsensiHarianPage() {
         );
       }
 
-      const fd = new FormData();
-      fd.append("action", action);
-      fd.append("work_mode", workMode);
-      fd.append("notes", notes.trim());
-      if (gps) {
-        fd.append("lat", String(gps.lat));
-        fd.append("lng", String(gps.lng));
-      }
-      fd.append("photo", new File([photoBlob], `selfie-${action}.jpg`, { type: "image/jpeg" }));
+      const selfieFile = new File([photoBlob], `selfie-${action}.jpg`, { type: "image/jpeg" });
+      const photoUrl = await uploadFileDirectToSupabase(selfieFile, "attendance-photos", action, {
+        maxWidth: 1080,
+        quality: 0.72,
+      });
 
-      const res = await fetch("/api/absensi", { method: "POST", body: fd });
+      const res = await fetch("/api/absensi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          work_mode: workMode,
+          notes: notes.trim(),
+          lat: gps ? gps.lat : null,
+          lng: gps ? gps.lng : null,
+          photo_url: photoUrl,
+        }),
+      });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Gagal menyimpan absensi");
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -315,12 +317,14 @@ export default function PipelinePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const json = await res.json();
-    setUploading(false);
-    if (res.ok && json.url) setForm({ ...form, proof_url: json.url });
+    try {
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "pipeline");
+      setForm((prev) => ({ ...prev, proof_url: url }));
+    } catch {
+      // Abaikan error upload sementara
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {

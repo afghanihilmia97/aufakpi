@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { Share2, ExternalLink, Image as ImageIcon, X } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
@@ -131,15 +133,13 @@ export default function MediaSosialPage() {
     if (!file) return;
     setUploading(true);
     setStatusMsg("");
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const json = await res.json();
-    setUploading(false);
-    if (res.ok && json.url) {
-      setForm((prev) => ({ ...prev, proof_url: json.url }));
-    } else {
-      setStatusMsg(json.error || "Gagal mengunggah bukti screenshot.");
+    try {
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "media-sosial");
+      setForm((prev) => ({ ...prev, proof_url: url }));
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Gagal mengunggah bukti screenshot.");
+    } finally {
+      setUploading(false);
     }
   }
 

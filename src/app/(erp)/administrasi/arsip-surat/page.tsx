@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { FolderArchive, Plus, Search, X, ExternalLink } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
@@ -81,11 +83,10 @@ export default function AdministrasiArsipSuratPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) setForm((p) => ({ ...p, file_url: json.url }));
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "arsip-surat");
+      setForm((p) => ({ ...p, file_url: url }));
+    } catch {
+      // Abaikan error upload sementara
     } finally {
       setUploading(false);
     }

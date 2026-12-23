@@ -219,22 +219,46 @@ export async function POST(req: NextRequest) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const formData = await req.formData();
-  const action = String(formData.get("action") || "").trim() as "check_in" | "check_out";
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+  let action = "" as "check_in" | "check_out";
+  let workMode: "KANTOR" | "DINAS_LUAR" = "KANTOR";
+  let notesRaw = "";
+  let lat: number | null = null;
+  let lng: number | null = null;
+  let photoFile: File | null = null;
+  let directPhotoUrl = "";
+
+  if (contentType.includes("application/json")) {
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    action = String(body.action || "").trim() as "check_in" | "check_out";
+    const workModeRaw = String(body.work_mode || "KANTOR").trim().toUpperCase();
+    workMode = workModeRaw === "DINAS_LUAR" ? "DINAS_LUAR" : "KANTOR";
+    notesRaw = String(body.notes || "").trim().slice(0, 1000);
+    lat = body.lat !== undefined && body.lat !== null && !Number.isNaN(Number(body.lat)) ? Number(body.lat) : null;
+    lng = body.lng !== undefined && body.lng !== null && !Number.isNaN(Number(body.lng)) ? Number(body.lng) : null;
+    directPhotoUrl = String(body.photo_url || "").trim();
+  } else {
+    const formData = await req.formData();
+    action = String(formData.get("action") || "").trim() as "check_in" | "check_out";
+    const workModeRaw = String(formData.get("work_mode") || "KANTOR").trim().toUpperCase();
+    workMode = workModeRaw === "DINAS_LUAR" ? "DINAS_LUAR" : "KANTOR";
+    notesRaw = String(formData.get("notes") || "").trim().slice(0, 1000);
+    const latStr = String(formData.get("lat") || "").trim();
+    const lngStr = String(formData.get("lng") || "").trim();
+    lat = latStr !== "" && !Number.isNaN(Number(latStr)) ? Number(latStr) : null;
+    lng = lngStr !== "" && !Number.isNaN(Number(lngStr)) ? Number(lngStr) : null;
+    photoFile = formData.get("photo") as File | null;
+    directPhotoUrl = String(formData.get("photo_url") || "").trim();
+  }
+
   if (action !== "check_in" && action !== "check_out") {
     return NextResponse.json({ error: "Action absensi tidak valid (check_in / check_out)." }, { status: 400 });
   }
 
-  const workModeRaw = String(formData.get("work_mode") || "KANTOR").trim().toUpperCase();
-  const workMode: "KANTOR" | "DINAS_LUAR" = workModeRaw === "DINAS_LUAR" ? "DINAS_LUAR" : "KANTOR";
-  const notesRaw = String(formData.get("notes") || "").trim().slice(0, 1000);
-  const latStr = String(formData.get("lat") || "").trim();
-  const lngStr = String(formData.get("lng") || "").trim();
-  const lat = latStr !== "" && !Number.isNaN(Number(latStr)) ? Number(latStr) : null;
-  const lng = lngStr !== "" && !Number.isNaN(Number(lngStr)) ? Number(lngStr) : null;
-  const photoFile = formData.get("photo") as File | null;
+  const hasValidDirectUrl =
+    directPhotoUrl.startsWith("https://") && !directPhotoUrl.startsWith("data:image");
 
-  if (!photoFile || photoFile.size === 0) {
+  if (!hasValidDirectUrl && (!photoFile || photoFile.size === 0)) {
     return NextResponse.json({ error: "Foto selfie wajib diambil sebelum absen." }, { status: 400 });
   }
 
@@ -261,13 +285,17 @@ export async function POST(req: NextRequest) {
     }
 
     let photoUrl: string;
-    try {
-      photoUrl = await uploadAttendancePhoto(admin, photoFile, wib.dateStr, profile.id, "check_in");
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Gagal unggah foto selfie." },
-        { status: 500 }
-      );
+    if (hasValidDirectUrl) {
+      photoUrl = directPhotoUrl;
+    } else {
+      try {
+        photoUrl = await uploadAttendancePhoto(admin, photoFile!, wib.dateStr, profile.id, "check_in");
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Gagal unggah foto selfie." },
+          { status: 500 }
+        );
+      }
     }
 
     const ctx = await resolveUserContext(admin, profile);
@@ -381,13 +409,17 @@ export async function POST(req: NextRequest) {
   }
 
   let photoUrl: string;
-  try {
-    photoUrl = await uploadAttendancePhoto(admin, photoFile, wib.dateStr, profile.id, "check_out");
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal unggah foto selfie pulang." },
-      { status: 500 }
-    );
+  if (hasValidDirectUrl) {
+    photoUrl = directPhotoUrl;
+  } else {
+    try {
+      photoUrl = await uploadAttendancePhoto(admin, photoFile!, wib.dateStr, profile.id, "check_out");
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Gagal unggah foto selfie pulang." },
+        { status: 500 }
+      );
+    }
   }
 
   // Batas jam pulang 17:00 WIB (1020 menit)

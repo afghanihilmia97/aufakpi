@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import {
   UserCheck,
   Plus,
@@ -206,17 +207,10 @@ export default function TeknisiVisitCustomerPage() {
     setUploading(true);
     setErrorMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setForm((p) => ({ ...p, photo_url: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah foto dokumentasi.");
-      }
-    } catch {
-      setErrorMsg("Gagal mengunggah foto dokumentasi.");
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "visit-customer");
+      setForm((p) => ({ ...p, photo_url: url }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah foto dokumentasi.");
     } finally {
       setUploading(false);
     }

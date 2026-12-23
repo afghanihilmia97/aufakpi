@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useState } from "react";
 import {
   FileCheck,
@@ -176,12 +178,8 @@ export default function TaxPph23Page() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Upload gagal");
-      setForm((prev) => ({ ...prev, file_url: json.url, status: "DITERIMA" }));
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "tax-pph23");
+      setForm((prev) => ({ ...prev, file_url: url, status: "DITERIMA" }));
     } catch (err) {
       alert(err instanceof Error ? err.message : "Gagal upload PDF Bupot");
     } finally {

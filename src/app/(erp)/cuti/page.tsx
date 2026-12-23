@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarOff,
@@ -268,16 +270,11 @@ export default function CentralizedLeavePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    const fd = new FormData();
-    fd.append("file", file);
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setForm((p) => ({ ...p, attachment_url: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah lampiran.");
-      }
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "cuti");
+      setForm((p) => ({ ...p, attachment_url: url }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah lampiran.");
     } finally {
       setUploading(false);
     }

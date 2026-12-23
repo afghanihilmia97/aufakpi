@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarClock,
@@ -197,13 +199,11 @@ export default function HrdCutiPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    const fd = new FormData();
-    fd.append("file", file);
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) setCreateForm((p) => ({ ...p, attachment_url: json.url }));
-      else setError(json.error || "Gagal mengunggah lampiran.");
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "hrd-cuti");
+      setCreateForm((p) => ({ ...p, attachment_url: url }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengunggah lampiran.");
     } finally {
       setUploading(false);
     }

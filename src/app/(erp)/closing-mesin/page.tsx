@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -116,15 +118,13 @@ export default function ClosingMesinPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const json = await res.json();
-    setUploading(false);
-    if (res.ok && json.url) {
-      setProofUrl(json.url);
-    } else {
-      setStatus({ type: "error", msg: json.error || "Gagal mengunggah bukti." });
+    try {
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "closing-mesin");
+      setProofUrl(url);
+    } catch (err) {
+      setStatus({ type: "error", msg: err instanceof Error ? err.message : "Gagal mengunggah bukti." });
+    } finally {
+      setUploading(false);
     }
   }
 

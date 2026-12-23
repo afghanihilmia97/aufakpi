@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useState } from "react";
 import { FileOutput, Search, Upload, ExternalLink, Save, X, CheckCircle2 } from "lucide-react";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
@@ -87,12 +89,8 @@ export default function TaxPpnKeluaranPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Upload gagal");
-      setFileUrl(json.url);
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "tax-ppn-keluaran");
+      setFileUrl(url);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Gagal mengunggah PDF");
     } finally {

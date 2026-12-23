@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useState } from "react";
@@ -96,14 +98,15 @@ export default function FinancePencairanPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        if (target === "CLAIM") setClaimPayForm((p) => ({ ...p, proof_url: json.url }));
-        else setPayrollForm((p) => ({ ...p, proof_url: json.url }));
-      }
+      const url = await uploadFileDirectToSupabase(
+        file,
+        "transaction-proofs",
+        target === "CLAIM" ? "finance-claim" : "finance-payroll"
+      );
+      if (target === "CLAIM") setClaimPayForm((p) => ({ ...p, proof_url: url }));
+      else setPayrollForm((p) => ({ ...p, proof_url: url }));
+    } catch {
+      // Abaikan error upload sementara
     } finally {
       setUploading(false);
     }

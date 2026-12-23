@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import {
   Send,
   Plus,
@@ -262,17 +263,10 @@ export default function TeknisiDistribusiInvoicePage() {
     setUploading(true);
     setErrorMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) {
-        setHandoverForm((p) => ({ ...p, proof_photo_url: json.url }));
-      } else {
-        setErrorMsg(json.error || "Gagal mengunggah foto tanda terima.");
-      }
-    } catch {
-      setErrorMsg("Gagal mengunggah foto tanda terima.");
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "distribusi-invoice");
+      setHandoverForm((p) => ({ ...p, proof_photo_url: url }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah foto tanda terima.");
     } finally {
       setUploading(false);
     }

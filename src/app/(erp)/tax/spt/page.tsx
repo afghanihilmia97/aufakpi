@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Archive,
@@ -132,12 +134,8 @@ export default function TaxSptPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Upload gagal");
-      setForm((prev) => ({ ...prev, bpe_file_url: json.url }));
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "tax-spt");
+      setForm((prev) => ({ ...prev, bpe_file_url: url }));
     } catch (err) {
       alert(err instanceof Error ? err.message : "Gagal mengunggah BPE");
     } finally {

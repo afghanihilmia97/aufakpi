@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MapPin,
@@ -329,11 +331,10 @@ export default function ScheduleTugasVisitPage() {
     if (!file) return;
     setUploadingProof(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) setCheckinProofUrl(json.url);
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "visit-canvasing");
+      setCheckinProofUrl(url);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah foto bukti visit.");
     } finally {
       setUploadingProof(false);
     }

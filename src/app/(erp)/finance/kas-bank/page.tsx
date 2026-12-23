@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
+
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useEffect, useState } from "react";
@@ -113,14 +115,10 @@ export default function FinanceKasBankPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) setTxForm((p) => ({ ...p, proof_url: json.url }));
-      else setErrorMsg(json.error || "Gagal upload bukti.");
-    } catch {
-      setErrorMsg("Gagal upload bukti.");
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "finance-kas-bank");
+      setTxForm((p) => ({ ...p, proof_url: url }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal upload bukti.");
     } finally {
       setUploading(false);
     }
