@@ -1,0 +1,1192 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Award,
+  BarChart3,
+  CheckCircle2,
+  AlertTriangle,
+  SlidersHorizontal,
+  FileSpreadsheet,
+  FileDown,
+  Search,
+  Trophy,
+  Clock,
+  Info,
+  X,
+  Eye,
+  ShieldAlert,
+  Loader2,
+  Users,
+} from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ReferenceLine,
+  Cell,
+} from "recharts";
+import {
+  DEFAULT_TECH_KPI_TARGETS,
+  MONTH_OPTIONS,
+  getKpiMonthName,
+  type TechKpiGrade,
+  type TechKpiResponse,
+  type TechKpiRow,
+} from "@/lib/tech-kpi";
+import { exportTechKpiExcel, exportTechKpiPdf } from "@/lib/tech-kpi-export";
+
+const GRADE_STYLES: Record<
+  TechKpiGrade,
+  { badge: string; bar: string; hex: string; label: string }
+> = {
+  A: {
+    badge: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    bar: "bg-emerald-500",
+    hex: "#10B981",
+    label: "Sangat Baik",
+  },
+  B: {
+    badge: "bg-sky-100 text-sky-800 border-sky-200",
+    bar: "bg-[#00A8E8]",
+    hex: "#00A8E8",
+    label: "Baik",
+  },
+  C: {
+    badge: "bg-amber-100 text-amber-800 border-amber-200",
+    bar: "bg-amber-500",
+    hex: "#F59E0B",
+    label: "Cukup",
+  },
+  D: {
+    badge: "bg-rose-100 text-rose-800 border-rose-200",
+    bar: "bg-rose-500",
+    hex: "#EF4444",
+    label: "Perlu Pembinaan",
+  },
+};
+
+function fmtScore(val: number): string {
+  return val.toFixed(1).replace(".", ",");
+}
+
+function fmtNumber(val: number): string {
+  return new Intl.NumberFormat("id-ID").format(val);
+}
+
+function getCurrentWibMonthYear() {
+  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return {
+    month: now.getUTCMonth() + 1,
+    year: now.getUTCFullYear(),
+  };
+}
+
+export default function TechKpiPage() {
+  const initial = useMemo(() => getCurrentWibMonthYear(), []);
+  const [month, setMonth] = useState<number>(initial.month);
+  const [year, setYear] = useState<number>(initial.year);
+  const [branch, setBranch] = useState<string>("ALL");
+  const [gradeFilter, setGradeFilter] = useState<"ALL" | TechKpiGrade>("ALL");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const [data, setData] = useState<TechKpiResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [forbidden, setForbidden] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
+
+  // Detail modal
+  const [selectedRow, setSelectedRow] = useState<TechKpiRow | null>(null);
+
+  // Target & Weights modal
+  const [showTargetModal, setShowTargetModal] = useState<boolean>(false);
+  const [savingTargets, setSavingTargets] = useState<boolean>(false);
+  const [targetError, setTargetError] = useState<string>("");
+  const [targetSuccess, setTargetSuccess] = useState<string>("");
+  const [targetForm, setTargetForm] = useState({
+    target_pm_monthly: DEFAULT_TECH_KPI_TARGETS.target_pm_monthly,
+    target_service_monthly: DEFAULT_TECH_KPI_TARGETS.target_service_monthly,
+    weight_pm: DEFAULT_TECH_KPI_TARGETS.weight_pm,
+    weight_service: DEFAULT_TECH_KPI_TARGETS.weight_service,
+    weight_service_call: DEFAULT_TECH_KPI_TARGETS.weight_service_call,
+    weight_attendance: DEFAULT_TECH_KPI_TARGETS.weight_attendance,
+  });
+
+  const yearOptions = useMemo(() => {
+    const cur = initial.year;
+    return [cur - 2, cur - 1, cur, cur + 1];
+  }, [initial.year]);
+
+  const loadKpi = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    setForbidden(false);
+    try {
+      const qs = new URLSearchParams({
+        month: String(month),
+        year: String(year),
+        branch,
+      });
+      const res = await fetch(`/api/teknisi/kpi?${qs.toString()}`, {
+        cache: "no-store",
+      });
+      if (res.status === 403 || res.status === 401) {
+        setForbidden(true);
+        setLoading(false);
+        return;
+      }
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || "Gagal memuat data KPI teknisi.");
+      }
+      setData(json as TechKpiResponse);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Terjadi kesalahan.");
+    } finally {
+      setLoading(false);
+    }
+  }, [month, year, branch]);
+
+  useEffect(() => {
+    loadKpi();
+  }, [loadKpi]);
+
+  const filteredRows = useMemo(() => {
+    if (!data) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return data.rows.filter((r) => {
+      if (gradeFilter !== "ALL" && r.grade !== gradeFilter) return false;
+      if (q) {
+        const hitName = r.name.toLowerCase().includes(q);
+        const hitBranch = r.branch.toLowerCase().includes(q);
+        if (!hitName && !hitBranch) return false;
+      }
+      return true;
+    });
+  }, [data, gradeFilter, searchQuery]);
+
+  const chartData = useMemo(() => {
+    const limit = branch !== "ALL" ? 15 : 10;
+    return filteredRows.slice(0, limit).map((r) => ({
+      name: r.name.length > 20 ? `${r.name.slice(0, 19)}...` : r.name,
+      fullName: r.name,
+      branch: r.branch,
+      score: r.totalScore,
+      grade: r.grade,
+      pm: `${r.actualPm}/${r.targetPm}`,
+      service: `${r.actualService}/${r.targetService}`,
+    }));
+  }, [filteredRows, branch]);
+
+  const openTargetModal = () => {
+    const t = data?.targets || DEFAULT_TECH_KPI_TARGETS;
+    setTargetForm({
+      target_pm_monthly: t.target_pm_monthly,
+      target_service_monthly: t.target_service_monthly,
+      weight_pm: t.weight_pm,
+      weight_service: t.weight_service,
+      weight_service_call: t.weight_service_call,
+      weight_attendance: t.weight_attendance,
+    });
+    setTargetError("");
+    setTargetSuccess("");
+    setShowTargetModal(true);
+  };
+
+  const totalWeight =
+    Number(targetForm.weight_pm || 0) +
+    Number(targetForm.weight_service || 0) +
+    Number(targetForm.weight_service_call || 0) +
+    Number(targetForm.weight_attendance || 0);
+
+  const handleSaveTargets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (totalWeight !== 100) {
+      setTargetError("Total bobot harus tepat 100% sebelum disimpan.");
+      return;
+    }
+    setSavingTargets(true);
+    setTargetError("");
+    setTargetSuccess("");
+    try {
+      const res = await fetch("/api/teknisi/kpi/targets", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(targetForm),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || "Gagal menyimpan target KPI.");
+      }
+      setTargetSuccess("Target & bobot KPI berhasil diperbarui.");
+      await loadKpi();
+      setTimeout(() => {
+        setShowTargetModal(false);
+      }, 700);
+    } catch (err) {
+      setTargetError(err instanceof Error ? err.message : "Gagal menyimpan.");
+    } finally {
+      setSavingTargets(false);
+    }
+  };
+
+  const activeBranchLabel =
+    branch === "ALL"
+      ? data && data.allowedBranches.length === 1
+        ? data.allowedBranches[0]
+        : "Semua Cabang"
+      : branch;
+
+  const handleExportExcel = async () => {
+    if (!data || filteredRows.length === 0) return;
+    setExportingExcel(true);
+    try {
+      await exportTechKpiExcel({
+        month,
+        year,
+        branchLabel: activeBranchLabel,
+        targets: data.targets,
+        rows: filteredRows,
+        avgScore: data.summary.avgScore,
+      });
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handleExportPdf = () => {
+    if (!data || filteredRows.length === 0) return;
+    exportTechKpiPdf({
+      month,
+      year,
+      branchLabel: activeBranchLabel,
+      targets: data.targets,
+      rows: filteredRows,
+      avgScore: data.summary.avgScore,
+    });
+  };
+
+  if (forbidden) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <div className="bg-white border border-rose-200 rounded-2xl p-6 text-center shadow-sm">
+          <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-[#0F1C2E]">Akses Terbatas</h2>
+          <p className="text-sm text-slate-600 mt-1">
+            Halaman KPI Performa Teknisi hanya tersedia untuk Admin, Manager Teknisi, Kepala Teknisi, dan Kepala Regional.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const targets = data?.targets || DEFAULT_TECH_KPI_TARGETS;
+
+  return (
+    <div className="p-4 sm:p-6 space-y-5 bg-[#F5F7FA] min-h-screen">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[#0F1C2E] text-white flex items-center justify-center shrink-0">
+            <Award className="w-5 h-5 text-[#00A8E8]" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-[#0F1C2E] tracking-tight">
+              KPI Performa Teknisi
+            </h1>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Penilaian objektif performa teknisi berdasarkan realisasi PM, Service Sewa, Service Call, dan Kehadiran.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {data?.canEditTargets && (
+            <button
+              type="button"
+              onClick={openTargetModal}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] transition-colors shadow-sm"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#00A8E8]" />
+              Atur Target &amp; Bobot
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || exportingExcel || filteredRows.length === 0}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-sm"
+          >
+            {exportingExcel ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+            )}
+            Export Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={loading || filteredRows.length === 0}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-[#0F1C2E] text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 transition-colors"
+          >
+            <FileDown className="w-3.5 h-3.5 text-[#00A8E8]" />
+            Export PDF
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Summary KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+              Rata-rata Skor KPI Tim
+            </span>
+            <BarChart3 className="w-4 h-4 text-[#00A8E8]" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-2xl font-bold text-[#0F1C2E]">
+              {data ? fmtScore(data.summary.avgScore) : "-"}
+            </span>
+            <span className="text-xs font-medium text-slate-500">/ 100</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            {data ? `${data.summary.totalTechnicians} teknisi aktif` : "Memuat data..."} ({getKpiMonthName(month)} {year})
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+              Top Performer Bulan Ini
+            </span>
+            <Trophy className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="mt-2">
+            <p className="text-base font-bold text-[#0F1C2E] truncate">
+              {data?.summary.topPerformer?.name || "-"}
+            </p>
+            <div className="flex items-center gap-2 mt-1">
+              {data?.summary.topPerformer ? (
+                <>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                    {data.summary.topPerformer.branch}
+                  </span>
+                  <span className="text-xs font-bold text-emerald-700">
+                    Skor {fmtScore(data.summary.topPerformer.score)}
+                  </span>
+                </>
+              ) : (
+                <span className="text-xs text-slate-400">Belum ada data</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+              Mencapai Target (&gt;= 70)
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-emerald-700">
+              {data ? data.summary.achievedTargetCount : "-"}
+            </span>
+            <span className="text-xs text-slate-500">teknisi</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            {data && data.summary.totalTechnicians > 0
+              ? `${Math.round((data.summary.achievedTargetCount / data.summary.totalTechnicians) * 100)}% dari total tim (Grade A & B)`
+              : "Grade A & B"}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+              Perlu Pembinaan (&lt; 55)
+            </span>
+            <AlertTriangle className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-rose-600">
+              {data ? data.summary.needsCoachingCount : "-"}
+            </span>
+            <span className="text-xs text-slate-500">teknisi</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            Prioritas evaluasi 1-on-1 (Grade D)
+          </p>
+        </div>
+      </div>
+
+      {/* Active Target & Weight Strip */}
+      <div className="bg-[#0F1C2E] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <span className="font-semibold text-[#00A8E8] uppercase tracking-wider text-[11px]">
+            Parameter Aktif:
+          </span>
+          <span>
+            PM: <strong>{targets.target_pm_monthly}/bln</strong> ({targets.weight_pm}%)
+          </span>
+          <span>
+            Service Sewa: <strong>{targets.target_service_monthly}/bln</strong> ({targets.weight_service}%)
+          </span>
+          <span>
+            Service Call: <strong>{targets.weight_service_call}%</strong>
+          </span>
+          <span>
+            Kehadiran Tepat Waktu: <strong>{targets.weight_attendance}%</strong>
+          </span>
+        </div>
+        {targets.updated_by && (
+          <span className="text-[11px] text-slate-300">
+            Diperbarui oleh {targets.updated_by}
+          </span>
+        )}
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
+              Bulan
+            </label>
+            <select
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] bg-white focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+            >
+              {MONTH_OPTIONS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
+              Tahun
+            </label>
+            <select
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] bg-white focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+            >
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
+              Cabang
+            </label>
+            <select
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              disabled={(data?.allowedBranches.length ?? 0) <= 1}
+              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+            >
+              {(data?.allowedBranches.length ?? 0) > 1 && (
+                <option value="ALL">Semua Cabang ({data?.allowedBranches.length})</option>
+              )}
+              {(data?.allowedBranches || []).map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
+              Grade
+            </label>
+            <select
+              value={gradeFilter}
+              onChange={(e) => setGradeFilter(e.target.value as "ALL" | TechKpiGrade)}
+              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] bg-white focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+            >
+              <option value="ALL">Semua Grade</option>
+              <option value="A">Grade A (&gt;= 85)</option>
+              <option value="B">Grade B (70 - 84,9)</option>
+              <option value="C">Grade C (55 - 69,9)</option>
+              <option value="D">Grade D (&lt; 55)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
+              Cari Teknisi
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama teknisi..."
+                className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-4 py-3 text-sm">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Horizontal Bar Chart (Recharts) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-base font-bold text-[#0F1C2E]">
+              Grafik Skor KPI {branch !== "ALL" ? `Cabang ${branch}` : "Top 10 Teknisi"}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Garis putus-putus menunjukkan batas target Baik (70) dan Sangat Baik (85).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            {(["A", "B", "C", "D"] as TechKpiGrade[]).map((g) => (
+              <span key={g} className="inline-flex items-center gap-1.5 text-slate-600">
+                <span
+                  className="w-2.5 h-2.5 rounded-sm inline-block"
+                  style={{ backgroundColor: GRADE_STYLES[g].hex }}
+                />
+                Grade {g}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="h-64 flex items-center justify-center text-slate-400 text-sm gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Menghitung KPI teknisi...
+          </div>
+        ) : chartData.length === 0 ? (
+          <div className="h-48 flex flex-col items-center justify-center text-slate-400 text-sm">
+            <Users className="w-8 h-8 mb-2 opacity-40" />
+            Belum ada data teknisi untuk filter yang dipilih.
+          </div>
+        ) : (
+          <div style={{ height: Math.max(240, chartData.length * 36 + 40) }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={chartData}
+                layout="vertical"
+                margin={{ top: 8, right: 28, left: 10, bottom: 8 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                <XAxis
+                  type="number"
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: "#64748B" }}
+                  tickCount={6}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={145}
+                  tick={{ fontSize: 11, fill: "#0F1C2E", fontWeight: 600 }}
+                />
+                <RechartsTooltip
+                  cursor={{ fill: "#F1F5F9" }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || !payload.length) return null;
+                    const item = payload[0].payload as (typeof chartData)[number];
+                    return (
+                      <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-3 text-xs">
+                        <p className="font-bold text-[#0F1C2E]">{item.fullName}</p>
+                        <p className="text-slate-500 mb-1.5">Cabang {item.branch}</p>
+                        <p className="font-semibold text-[#0F1C2E]">
+                          Skor KPI: <span className="text-[#00A8E8]">{fmtScore(item.score)} / 100</span> (Grade {item.grade})
+                        </p>
+                        <p className="text-slate-600 mt-0.5">
+                          PM: {item.pm} | Service: {item.service}
+                        </p>
+                      </div>
+                    );
+                  }}
+                />
+                <ReferenceLine
+                  x={70}
+                  stroke="#00A8E8"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: "Target 70",
+                    position: "top",
+                    fill: "#00A8E8",
+                    fontSize: 10,
+                    fontWeight: 600,
+                  }}
+                />
+                <ReferenceLine
+                  x={85}
+                  stroke="#10B981"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: "85 (A)",
+                    position: "top",
+                    fill: "#10B981",
+                    fontSize: 10,
+                    fontWeight: 600,
+                  }}
+                />
+                <Bar dataKey="score" radius={[0, 6, 6, 0]} barSize={22}>
+                  {chartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={GRADE_STYLES[entry.grade].hex} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Ranking Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <h2 className="text-base font-bold text-[#0F1C2E]">
+            Ranking KPI Per Teknisi
+          </h2>
+          <span className="text-xs font-medium text-slate-500">
+            Menampilkan {filteredRows.length} teknisi
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-[#0F1C2E] text-white text-xs uppercase tracking-wider">
+              <tr>
+                <th className="px-4 py-3 text-center w-16">Rank</th>
+                <th className="px-4 py-3">Nama Teknisi &amp; Cabang</th>
+                <th className="px-4 py-3 text-center">Laporan PM</th>
+                <th className="px-4 py-3 text-center">Laporan Service</th>
+                <th className="px-4 py-3 text-center">Service Call Selesai</th>
+                <th className="px-4 py-3 text-center">Rata-rata Durasi</th>
+                <th className="px-4 py-3 text-center">Kehadiran</th>
+                <th className="px-4 py-3 w-40">Skor KPI</th>
+                <th className="px-4 py-3 text-center">Grade</th>
+                <th className="px-4 py-3 text-center w-24">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin inline-block mr-2" />
+                    Memuat ranking KPI teknisi...
+                  </td>
+                </tr>
+              ) : filteredRows.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                    Tidak ada teknisi yang sesuai dengan filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row) => {
+                  const gradeStyle = GRADE_STYLES[row.grade];
+                  return (
+                    <tr
+                      key={row.technicianId}
+                      onClick={() => setSelectedRow(row)}
+                      className="hover:bg-sky-50/40 cursor-pointer transition-colors"
+                    >
+                      <td className="px-4 py-3 text-center">
+                        {row.rank === 1 ? (
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-700 font-bold text-xs border border-amber-300">
+                            #1
+                          </span>
+                        ) : row.rank === 2 ? (
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300">
+                            #2
+                          </span>
+                        ) : row.rank === 3 ? (
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-orange-100 text-orange-800 font-bold text-xs border border-orange-300">
+                            #3
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-slate-500">
+                            {row.rank}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#0F1C2E]">{row.name}</p>
+                        <p className="text-xs text-slate-500">{row.branch}</p>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="font-semibold text-[#0F1C2E]">
+                          {row.actualPm}
+                        </span>
+                        <span className="text-xs text-slate-400"> / {row.targetPm}</span>
+                        {row.pmTotalCopy > 0 && (
+                          <p className="text-[11px] text-slate-500">
+                            {fmtNumber(row.pmTotalCopy)} copy
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="font-semibold text-[#0F1C2E]">
+                          {row.actualService}
+                        </span>
+                        <span className="text-xs text-slate-400"> / {row.targetService}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="font-semibold text-[#0F1C2E]">
+                          {row.completedCalls}
+                        </span>
+                        <span className="text-xs text-slate-400"> / {row.totalCalls}</span>
+                        <p className="text-[11px] text-slate-500">
+                          {Math.round(row.scoreCall)}%
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-center text-xs text-slate-700">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          {row.avgDurationLabel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {row.hasAttendanceData ? (
+                          <div>
+                            <span className="font-semibold text-[#0F1C2E] text-xs">
+                              {row.onTimeDays}/{row.attendanceDays} hr
+                            </span>
+                            <p className="text-[11px] text-slate-500">
+                              {Math.round(row.scoreAttendance)}% tepat waktu
+                            </p>
+                          </div>
+                        ) : (
+                          <span
+                            title="Belum ada data absensi harian pada bulan ini sehingga skor kehadiran dihitung 0."
+                            className="inline-flex items-center gap-1 text-xs text-slate-400 cursor-help"
+                          >
+                            - <Info className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-[#0F1C2E]">
+                            {fmtScore(row.totalScore)}
+                          </span>
+                          <span className="text-[10px] text-slate-400">/ 100</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${gradeStyle.bar}`}
+                            style={{ width: `${Math.min(100, row.totalScore)}%` }}
+                          />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${gradeStyle.badge}`}
+                        >
+                          {row.grade}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedRow(row);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0F1C2E] hover:text-white text-[#0F1C2E] text-xs font-semibold transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Detail
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal Detail KPI per Teknisi */}
+      {selectedRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedRow(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0F1C2E] text-white px-5 py-4 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] text-[#00A8E8] font-semibold uppercase tracking-wider">
+                  Rincian Evaluasi KPI ({getKpiMonthName(month)} {year})
+                </p>
+                <h3 className="text-lg font-bold mt-0.5">
+                  {selectedRow.name} ({selectedRow.branch})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRow(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {/* Total Score Header */}
+              <div className="flex flex-wrap items-center justify-between gap-4 bg-[#F5F7FA] rounded-xl p-4 border border-slate-200/80">
+                <div>
+                  <span className="text-xs text-slate-500 font-medium">
+                    Peringkat #{selectedRow.rank} | Total Kunjungan: {selectedRow.totalVisits}
+                  </span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-3xl font-extrabold text-[#0F1C2E]">
+                      {fmtScore(selectedRow.totalScore)}
+                    </span>
+                    <span className="text-sm text-slate-500">/ 100 poin</span>
+                  </div>
+                </div>
+                <span
+                  className={`px-3.5 py-1.5 rounded-xl text-sm font-bold border ${GRADE_STYLES[selectedRow.grade].badge}`}
+                >
+                  Grade {selectedRow.grade} ({selectedRow.gradeLabel})
+                </span>
+              </div>
+
+              {/* 4 Component Breakdown Cards */}
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  Komponen Perhitungan Skor
+                </h4>
+
+                {/* PM */}
+                <div className="border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0F1C2E] text-sm">
+                      1. Laporan PM (Bobot {targets.weight_pm}%)
+                    </span>
+                    <span className="font-bold text-[#00A8E8] text-sm">
+                      +{fmtScore(selectedRow.weightedPm)} poin
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Realisasi <strong>{selectedRow.actualPm}</strong> dari target{" "}
+                    <strong>{selectedRow.targetPm}</strong> PM (Skor komponen:{" "}
+                    {fmtScore(selectedRow.scorePm)} / 100).
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Rumus: min(100, ({selectedRow.actualPm} / {selectedRow.targetPm}) x 100) x {targets.weight_pm}% = {fmtScore(selectedRow.weightedPm)}
+                  </p>
+                  <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-4 text-[11px] text-slate-600">
+                    <span>Copy BW: <strong>{fmtNumber(selectedRow.pmBwCopy)}</strong></span>
+                    <span>Copy Warna: <strong>{fmtNumber(selectedRow.pmColorCopy)}</strong></span>
+                    <span>Total Copy: <strong>{fmtNumber(selectedRow.pmTotalCopy)}</strong></span>
+                  </div>
+                </div>
+
+                {/* Service Sewa */}
+                <div className="border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0F1C2E] text-sm">
+                      2. Laporan Service Sewa (Bobot {targets.weight_service}%)
+                    </span>
+                    <span className="font-bold text-[#00A8E8] text-sm">
+                      +{fmtScore(selectedRow.weightedService)} poin
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Realisasi <strong>{selectedRow.actualService}</strong> dari target{" "}
+                    <strong>{selectedRow.targetService}</strong> service (Skor komponen:{" "}
+                    {fmtScore(selectedRow.scoreService)} / 100).
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Rumus: min(100, ({selectedRow.actualService} / {selectedRow.targetService}) x 100) x {targets.weight_service}% = {fmtScore(selectedRow.weightedService)}
+                  </p>
+                </div>
+
+                {/* Service Call */}
+                <div className="border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0F1C2E] text-sm">
+                      3. Penyelesaian Service Call (Bobot {targets.weight_service_call}%)
+                    </span>
+                    <span className="font-bold text-[#00A8E8] text-sm">
+                      +{fmtScore(selectedRow.weightedCall)} poin
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {selectedRow.totalCalls > 0 ? (
+                      <>
+                        Tiket selesai <strong>{selectedRow.completedCalls}</strong> dari{" "}
+                        <strong>{selectedRow.totalCalls}</strong> tiket (Skor komponen:{" "}
+                        {fmtScore(selectedRow.scoreCall)} / 100).
+                      </>
+                    ) : (
+                      <>
+                        Tidak ada tiket Service Call yang tertunda bulan ini (otomatis skor 100 / 100).
+                      </>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Rumus: {fmtScore(selectedRow.scoreCall)} x {targets.weight_service_call}% = {fmtScore(selectedRow.weightedCall)}
+                  </p>
+                </div>
+
+                {/* Kehadiran */}
+                <div className="border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0F1C2E] text-sm">
+                      4. Kehadiran &amp; Ketepatan Waktu (Bobot {targets.weight_attendance}%)
+                    </span>
+                    <span className="font-bold text-[#00A8E8] text-sm">
+                      +{fmtScore(selectedRow.weightedAttendance)} poin
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {selectedRow.hasAttendanceData ? (
+                      <>
+                        Hadir <strong>{selectedRow.attendanceDays} hari</strong>, tepat waktu{" "}
+                        <strong>{selectedRow.onTimeDays} hari</strong>, terlambat{" "}
+                        <strong>{selectedRow.lateDays} hari</strong> (Skor komponen:{" "}
+                        {fmtScore(selectedRow.scoreAttendance)} / 100).
+                      </>
+                    ) : (
+                      <>
+                        Belum ada data absensi harian yang tercatat bulan ini (skor kehadiran 0).
+                      </>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Rumus: {fmtScore(selectedRow.scoreAttendance)} x {targets.weight_attendance}% = {fmtScore(selectedRow.weightedAttendance)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 rounded-xl px-4 py-3 text-xs text-slate-600 flex items-center justify-between">
+                <span>Rata-rata Durasi Pengerjaan (PM + Service)</span>
+                <strong className="text-[#0F1C2E]">{selectedRow.avgDurationLabel}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Atur Target & Bobot KPI */}
+      {showTargetModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowTargetModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0F1C2E] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <SlidersHorizontal className="w-4 h-4 text-[#00A8E8]" />
+                <h3 className="text-base font-bold">Atur Target &amp; Bobot KPI Teknisi</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTargetModal(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTargets} className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Target PM / Bulan
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    required
+                    value={targetForm.target_pm_monthly}
+                    onChange={(e) =>
+                      setTargetForm((f) => ({
+                        ...f,
+                        target_pm_monthly: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Target Service / Bulan
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    required
+                    value={targetForm.target_service_monthly}
+                    onChange={(e) =>
+                      setTargetForm((f) => ({
+                        ...f,
+                        target_service_monthly: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Bobot Penilaian (%)
+                  </span>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      totalWeight === 100
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-rose-100 text-rose-700"
+                    }`}
+                  >
+                    Total Bobot: {totalWeight}%
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Bobot Laporan PM (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={targetForm.weight_pm}
+                      onChange={(e) =>
+                        setTargetForm((f) => ({ ...f, weight_pm: Number(e.target.value) }))
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Bobot Laporan Service (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={targetForm.weight_service}
+                      onChange={(e) =>
+                        setTargetForm((f) => ({
+                          ...f,
+                          weight_service: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Bobot Service Call (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={targetForm.weight_service_call}
+                      onChange={(e) =>
+                        setTargetForm((f) => ({
+                          ...f,
+                          weight_service_call: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Bobot Kehadiran (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={targetForm.weight_attendance}
+                      onChange={(e) =>
+                        setTargetForm((f) => ({
+                          ...f,
+                          weight_attendance: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {targetError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl px-3 py-2">
+                  {targetError}
+                </div>
+              )}
+              {targetSuccess && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-xl px-3 py-2">
+                  {targetSuccess}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTargetModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTargets || totalWeight !== 100}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] disabled:opacity-50"
+                >
+                  {savingTargets && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Simpan Target &amp; Bobot
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

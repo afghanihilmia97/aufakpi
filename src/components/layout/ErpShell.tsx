@@ -167,6 +167,7 @@ const TECH_GROUPS: NavGroup[] = [
     title: "Analitik & Ringkasan",
     items: [
       { href: "/teknisi/dashboard", label: "Dashboard Utama", icon: Wrench, roles: TECH_LEAD_ROLES },
+      { href: "/teknisi/kpi-teknisi", label: "KPI Teknisi", icon: Award, roles: TECH_LEAD_ROLES },
     ],
   },
   {
@@ -348,6 +349,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_1"] },
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_1"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_1"] },
+      { href: "/teknisi/kpi-teknisi", label: "KPI Teknisi", icon: Award, roles: ["REGIONAL_1"] },
       { href: "/teknisi/live-tracking", label: "Live GPS Teknisi", icon: Navigation, roles: ["REGIONAL_1"], liveDot: true },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_1"] },
       { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_1"] },
@@ -361,6 +363,7 @@ const REGIONAL_GROUPS: NavGroup[] = [
       { href: "/regional/keuangan", label: "Keuangan & Omset", icon: Wallet, roles: ["REGIONAL_2"] },
       { href: "/regional/sales-marketing", label: "Sales & Marketing", icon: BarChart3, roles: ["REGIONAL_2"] },
       { href: "/regional/armada", label: "Armada & Teknisi", icon: Wrench, roles: ["REGIONAL_2"] },
+      { href: "/teknisi/kpi-teknisi", label: "KPI Teknisi", icon: Award, roles: ["REGIONAL_2"] },
       { href: "/teknisi/live-tracking", label: "Live GPS Teknisi", icon: Navigation, roles: ["REGIONAL_2"], liveDot: true },
       { href: "/regional/cabang-karyawan", label: "Cabang & Karyawan", icon: Building2, roles: ["REGIONAL_2"] },
       { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["REGIONAL_2"] },
