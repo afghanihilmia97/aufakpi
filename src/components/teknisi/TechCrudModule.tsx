@@ -15,6 +15,7 @@ import { invalidateCache } from "@/lib/client-cache";
 import { normalizeTimeInputValue } from "@/lib/time-utils";
 import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import { CounterBwColorPanel } from "@/components/teknisi/CounterBwColorPanel";
+import type { RentalDuplicateMatch } from "@/lib/rental-duplicate-check";
 
 const MODULE_DATE_KEYS: Record<string, string[]> = {
   "rental-machines": ["start_date", "created_at"],
@@ -224,6 +225,15 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [spareParts, setSpareParts] = useState<{ part_name: string; qty: string; notes: string }[]>([]);
   const refsLoadedRef = React.useRef(false);
 
+  // Real-time duplicate validation khusus Mesin Sewa (SN = hard block, No. Bukti = soft confirm)
+  const isRentalMachines = moduleSlug === "rental-machines";
+  const [duplicateSn, setDuplicateSn] = useState<RentalDuplicateMatch | null>(null);
+  const [duplicateNoBukti, setDuplicateNoBukti] = useState<RentalDuplicateMatch[]>([]);
+  const [totalNoBuktiMatches, setTotalNoBuktiMatches] = useState(0);
+  const [noBuktiConfirmOpen, setNoBuktiConfirmOpen] = useState(false);
+  const [noBuktiConfirmMatches, setNoBuktiConfirmMatches] = useState<RentalDuplicateMatch[]>([]);
+  const [noBuktiConfirmTotal, setNoBuktiConfirmTotal] = useState(0);
+
   const buildEmptyForm = (branchList: BranchOption[], selfTechName?: string) => {
     const obj: Record<string, unknown> = {};
     const today = new Date().toISOString().slice(0, 10);
@@ -262,6 +272,51 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     const t = setTimeout(() => setDebouncedSearch(search), 200);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    if (!isRentalMachines || !showForm) {
+      setDuplicateSn(null);
+      setDuplicateNoBukti([]);
+      setTotalNoBuktiMatches(0);
+      return;
+    }
+
+    const snVal = String(form.sn ?? "").trim();
+    const nbVal = String(form.no_bukti ?? "").trim();
+    if (!snVal && !nbVal) {
+      setDuplicateSn(null);
+      setDuplicateNoBukti([]);
+      setTotalNoBuktiMatches(0);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams();
+        if (snVal) qs.set("sn", snVal);
+        if (nbVal) qs.set("no_bukti", nbVal);
+        if (editingId) qs.set("exclude_id", editingId);
+
+        const res = await fetch(`/api/teknisi/mesin-sewa/check-duplicate?${qs.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        setDuplicateSn(json.duplicateSn || null);
+        setDuplicateNoBukti(Array.isArray(json.duplicateNoBukti) ? json.duplicateNoBukti : []);
+        setTotalNoBuktiMatches(Number(json.totalNoBuktiMatches || 0));
+      } catch {
+        // Ignore aborted or transient errors
+      }
+    }, 400);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isRentalMachines, showForm, form.sn, form.no_bukti, editingId]);
 
   useEffect(() => {
     if (!previewUrl) return;
@@ -525,8 +580,27 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitForm(confirmDuplicateNoBukti = false) {
+    if (isRentalMachines && duplicateSn) {
+      setErrorMsg(
+        `Serial Number ${duplicateSn.sn} sudah terdaftar di ${duplicateSn.client_pt} (Cabang ${duplicateSn.branch_name}).`
+      );
+      return;
+    }
+
+    const nbTrimmed = String(form.no_bukti ?? "").trim();
+    if (
+      isRentalMachines &&
+      !confirmDuplicateNoBukti &&
+      nbTrimmed &&
+      duplicateNoBukti.length > 0
+    ) {
+      setNoBuktiConfirmMatches(duplicateNoBukti);
+      setNoBuktiConfirmTotal(totalNoBuktiMatches || duplicateNoBukti.length);
+      setNoBuktiConfirmOpen(true);
+      return;
+    }
+
     setSaving(true);
     setErrorMsg("");
     setStatusMsg("");
@@ -558,6 +632,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         payload.auto_delete_rental = autoDeleteRental;
         if (selectedRentalId) payload.rental_machine_id = selectedRentalId;
       }
+      if (isRentalMachines && confirmDuplicateNoBukti) {
+        payload.confirm_duplicate_no_bukti = true;
+      }
 
       const method = editingId ? "PATCH" : "POST";
       const body = editingId ? { id: editingId, ...payload } : payload;
@@ -568,6 +645,22 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         body: JSON.stringify(body),
       });
       const json = await res.json();
+      if (res.status === 409 && isRentalMachines) {
+        if (json.code === "DUPLICATE_NO_BUKTI") {
+          const matches = Array.isArray(json.matches) ? (json.matches as RentalDuplicateMatch[]) : [];
+          setDuplicateNoBukti(matches);
+          setTotalNoBuktiMatches(Number(json.totalNoBuktiMatches || matches.length));
+          setNoBuktiConfirmMatches(matches);
+          setNoBuktiConfirmTotal(Number(json.totalNoBuktiMatches || matches.length));
+          setNoBuktiConfirmOpen(true);
+          return;
+        }
+        if (json.code === "DUPLICATE_SN" && json.duplicateSn) {
+          setDuplicateSn(json.duplicateSn as RentalDuplicateMatch);
+          setErrorMsg(json.error || "Serial Number sudah terdaftar.");
+          return;
+        }
+      }
       if (res.ok) {
         const validParts = enableSpareParts
           ? spareParts.filter((sp) => sp.part_name.trim().length > 0)
@@ -621,6 +714,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         setSelectedRentalId("");
         setRentalSearch("");
         setAutoDeleteRental(true);
+        setDuplicateSn(null);
+        setDuplicateNoBukti([]);
+        setTotalNoBuktiMatches(0);
+        setNoBuktiConfirmOpen(false);
         setForm(buildEmptyForm(branches, isTechnicianLocked ? viewerName : undefined));
         setSpareParts([]);
         setShowForm(false);
@@ -633,6 +730,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitForm(false);
   }
 
   async function quickPatch(id: string, patch: Record<string, unknown>, successText = "Status diperbarui.") {
@@ -1204,16 +1306,43 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                       </button>
                     </div>
                   ) : (
-                    <input
-                      id={id}
-                      type={f.type}
-                      step={f.step}
-                      required={f.required}
-                      placeholder={f.placeholder}
-                      value={String(form[f.key] ?? "")}
-                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border text-xs bg-white"
-                    />
+                    <div>
+                      <input
+                        id={id}
+                        type={f.type}
+                        step={f.step}
+                        required={f.required}
+                        placeholder={f.placeholder}
+                        value={String(form[f.key] ?? "")}
+                        onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs bg-white ${
+                          isRentalMachines && f.key === "sn" && duplicateSn
+                            ? "border-rose-500 ring-1 ring-rose-500/30 bg-rose-50/30"
+                            : isRentalMachines && f.key === "no_bukti" && duplicateNoBukti.length > 0
+                              ? "border-amber-400 bg-amber-50/30"
+                              : ""
+                        }`}
+                      />
+                      {isRentalMachines && f.key === "sn" && duplicateSn && (
+                        <p className="mt-1.5 text-[11px] font-semibold text-rose-600 flex items-start gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            SN ini sudah terdaftar pada {duplicateSn.client_pt} - Cabang {duplicateSn.branch_name}
+                          </span>
+                        </p>
+                      )}
+                      {isRentalMachines && f.key === "no_bukti" && duplicateNoBukti.length > 0 && (
+                        <div className="mt-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 px-2.5 py-2 text-[11px] leading-snug flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            Perhatian: No. Bukti <strong>{String(form.no_bukti ?? "").trim()}</strong> sudah dipakai pada{" "}
+                            <strong>{totalNoBuktiMatches || duplicateNoBukti.length}</strong> unit (contoh:{" "}
+                            {duplicateNoBukti[0].client_pt} - SN {duplicateNoBukti[0].sn}, Cabang{" "}
+                            {duplicateNoBukti[0].branch_name}). Pastikan ini memang 1 invoice untuk beberapa unit.
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -1481,7 +1610,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={saving || uploadingKey !== null || (hasNoAssignedBranch && hasBranchField)}
+              disabled={
+                saving ||
+                uploadingKey !== null ||
+                (hasNoAssignedBranch && hasBranchField) ||
+                (isRentalMachines && Boolean(duplicateSn))
+              }
               className="px-5 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#122C52] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             >
               {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "Simpan Data"}
@@ -1731,6 +1865,99 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           loadAll();
         }}
       />
+
+      {/* Modal Konfirmasi Duplikat No. Bukti (Mesin Sewa) */}
+      {isRentalMachines && noBuktiConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setNoBuktiConfirmOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi No. Bukti Sudah Terdaftar"
+        >
+          <div
+            className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-amber-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0F1C2E] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" aria-hidden="true" />
+                <h3 className="text-sm font-bold">No. Bukti / Invoice Sudah Terdaftar</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoBuktiConfirmOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                aria-label="Tutup modal konfirmasi"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-700 leading-relaxed">
+                No. Bukti <strong className="text-[#0F1C2E]">{String(form.no_bukti ?? "").trim()}</strong> sudah digunakan pada{" "}
+                <strong>{noBuktiConfirmTotal}</strong> unit mesin sewa berikut. Pastikan Anda memang ingin mendaftarkan unit tambahan dalam invoice / kontrak yang sama:
+              </p>
+
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-100 text-[#0F1C2E] font-semibold">
+                    <tr>
+                      <th className="px-3 py-2">Nama PT / Klien</th>
+                      <th className="px-3 py-2">Tipe Mesin</th>
+                      <th className="px-3 py-2">SN</th>
+                      <th className="px-3 py-2">Cabang</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {noBuktiConfirmMatches.map((m) => (
+                      <tr key={m.id} className="bg-white">
+                        <td className="px-3 py-2 font-medium text-[#0F1C2E]">{m.client_pt}</td>
+                        <td className="px-3 py-2 text-slate-700">{m.machine_type}</td>
+                        <td className="px-3 py-2 font-mono font-semibold text-[#0F1C2E]">{m.sn}</td>
+                        <td className="px-3 py-2 text-slate-600">{m.branch_name}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {noBuktiConfirmTotal > noBuktiConfirmMatches.length && (
+                  <div className="px-3 py-1.5 bg-slate-50 text-[11px] text-slate-500 border-t border-slate-100">
+                    Menampilkan {noBuktiConfirmMatches.length} dari {noBuktiConfirmTotal} unit yang memakai No. Bukti ini.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNoBuktiConfirmOpen(false);
+                    setTimeout(() => {
+                      const el = document.getElementById(`tech-${moduleSlug}-no_bukti`);
+                      if (el) el.focus();
+                    }, 50);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal / Perbaiki No. Bukti
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    setNoBuktiConfirmOpen(false);
+                    void submitForm(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] disabled:opacity-50 cursor-pointer"
+                >
+                  Ya, Tetap Simpan (Multi-Unit)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Preview File */}
       {previewUrl && (

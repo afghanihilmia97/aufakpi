@@ -5,6 +5,7 @@ import { getSessionProfile, hasRole, logAudit } from "@/lib/auth-server";
 import { TECH_MODULES } from "@/lib/teknisi-schemas";
 import { getTechBranchScope, isBranchIdAllowed, isBranchNameAllowed } from "@/lib/tech-branch-scope";
 import { matchesAnyYearMonth } from "@/lib/month-filter";
+import { checkRentalDuplicates } from "@/lib/rental-duplicate-check";
 import type { UserProfile, UserRole } from "@/types/database";
 
 const READ_ROLES: UserRole[] = ["ADMIN", "MANAGER_TEKNISI", "KEPALA_TEKNISI", "TEKNISI"];
@@ -261,6 +262,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mod
 
   const autoDeleteRental = body.auto_delete_rental !== false;
   const rentalMachineId = typeof body.rental_machine_id === "string" ? body.rental_machine_id.trim() : "";
+  const confirmDuplicateNoBukti = body.confirm_duplicate_no_bukti === true;
 
   const parsed = mod.createSchema.safeParse(body);
   if (!parsed.success) {
@@ -305,6 +307,35 @@ export async function POST(request: Request, { params }: { params: Promise<{ mod
   if (profile.role === "TEKNISI" && SELF_ONLY_TEKNISI_MODULES.has(moduleSlug)) {
     payload.technician_name = profile.full_name;
     payload.status = "Pending";
+  }
+
+  // Validasi duplikat Mesin Sewa: SN = hard block, No. Bukti = soft confirmation
+  if (moduleSlug === "rental-machines") {
+    const dup = await checkRentalDuplicates({
+      sn: payload.sn ? String(payload.sn) : null,
+      noBukti: payload.no_bukti ? String(payload.no_bukti) : null,
+    });
+    if (dup.duplicateSn) {
+      return NextResponse.json(
+        {
+          code: "DUPLICATE_SN",
+          error: `Serial Number ${dup.duplicateSn.sn} sudah terdaftar di ${dup.duplicateSn.client_pt} (Cabang ${dup.duplicateSn.branch_name}).`,
+          duplicateSn: dup.duplicateSn,
+        },
+        { status: 409 }
+      );
+    }
+    if (dup.duplicateNoBukti.length > 0 && !confirmDuplicateNoBukti) {
+      return NextResponse.json(
+        {
+          code: "DUPLICATE_NO_BUKTI",
+          error: `No. Bukti ${String(payload.no_bukti || "").trim()} sudah dipakai pada ${dup.totalNoBuktiMatches} unit lain.`,
+          matches: dup.duplicateNoBukti,
+          totalNoBuktiMatches: dup.totalNoBuktiMatches,
+        },
+        { status: 409 }
+      );
+    }
   }
 
   const supabase = await createServerSupabase();
@@ -412,12 +443,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ mo
 
   const id = typeof body.id === "string" ? body.id : "";
   if (!id) return NextResponse.json({ error: "ID wajib diisi." }, { status: 400 });
+  const confirmDuplicateNoBukti = body.confirm_duplicate_no_bukti === true;
 
   const rest = { ...body };
   delete rest.id;
   delete rest.total_amount;
   delete rest.created_at;
   delete rest.created_by;
+  delete rest.confirm_duplicate_no_bukti;
 
   const parsed = mod.updateSchema.safeParse(rest);
   if (!parsed.success) {
@@ -487,6 +520,40 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ mo
       updateData.lifetime_part = Number(effEnd) - Number(effStart);
     } else if (updateData.counter_awal !== undefined || updateData.counter_akhir !== undefined) {
       updateData.lifetime_part = null;
+    }
+  }
+
+  // Validasi duplikat Mesin Sewa saat Edit (exclude baris sendiri)
+  if (moduleSlug === "rental-machines") {
+    const existingRow = existing as Record<string, unknown>;
+    const effectiveSn = updateData.sn !== undefined ? updateData.sn : existingRow.sn;
+    const effectiveNoBukti =
+      updateData.no_bukti !== undefined ? updateData.no_bukti : existingRow.no_bukti;
+    const dup = await checkRentalDuplicates({
+      sn: effectiveSn ? String(effectiveSn) : null,
+      noBukti: effectiveNoBukti ? String(effectiveNoBukti) : null,
+      excludeId: id,
+    });
+    if (dup.duplicateSn) {
+      return NextResponse.json(
+        {
+          code: "DUPLICATE_SN",
+          error: `Serial Number ${dup.duplicateSn.sn} sudah terdaftar di ${dup.duplicateSn.client_pt} (Cabang ${dup.duplicateSn.branch_name}).`,
+          duplicateSn: dup.duplicateSn,
+        },
+        { status: 409 }
+      );
+    }
+    if (dup.duplicateNoBukti.length > 0 && !confirmDuplicateNoBukti) {
+      return NextResponse.json(
+        {
+          code: "DUPLICATE_NO_BUKTI",
+          error: `No. Bukti ${String(effectiveNoBukti || "").trim()} sudah dipakai pada ${dup.totalNoBuktiMatches} unit lain.`,
+          matches: dup.duplicateNoBukti,
+          totalNoBuktiMatches: dup.totalNoBuktiMatches,
+        },
+        { status: 409 }
+      );
     }
   }
 
