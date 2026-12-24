@@ -104,6 +104,8 @@ const machineWithdrawalsSchema = z.object({
   branch_name: z.string().trim().min(1, "Cabang wajib dipilih").max(120),
   withdrawal_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal tarik wajib YYYY-MM-DD"),
   reason: optStr(1000),
+  teknisi_name: optStr(160),
+  teknisi_id: optStr(120),
 });
 
 const partReplacementsSchema = z.object({
@@ -234,7 +236,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "machine-withdrawals": {
     table: "tech_machine_withdrawals",
-    select: "id, sn, machine_type, client_pt, address, branch_name, withdrawal_date, reason, created_at",
+    select: "id, sn, machine_type, client_pt, address, branch_name, withdrawal_date, reason, teknisi_name, teknisi_id, created_at",
     orderBy: [
       { column: "withdrawal_date", ascending: false },
       { column: "created_at", ascending: false },

@@ -19,6 +19,10 @@ import {
   Loader2,
   Users,
   RotateCcw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Truck,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -103,6 +107,7 @@ export default function TechKpiPage() {
   const [gradeFilter, setGradeFilter] = useState<"ALL" | TechKpiGrade>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [annualTableView, setAnnualTableView] = useState<"summary" | "matrix">("summary");
+  const [withdrawalsSort, setWithdrawalsSort] = useState<"none" | "desc" | "asc">("none");
 
   const [data, setData] = useState<TechKpiResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -203,6 +208,7 @@ export default function TechKpiPage() {
             serviceCallDone: acc.serviceCallDone + m.serviceCallDone,
             serviceCallTotal: acc.serviceCallTotal + m.serviceCallTotal,
             repeatCr: acc.repeatCr + m.repeatCr,
+            withdrawals: acc.withdrawals + (m.withdrawals || 0),
             attendanceDays: acc.attendanceDays + m.attendanceDays,
             onTimeDays: acc.onTimeDays + m.onTimeDays,
           }),
@@ -212,6 +218,7 @@ export default function TechKpiPage() {
             serviceCallDone: 0,
             serviceCallTotal: 0,
             repeatCr: 0,
+            withdrawals: 0,
             attendanceDays: 0,
             onTimeDays: 0,
           }
@@ -231,6 +238,7 @@ export default function TechKpiPage() {
             annualGradeLabel: selectedRow.gradeLabel,
             totals,
             monthlyBreakdown: selectedRow.monthlyBreakdown!,
+            withdrawalDetails: selectedRow.withdrawalDetails || [],
           },
         }));
       }
@@ -281,7 +289,7 @@ export default function TechKpiPage() {
   const filteredRows = useMemo(() => {
     if (!data) return [];
     const q = searchQuery.trim().toLowerCase();
-    return data.rows.filter((r) => {
+    const list = data.rows.filter((r) => {
       if (gradeFilter !== "ALL" && r.grade !== gradeFilter) return false;
       if (q) {
         const hitName = r.name.toLowerCase().includes(q);
@@ -290,7 +298,24 @@ export default function TechKpiPage() {
       }
       return true;
     });
-  }, [data, gradeFilter, searchQuery]);
+    if (withdrawalsSort === "desc") {
+      return [...list].sort((a, b) => {
+        if (b.withdrawalsCount !== a.withdrawalsCount) {
+          return b.withdrawalsCount - a.withdrawalsCount;
+        }
+        return a.rank - b.rank;
+      });
+    }
+    if (withdrawalsSort === "asc") {
+      return [...list].sort((a, b) => {
+        if (a.withdrawalsCount !== b.withdrawalsCount) {
+          return a.withdrawalsCount - b.withdrawalsCount;
+        }
+        return a.rank - b.rank;
+      });
+    }
+    return list;
+  }, [data, gradeFilter, searchQuery, withdrawalsSort]);
 
   const chartData = useMemo(() => {
     const limit = branch !== "ALL" ? 15 : 10;
@@ -1050,6 +1075,27 @@ export default function TechKpiPage() {
                 <th className="px-4 py-3 text-center">Laporan PM</th>
                 <th className="px-4 py-3 text-center">Laporan Service</th>
                 <th className="px-4 py-3 text-center">Service Call Selesai</th>
+                <th className="px-4 py-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWithdrawalsSort((prev) =>
+                        prev === "none" ? "desc" : prev === "desc" ? "asc" : "none"
+                      )
+                    }
+                    className="inline-flex items-center gap-1 hover:text-[#00A8E8] transition-colors cursor-pointer uppercase"
+                    title="Urutkan berdasarkan jumlah Tarik Mesin"
+                  >
+                    Tarik Mesin
+                    {withdrawalsSort === "desc" ? (
+                      <ArrowDown className="w-3.5 h-3.5 text-[#00A8E8]" />
+                    ) : withdrawalsSort === "asc" ? (
+                      <ArrowUp className="w-3.5 h-3.5 text-[#00A8E8]" />
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 opacity-60" />
+                    )}
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-center">CR Berulang</th>
                 <th className="px-4 py-3 text-center">Rata-rata Durasi</th>
                 <th className="px-4 py-3 text-center">Kehadiran</th>
@@ -1061,14 +1107,14 @@ export default function TechKpiPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={12} className="px-4 py-12 text-center text-slate-400">
                     <Loader2 className="w-5 h-5 animate-spin inline-block mr-2" />
                     Memuat ranking KPI teknisi...
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={12} className="px-4 py-12 text-center text-slate-400">
                     Tidak ada teknisi yang sesuai dengan filter.
                   </td>
                 </tr>
@@ -1138,6 +1184,17 @@ export default function TechKpiPage() {
                         <p className="text-[11px] text-slate-500">
                           {Math.round(row.scoreCall)}%
                         </p>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {row.withdrawalsCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-[#0F1C2E] border border-sky-200 whitespace-nowrap">
+                            {row.withdrawalsCount} unit
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
+                            0
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-center">
                         {row.repeatCrCount === 0 ? (
@@ -1433,6 +1490,7 @@ export default function TechKpiPage() {
                             <th className="px-3 py-2.5 text-center">PM</th>
                             <th className="px-3 py-2.5 text-center">Service (CR)</th>
                             <th className="px-3 py-2.5 text-center">Service Call</th>
+                            <th className="px-3 py-2.5 text-center">Tarik Mesin</th>
                             <th className="px-3 py-2.5 text-center">CR Berulang</th>
                             <th className="px-3 py-2.5 text-center">Kehadiran</th>
                             <th className="px-3 py-2.5 text-center">Skor KPI</th>
@@ -1452,6 +1510,15 @@ export default function TechKpiPage() {
                               <td className="px-3 py-2 text-center">{m.service}</td>
                               <td className="px-3 py-2 text-center">
                                 {m.serviceCallDone}/{m.serviceCallTotal}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                {m.withdrawals > 0 ? (
+                                  <span className="font-bold text-[#0F1C2E]">
+                                    {m.withdrawals}
+                                  </span>
+                                ) : (
+                                  "0"
+                                )}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 {m.repeatCr > 0 ? (
@@ -1500,6 +1567,9 @@ export default function TechKpiPage() {
                               {currentAnnualDetail.totals.serviceCallTotal}
                             </td>
                             <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.withdrawals} unit
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
                               {currentAnnualDetail.totals.repeatCr}x
                             </td>
                             <td className="px-3 py-2.5 text-center">
@@ -1522,6 +1592,52 @@ export default function TechKpiPage() {
                           </tr>
                         </tfoot>
                       </table>
+                    </div>
+
+                    {/* Daftar Detail Tarik Mesin Setahun */}
+                    <div className="rounded-xl border border-slate-200 p-4 bg-white space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F1C2E] uppercase tracking-wider">
+                          <Truck className="w-3.5 h-3.5 text-[#00A8E8]" />
+                          Detail Tarik Mesin Tahun {year} ({currentAnnualDetail.totals.withdrawals} unit)
+                        </span>
+                        <span className="text-[11px] text-slate-500">Metrik monitoring</span>
+                      </div>
+                      {currentAnnualDetail.withdrawalDetails &&
+                      currentAnnualDetail.withdrawalDetails.length > 0 ? (
+                        <div className="rounded-lg border border-slate-200 overflow-x-auto">
+                          <table className="w-full text-[11px] text-left">
+                            <thead className="bg-slate-100 text-[#0F1C2E] font-semibold">
+                              <tr>
+                                <th className="px-2.5 py-1.5">Tanggal Tarik</th>
+                                <th className="px-2.5 py-1.5">Serial Number</th>
+                                <th className="px-2.5 py-1.5">Tipe Mesin</th>
+                                <th className="px-2.5 py-1.5">Klien / PT</th>
+                                <th className="px-2.5 py-1.5">Cabang</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {currentAnnualDetail.withdrawalDetails.map((w) => (
+                                <tr key={w.id}>
+                                  <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-700">
+                                    {w.withdrawal_date}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 font-mono font-semibold text-[#0F1C2E]">
+                                    {w.sn}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-slate-700">{w.machine_type}</td>
+                                  <td className="px-2.5 py-1.5 text-slate-700">{w.client_pt}</td>
+                                  <td className="px-2.5 py-1.5 text-slate-600">{w.branch_name}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500">
+                          Belum ada penarikan mesin tercatat untuk teknisi ini pada tahun {year}.
+                        </p>
+                      )}
                     </div>
                   </>
                 ) : null}
@@ -1747,6 +1863,53 @@ export default function TechKpiPage() {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Monitoring Tarik Mesin (Informasional) */}
+              <div className="border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F1C2E] text-sm">
+                    <Truck className="w-4 h-4 text-[#00A8E8]" />
+                    Tarik Mesin (Monitoring)
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-[#0F1C2E] text-xs font-bold">
+                    {selectedRow.withdrawalsCount} unit
+                  </span>
+                </div>
+                {selectedRow.withdrawalDetails && selectedRow.withdrawalDetails.length > 0 ? (
+                  <div className="rounded-lg border border-slate-200 overflow-x-auto">
+                    <table className="w-full text-[11px] text-left">
+                      <thead className="bg-slate-100 text-[#0F1C2E] font-semibold">
+                        <tr>
+                          <th className="px-2.5 py-1.5">Tanggal Tarik</th>
+                          <th className="px-2.5 py-1.5">Serial Number</th>
+                          <th className="px-2.5 py-1.5">Tipe Mesin</th>
+                          <th className="px-2.5 py-1.5">Klien / PT</th>
+                          <th className="px-2.5 py-1.5">Cabang</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {selectedRow.withdrawalDetails.map((w) => (
+                          <tr key={w.id}>
+                            <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-700">
+                              {w.withdrawal_date}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono font-semibold text-[#0F1C2E]">
+                              {w.sn}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-slate-700">{w.machine_type}</td>
+                            <td className="px-2.5 py-1.5 text-slate-700">{w.client_pt}</td>
+                            <td className="px-2.5 py-1.5 text-slate-600">{w.branch_name}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Tidak ada penarikan mesin tercatat pada periode ini.
+                  </p>
+                )}
               </div>
 
               <div className="bg-slate-50 rounded-xl px-4 py-3 text-xs text-slate-600 flex items-center justify-between">

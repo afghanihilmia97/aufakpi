@@ -66,7 +66,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     },
   });
 
-  const totalCols = 13;
+  const totalCols = 14;
 
   ws.mergeCells(1, 1, 1, totalCols);
   const c1 = ws.getCell(1, 1);
@@ -101,6 +101,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     "Total Copy PM",
     isAnnual ? "Total Service (Thn)" : "Laporan Service",
     "Service Call Selesai",
+    "Tarik Mesin",
     "CR Berulang",
     "Skor CR Berulang",
     "Rata-rata Durasi",
@@ -132,6 +133,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
       r.pmTotalCopy,
       `${r.actualService} / ${r.targetService}`,
       `${r.completedCalls} / ${r.totalCalls}`,
+      r.withdrawalsCount,
       r.repeatCrCount === 0 ? "0x (Tuntas)" : `${r.repeatCrCount}x Berulang`,
       r.scoreRepeatCr,
       r.avgDurationLabel,
@@ -167,10 +169,11 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
         colNumber === 8 ||
         colNumber === 9 ||
         colNumber === 10 ||
-        colNumber === 11
+        colNumber === 11 ||
+        colNumber === 12
       ) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
-        if (colNumber === 8) {
+        if (colNumber === 9) {
           cell.font = {
             name: "Calibri",
             size: 9.5,
@@ -178,17 +181,17 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
             color: { argb: r.repeatCrCount === 0 ? "FF065F46" : "FF9F1239" },
           };
         }
-        if (colNumber === 9) {
+        if (colNumber === 10) {
           cell.numFmt = "0.0";
         }
       } else if (colNumber === 5) {
         cell.alignment = { horizontal: "right", vertical: "middle" };
         cell.numFmt = "#,##0";
-      } else if (colNumber === 12) {
+      } else if (colNumber === 13) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
         cell.numFmt = "0.0";
         cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F1C2E" } };
-      } else if (colNumber === 13) {
+      } else if (colNumber === 14) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
         const gc = getGradeExcelColors(r.grade);
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: gc.bg } };
@@ -199,7 +202,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     });
   });
 
-  const widths = [7, 26, 15, 16, 15, 18, 18, 15, 15, 16, 22, 13, 20];
+  const widths = [7, 26, 15, 16, 15, 18, 18, 13, 15, 15, 16, 22, 13, 20];
   widths.forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });
@@ -346,6 +349,7 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
         "PM",
         "Service",
         "Call",
+        "Tarik",
         "CR Berulang",
         "Skor CR",
         "Durasi",
@@ -361,6 +365,7 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       `${r.actualPm}/${r.targetPm}`,
       `${r.actualService}/${r.targetService}`,
       `${r.completedCalls}/${r.totalCalls}`,
+      `${r.withdrawalsCount} unit`,
       r.repeatCrCount === 0 ? "0x (Tuntas)" : `${r.repeatCrCount}x Berulang`,
       fmtScore(r.scoreRepeatCr),
       r.avgDurationLabel,
@@ -371,8 +376,8 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       `${r.grade} - ${r.gradeLabel}`,
     ]),
     styles: {
-      fontSize: 8,
-      cellPadding: 2.2,
+      fontSize: 7.8,
+      cellPadding: 2,
       textColor: [15, 28, 46],
     },
     headStyles: {
@@ -382,18 +387,19 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       halign: "center",
     },
     columnStyles: {
-      0: { halign: "center", cellWidth: 11 },
-      1: { cellWidth: 40 },
-      2: { cellWidth: 23 },
-      3: { halign: "center", cellWidth: 18 },
-      4: { halign: "center", cellWidth: 18 },
-      5: { halign: "center", cellWidth: 16 },
-      6: { halign: "center", cellWidth: 24 },
-      7: { halign: "center", cellWidth: 16 },
-      8: { halign: "center", cellWidth: 21 },
-      9: { halign: "center", cellWidth: 28 },
-      10: { halign: "center", fontStyle: "bold", cellWidth: 18 },
-      11: { halign: "center", cellWidth: 28 },
+      0: { halign: "center", cellWidth: 10 },
+      1: { cellWidth: 36 },
+      2: { cellWidth: 21 },
+      3: { halign: "center", cellWidth: 17 },
+      4: { halign: "center", cellWidth: 17 },
+      5: { halign: "center", cellWidth: 15 },
+      6: { halign: "center", cellWidth: 15 },
+      7: { halign: "center", cellWidth: 22 },
+      8: { halign: "center", cellWidth: 15 },
+      9: { halign: "center", cellWidth: 19 },
+      10: { halign: "center", cellWidth: 26 },
+      11: { halign: "center", fontStyle: "bold", cellWidth: 17 },
+      12: { halign: "center", cellWidth: 26 },
     },
     alternateRowStyles: {
       fillColor: [245, 247, 250],
@@ -472,7 +478,7 @@ export async function exportTechAnnualReportExcel(
     pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1 },
   });
 
-  const cols = 8;
+  const cols = 9;
   ws.mergeCells(1, 1, 1, cols);
   const c1 = ws.getCell(1, 1);
   c1.value = "PT. AUFA JAYA INDONESIA - RAPOR KPI TEKNISI 1 TAHUN";
@@ -496,6 +502,7 @@ export async function exportTechAnnualReportExcel(
     `PM (Target ${detail.appliedTarget.target_pm_monthly})`,
     `Service (Target ${detail.appliedTarget.target_service_monthly})`,
     "Service Call",
+    "Tarik Mesin",
     "CR Berulang",
     "Kehadiran",
     "Skor KPI",
@@ -514,6 +521,7 @@ export async function exportTechAnnualReportExcel(
       m.pm,
       m.service,
       `${m.serviceCallDone} / ${m.serviceCallTotal}`,
+      m.withdrawals,
       m.repeatCr === 0 ? "0x" : `${m.repeatCr}x`,
       m.hasAttendanceData ? `${m.onTimeDays}/${m.attendanceDays} hr (${Math.round(m.attendanceRate)}%)` : "-",
       m.hasActivity ? m.score : "-",
@@ -528,8 +536,8 @@ export async function exportTechAnnualReportExcel(
         left: { style: "thin", color: { argb: "FFE2E8F0" } },
         right: { style: "thin", color: { argb: "FFE2E8F0" } },
       };
-      if (col === 7 && m.hasActivity) cell.numFmt = "0.0";
-      if (col === 8 && m.hasActivity) {
+      if (col === 8 && m.hasActivity) cell.numFmt = "0.0";
+      if (col === 9 && m.hasActivity) {
         const gc = getGradeExcelColors(m.grade);
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: gc.bg } };
         cell.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: gc.fg } };
@@ -542,6 +550,7 @@ export async function exportTechAnnualReportExcel(
     detail.totals.pm,
     detail.totals.service,
     `${detail.totals.serviceCallDone} / ${detail.totals.serviceCallTotal}`,
+    detail.totals.withdrawals,
     `${detail.totals.repeatCr}x`,
     detail.totals.attendanceDays > 0
       ? `${detail.totals.onTimeDays}/${detail.totals.attendanceDays} hr`
@@ -554,10 +563,10 @@ export async function exportTechAnnualReportExcel(
     cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F1C2E" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F1FA" } };
     cell.alignment = { horizontal: col === 1 ? "left" : "center", vertical: "middle" };
-    if (col === 7) cell.numFmt = "0.0";
+    if (col === 8) cell.numFmt = "0.0";
   });
 
-  [24, 18, 20, 16, 14, 22, 13, 22].forEach((w, i) => {
+  [24, 18, 20, 16, 14, 14, 22, 13, 22].forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });
 
@@ -593,6 +602,7 @@ export function exportTechAnnualReportPdf(detail: TechAnnualDetailResponse): voi
         "PM",
         "Service",
         "Call",
+        "Tarik",
         "CR Ulang",
         "Kehadiran",
         "Skor KPI",
@@ -605,6 +615,7 @@ export function exportTechAnnualReportPdf(detail: TechAnnualDetailResponse): voi
         String(m.pm),
         String(m.service),
         `${m.serviceCallDone}/${m.serviceCallTotal}`,
+        String(m.withdrawals),
         `${m.repeatCr}x`,
         m.hasAttendanceData
           ? `${m.onTimeDays}/${m.attendanceDays} (${Math.round(m.attendanceRate)}%)`
@@ -617,6 +628,7 @@ export function exportTechAnnualReportPdf(detail: TechAnnualDetailResponse): voi
         String(detail.totals.pm),
         String(detail.totals.service),
         `${detail.totals.serviceCallDone}/${detail.totals.serviceCallTotal}`,
+        String(detail.totals.withdrawals),
         `${detail.totals.repeatCr}x`,
         detail.totals.attendanceDays > 0
           ? `${detail.totals.onTimeDays}/${detail.totals.attendanceDays} hr`

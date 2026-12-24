@@ -26,6 +26,15 @@ export interface TechRepeatCrDetail {
   repeat_technician: string;
 }
 
+export interface TechWithdrawalDetail {
+  id: string;
+  withdrawal_date: string;
+  sn: string;
+  machine_type: string;
+  client_pt: string;
+  branch_name: string;
+}
+
 export interface TechKpiMonthItem {
   month: number;
   label: string;
@@ -34,6 +43,7 @@ export interface TechKpiMonthItem {
   serviceCallDone: number;
   serviceCallTotal: number;
   repeatCr: number;
+  withdrawals: number;
   attendanceDays: number;
   onTimeDays: number;
   attendanceRate: number;
@@ -61,10 +71,12 @@ export interface TechAnnualDetailResponse {
     serviceCallDone: number;
     serviceCallTotal: number;
     repeatCr: number;
+    withdrawals: number;
     attendanceDays: number;
     onTimeDays: number;
   };
   monthlyBreakdown: TechKpiMonthItem[];
+  withdrawalDetails: TechWithdrawalDetail[];
 }
 
 export interface TechKpiRow {
@@ -105,6 +117,8 @@ export interface TechKpiRow {
   scoreRepeatCr: number;
   weightedRepeatCr: number;
   repeatCrDetails: TechRepeatCrDetail[];
+  withdrawalsCount: number;
+  withdrawalDetails: TechWithdrawalDetail[];
   totalVisits: number;
   totalScore: number;
   grade: TechKpiGrade;

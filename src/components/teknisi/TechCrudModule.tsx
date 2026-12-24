@@ -44,6 +44,7 @@ export type FieldType =
   | "select"
   | "branch_name"
   | "branch_id"
+  | "technician_picker"
   | "checkbox"
   | "file"
   | "computed";
@@ -98,6 +99,13 @@ export interface RentalMachineOption {
   branch_name: string;
 }
 
+export interface MasterTechnicianOption {
+  id: string;
+  name: string;
+  is_active?: boolean;
+  branch?: { id: string; code?: string; name: string } | null;
+}
+
 export interface TechCrudProps<T extends Record<string, unknown> = Record<string, unknown>> {
   moduleSlug: string;
   title: string;
@@ -111,6 +119,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableUserAssignment?: boolean;
   enableRentalMachinePicker?: boolean;
   enableAutoDeleteRental?: boolean;
+  enableTechnicianFilter?: boolean;
   lockTechnicianToSelf?: boolean;
   enablePagination?: boolean;
   enableExcelExport?: boolean;
@@ -182,6 +191,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableUserAssignment = false,
   enableRentalMachinePicker = false,
   enableAutoDeleteRental = false,
+  enableTechnicianFilter = false,
   lockTechnicianToSelf = false,
   enablePagination = true,
   enableExcelExport = false,
@@ -197,6 +207,12 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [assignableUsers, setAssignableUsers] = useState<AssignableAccount[]>([]);
   const [rentalMachines, setRentalMachines] = useState<RentalMachineOption[]>([]);
+  const [masterTechnicians, setMasterTechnicians] = useState<MasterTechnicianOption[]>([]);
+  const [technicianFilter, setTechnicianFilter] = useState("ALL");
+  const [techFilterOpen, setTechFilterOpen] = useState(false);
+  const [techFilterSearch, setTechFilterSearch] = useState("");
+  const [techPickerOpenKey, setTechPickerOpenKey] = useState<string | null>(null);
+  const [techPickerSearch, setTechPickerSearch] = useState("");
   const [rentalSearch, setRentalSearch] = useState("");
   const [selectedRentalId, setSelectedRentalId] = useState("");
   const [autoDeleteRental, setAutoDeleteRental] = useState(true);
@@ -262,6 +278,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (enableUserAssignment) {
       obj.assigned_user_id = "";
       obj.notify_assigned_user = true;
+    }
+    if (fields.some((f) => f.type === "technician_picker")) {
+      obj.teknisi_id = "";
     }
     return obj;
   };
@@ -345,12 +364,15 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       const queryStr = qs.toString() ? `?${qs.toString()}` : "";
 
       const shouldFetchRefs = !refsLoadedRef.current;
+      const needsMasterTechnicians =
+        enableTechnicianFilter || fields.some((f) => f.type === "technician_picker");
 
-      const [dataRes, branchRes, assignRes, rentalRes] = await Promise.all([
+      const [dataRes, branchRes, assignRes, rentalRes, techMasterRes] = await Promise.all([
         fetch(`/api/teknisi/${moduleSlug}${queryStr}`),
         shouldFetchRefs ? fetch("/api/teknisi/branches") : Promise.resolve(null),
         shouldFetchRefs && enableUserAssignment ? fetch("/api/teknisi/users?assignable=1") : Promise.resolve(null),
         shouldFetchRefs && enableRentalMachinePicker ? fetch("/api/teknisi/rental-machines") : Promise.resolve(null),
+        shouldFetchRefs && needsMasterTechnicians ? fetch("/api/teknisi/technicians") : Promise.resolve(null),
       ]);
 
       const dataJson = await dataRes.json();
@@ -362,6 +384,13 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       if (rentalRes && rentalRes.ok) {
         const rentalJson = await rentalRes.json();
         setRentalMachines((rentalJson.data || []) as RentalMachineOption[]);
+      }
+      if (techMasterRes && techMasterRes.ok) {
+        const techJson = await techMasterRes.json();
+        const activeTechs = ((techJson.data || []) as MasterTechnicianOption[]).filter(
+          (t) => t.is_active !== false
+        );
+        setMasterTechnicians(activeTechs);
       }
 
       if (!dataRes.ok) {
@@ -498,6 +527,18 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
   const filtered = useMemo(() => {
     let list = baseFiltered;
+    if (enableTechnicianFilter && technicianFilter !== "ALL") {
+      if (technicianFilter === "UNASSIGNED") {
+        list = list.filter((row) => !String(row.teknisi_name ?? "").trim());
+      } else {
+        const targetLower = technicianFilter.trim().toLowerCase();
+        list = list.filter((row) => {
+          const rName = String(row.teknisi_name ?? "").trim().toLowerCase();
+          const rId = String(row.teknisi_id ?? "").trim().toLowerCase();
+          return rName === targetLower || rId === targetLower;
+        });
+      }
+    }
     if (enableStatusFilterAndSort && statusFilter !== "ALL") {
       if (statusFilter === "OPEN") {
         list = list.filter((row) => String(row.status ?? "").trim().toLowerCase() !== "selesai");
@@ -533,7 +574,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     }
 
     return list;
-  }, [baseFiltered, enableStatusFilterAndSort, statusFilter, statusSort]);
+  }, [baseFiltered, enableTechnicianFilter, technicianFilter, enableStatusFilterAndSort, statusFilter, statusSort]);
 
   const visibleColumns = useMemo(
     () => columns.filter((c) => !c.exportOnly),
@@ -627,6 +668,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       if (enableUserAssignment) {
         payload.assigned_user_id = form.assigned_user_id ? String(form.assigned_user_id) : null;
         payload.notify_assigned_user = Boolean(form.notify_assigned_user ?? true);
+      }
+      if (fields.some((f) => f.type === "technician_picker")) {
+        payload.teknisi_id = form.teknisi_id ? String(form.teknisi_id).trim() : null;
       }
       if (enableAutoDeleteRental && !editingId) {
         payload.auto_delete_rental = autoDeleteRental;
@@ -785,6 +829,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (enableUserAssignment) {
       next.assigned_user_id = row.assigned_user_id ? String(row.assigned_user_id) : "";
       next.notify_assigned_user = row.notify_assigned_user === false ? false : true;
+    }
+    if (fields.some((f) => f.type === "technician_picker")) {
+      next.teknisi_id = row.teknisi_id ? String(row.teknisi_id) : "";
     }
     if (isTechnicianLocked && viewerName) {
       next.technician_name = viewerName;
@@ -1205,6 +1252,135 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                         <option key={b.id} value={b.name}>{b.name} ({b.code})</option>
                       ))}
                     </select>
+                  ) : f.type === "technician_picker" ? (
+                    (() => {
+                      const currentVal = String(form[f.key] ?? "");
+                      const selectedBranchLower = String(form.branch_name ?? "").trim().toLowerCase();
+                      const q = techPickerSearch.trim().toLowerCase();
+                      const sortedTechs = [...masterTechnicians]
+                        .filter((t) => {
+                          if (!q) return true;
+                          const bName = String(t.branch?.name || "").toLowerCase();
+                          return t.name.toLowerCase().includes(q) || bName.includes(q);
+                        })
+                        .sort((a, b) => {
+                          const aMatch =
+                            selectedBranchLower &&
+                            String(a.branch?.name || "").trim().toLowerCase() === selectedBranchLower
+                              ? 1
+                              : 0;
+                          const bMatch =
+                            selectedBranchLower &&
+                            String(b.branch?.name || "").trim().toLowerCase() === selectedBranchLower
+                              ? 1
+                              : 0;
+                          if (bMatch !== aMatch) return bMatch - aMatch;
+                          return a.name.localeCompare(b.name, "id");
+                        });
+                      const isOpen = techPickerOpenKey === f.key;
+                      return (
+                        <div className="relative">
+                          <div className="relative flex items-center">
+                            <input
+                              id={id}
+                              type="text"
+                              required={f.required}
+                              placeholder={f.placeholder || "Cari & pilih teknisi..."}
+                              value={isOpen ? techPickerSearch : currentVal}
+                              onFocus={() => {
+                                setTechPickerOpenKey(f.key);
+                                setTechPickerSearch(currentVal);
+                              }}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setTechPickerOpenKey(f.key);
+                                setTechPickerSearch(v);
+                                setForm((prev) => ({
+                                  ...prev,
+                                  [f.key]: v,
+                                  teknisi_id: "",
+                                }));
+                              }}
+                              className="w-full px-3 py-2 pr-7 rounded-xl border text-xs bg-white"
+                            />
+                            {currentVal && (
+                              <button
+                                type="button"
+                                aria-label="Kosongkan teknisi"
+                                onClick={() => {
+                                  setForm((prev) => ({ ...prev, [f.key]: "", teknisi_id: "" }));
+                                  setTechPickerSearch("");
+                                  setTechPickerOpenKey(null);
+                                }}
+                                className="absolute right-2 p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                          {isOpen && (
+                            <div className="absolute left-0 right-0 mt-1 z-30 rounded-xl border border-slate-200 bg-white shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100">
+                              <div className="px-2.5 py-1.5 bg-slate-50 flex items-center justify-between text-[10px] text-slate-500 font-semibold sticky top-0">
+                                <span>
+                                  {selectedBranchLower
+                                    ? `Prioritas Cabang ${String(form.branch_name)}`
+                                    : "Daftar Teknisi Aktif"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setTechPickerOpenKey(null)}
+                                  className="text-slate-500 hover:text-[#0F1C2E] cursor-pointer"
+                                >
+                                  Tutup
+                                </button>
+                              </div>
+                              {sortedTechs.length === 0 ? (
+                                <div className="px-3 py-2.5 text-[11px] text-slate-400">
+                                  Tidak ada teknisi cocok. Anda tetap bisa mengetik nama manual.
+                                </div>
+                              ) : (
+                                sortedTechs.map((t) => {
+                                  const bName = t.branch?.name || "Pusat";
+                                  const isSameBranch =
+                                    selectedBranchLower &&
+                                    bName.trim().toLowerCase() === selectedBranchLower;
+                                  return (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        setForm((prev) => ({
+                                          ...prev,
+                                          [f.key]: t.name,
+                                          teknisi_id: t.id,
+                                        }));
+                                        setTechPickerSearch(t.name);
+                                        setTechPickerOpenKey(null);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs hover:bg-sky-50 flex items-center justify-between gap-2 cursor-pointer"
+                                    >
+                                      <span className="font-semibold text-[#0F1C2E] truncate">
+                                        {t.name}
+                                      </span>
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                                          isSameBranch
+                                            ? "bg-sky-100 text-sky-800"
+                                            : "bg-slate-100 text-slate-600"
+                                        }`}
+                                      >
+                                        {bName}
+                                      </span>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
                   ) : f.type === "branch_id" ? (
                     <select
                       id={id}
@@ -1677,6 +1853,110 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   </option>
                 ))}
               </select>
+            )}
+            {enableTechnicianFilter && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setTechFilterOpen((o) => !o)}
+                  className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer inline-flex items-center gap-1.5 text-[#0F1C2E] hover:bg-slate-50"
+                >
+                  <span>
+                    {technicianFilter === "ALL"
+                      ? "Semua Teknisi"
+                      : technicianFilter === "UNASSIGNED"
+                        ? "Belum Diisi (-)"
+                        : technicianFilter}
+                  </span>
+                  {technicianFilter !== "ALL" && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTechnicianFilter("ALL");
+                        setTechFilterSearch("");
+                      }}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      x
+                    </span>
+                  )}
+                </button>
+                {techFilterOpen && (
+                  <div className="absolute right-0 mt-1 w-64 z-30 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                    <div className="p-2 border-b border-slate-100 bg-slate-50">
+                      <input
+                        type="text"
+                        value={techFilterSearch}
+                        onChange={(e) => setTechFilterSearch(e.target.value)}
+                        placeholder="Cari nama teknisi..."
+                        autoFocus
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTechnicianFilter("ALL");
+                          setTechFilterOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs hover:bg-sky-50 cursor-pointer ${
+                          technicianFilter === "ALL" ? "font-bold text-[#00A8E8] bg-sky-50/50" : "text-slate-700"
+                        }`}
+                      >
+                        Semua Teknisi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTechnicianFilter("UNASSIGNED");
+                          setTechFilterOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs hover:bg-sky-50 cursor-pointer ${
+                          technicianFilter === "UNASSIGNED"
+                            ? "font-bold text-[#00A8E8] bg-sky-50/50"
+                            : "text-slate-700"
+                        }`}
+                      >
+                        Belum Diisi (-)
+                      </button>
+                      {(() => {
+                        const nameSet = new Map<string, string>();
+                        for (const t of masterTechnicians) {
+                          nameSet.set(t.name.trim().toLowerCase(), t.name.trim());
+                        }
+                        for (const r of rows) {
+                          const rn = String(r.teknisi_name ?? "").trim();
+                          if (rn && !nameSet.has(rn.toLowerCase())) {
+                            nameSet.set(rn.toLowerCase(), rn);
+                          }
+                        }
+                        const q = techFilterSearch.trim().toLowerCase();
+                        return Array.from(nameSet.values())
+                          .filter((n) => !q || n.toLowerCase().includes(q))
+                          .sort((a, b) => a.localeCompare(b, "id"))
+                          .map((techName) => (
+                            <button
+                              key={techName}
+                              type="button"
+                              onClick={() => {
+                                setTechnicianFilter(techName);
+                                setTechFilterOpen(false);
+                              }}
+                              className={`w-full px-3 py-2 text-left text-xs hover:bg-sky-50 cursor-pointer ${
+                                technicianFilter === techName
+                                  ? "font-bold text-[#00A8E8] bg-sky-50/50"
+                                  : "text-[#0F1C2E]"
+                              }`}
+                            >
+                              {techName}
+                            </button>
+                          ));
+                      })()}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
             {enableStatusFilterAndSort && (
               <>

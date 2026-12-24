@@ -20,6 +20,7 @@ import {
   type TechKpiRow,
   type TechKpiTargetConfig,
   type TechRepeatCrDetail,
+  type TechWithdrawalDetail,
 } from "@/lib/tech-kpi";
 import type { UserProfile, UserRole } from "@/types/database";
 
@@ -133,6 +134,7 @@ interface MonthCounters {
   serviceCallDone: number;
   serviceCallTotal: number;
   repeatCr: number;
+  withdrawals: number;
   attendanceDays: number;
   onTimeDays: number;
 }
@@ -146,6 +148,7 @@ function createEmptyYearMonths(): Record<number, MonthCounters> {
       serviceCallDone: 0,
       serviceCallTotal: 0,
       repeatCr: 0,
+      withdrawals: 0,
       attendanceDays: 0,
       onTimeDays: 0,
     };
@@ -174,6 +177,8 @@ interface TechBucket {
   lateDays: number;
   repeatCrCount: number;
   repeatCrDetails: TechRepeatCrDetail[];
+  withdrawalsCount: number;
+  withdrawalDetails: TechWithdrawalDetail[];
   byMonth: Record<number, MonthCounters>;
 }
 
@@ -296,6 +301,7 @@ function buildMonthlyBreakdown(
       serviceCallDone: mc.serviceCallDone,
       serviceCallTotal: mc.serviceCallTotal,
       repeatCr: mc.repeatCr,
+      withdrawals: mc.withdrawals,
       attendanceDays: mc.attendanceDays,
       onTimeDays: mc.onTimeDays,
       attendanceRate: mc.attendanceDays > 0 ? round1((mc.onTimeDays / mc.attendanceDays) * 100) : 0,
@@ -462,6 +468,8 @@ export async function GET(request: NextRequest) {
         lateDays: 0,
         repeatCrCount: 0,
         repeatCrDetails: [],
+        withdrawalsCount: 0,
+        withdrawalDetails: [],
         byMonth: createEmptyYearMonths(),
       };
       bucketsByName.set(normName, bucket);
@@ -489,8 +497,8 @@ export async function GET(request: NextRequest) {
     );
     const serviceLookbackStart = subtractDaysIso(startDate, maxWindowDays);
 
-    // 2. Tarik 4 sumber metrik secara paralel (hanya kolom yang diperlukan)
-    const [pmRows, serviceRows, callRows, attendanceRows] = await Promise.all([
+    // 2. Tarik 5 sumber metrik secara paralel (hanya kolom yang diperlukan)
+    const [pmRows, serviceRows, callRows, attendanceRows, withdrawalRows] = await Promise.all([
       fetchAllPaginated<{
         technician_name: string | null;
         tanggal: string | null;
@@ -554,6 +562,26 @@ export async function GET(request: NextRequest) {
           .select("user_id, employee_name, attendance_date, late_minutes, status")
           .gte("attendance_date", startDate)
           .lte("attendance_date", endDate)
+          .range(from, to)
+      ),
+      fetchAllPaginated<{
+        id: string;
+        withdrawal_date: string | null;
+        sn: string | null;
+        machine_type: string | null;
+        client_pt: string | null;
+        branch_name: string | null;
+        teknisi_id: string | null;
+        teknisi_name: string | null;
+      }>((from, to) =>
+        admin
+          .from("tech_machine_withdrawals")
+          .select(
+            "id, withdrawal_date, sn, machine_type, client_pt, branch_name, teknisi_id, teknisi_name"
+          )
+          .gte("withdrawal_date", startDate)
+          .lte("withdrawal_date", endDate)
+          .order("withdrawal_date", { ascending: false })
           .range(from, to)
       ),
     ]);
@@ -712,6 +740,29 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Agregasi Tarik Mesin (prioritas teknisi_id, fallback teknisi_name)
+    for (const w of withdrawalRows) {
+      const tid = String(w.teknisi_id || "").trim();
+      const bucket =
+        (tid ? bucketsById.get(tid) || bucketsByUserId.get(tid) : undefined) ||
+        bucketsByName.get(normalizeTechName(w.teknisi_name));
+      if (!bucket) continue;
+
+      bucket.withdrawalsCount += 1;
+      const mNum = extractMonthNum(w.withdrawal_date);
+      if (mNum > 0) {
+        bucket.byMonth[mNum].withdrawals += 1;
+      }
+      bucket.withdrawalDetails.push({
+        id: String(w.id),
+        withdrawal_date: String(w.withdrawal_date || "").slice(0, 10) || "-",
+        sn: String(w.sn || "-").trim(),
+        machine_type: String(w.machine_type || "-").trim(),
+        client_pt: String(w.client_pt || "-").trim(),
+        branch_name: String(w.branch_name || "-").trim(),
+      });
+    }
+
     // Mode khusus Rapor 1 Tahun (1 teknisi)
     if (isAnnualDetailMode) {
       const b = bucketsById.get(targetTechnicianId)!;
@@ -740,10 +791,12 @@ export async function GET(request: NextRequest) {
           serviceCallDone: b.completedCalls,
           serviceCallTotal: b.totalCalls,
           repeatCr: b.repeatCrCount,
+          withdrawals: b.withdrawalsCount,
           attendanceDays: b.attendanceDays,
           onTimeDays: b.onTimeDays,
         },
         monthlyBreakdown: breakdown,
+        withdrawalDetails: b.withdrawalDetails,
       };
 
       return NextResponse.json(detailPayload, {
@@ -836,6 +889,8 @@ export async function GET(request: NextRequest) {
           scoreRepeatCr: round1(aggScores.scoreRepeatCrRaw),
           weightedRepeatCr: aggScores.weightedRepeatCr,
           repeatCrDetails: b.repeatCrDetails,
+          withdrawalsCount: b.withdrawalsCount,
+          withdrawalDetails: b.withdrawalDetails,
           totalVisits: b.actualPm + b.actualService + b.completedCalls,
           totalScore: avgScore,
           grade,
@@ -898,6 +953,8 @@ export async function GET(request: NextRequest) {
           scoreRepeatCr: round1(scores.scoreRepeatCrRaw),
           weightedRepeatCr: scores.weightedRepeatCr,
           repeatCrDetails: b.repeatCrDetails,
+          withdrawalsCount: b.withdrawalsCount,
+          withdrawalDetails: b.withdrawalDetails,
           totalVisits: b.actualPm + b.actualService + b.completedCalls,
           totalScore: scores.totalScore,
           grade,
