@@ -168,15 +168,13 @@ export async function GET(request: NextRequest) {
 
     const admin = getAdminSupabase();
 
-    // 1. Target & master teknisi
+    // 1. Target (DEFAULT + semua TECH:*) & master teknisi
     const [targetRes, techRes] = await Promise.all([
       admin
         .from("tech_kpi_targets")
         .select(
           "scope_key, target_pm_monthly, target_service_monthly, weight_pm, weight_service, weight_service_call, weight_attendance, updated_by, updated_at"
-        )
-        .eq("scope_key", "DEFAULT")
-        .maybeSingle(),
+        ),
       admin
         .from("tech_technicians")
         .select("id, user_id, name, phone, is_active, branch:branch_id(id, name)")
@@ -188,19 +186,29 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: techRes.error.message }, { status: 500 });
     }
 
-    const targets: TechKpiTargetConfig = targetRes.data
-      ? {
-          scope_key: String(targetRes.data.scope_key || "DEFAULT"),
-          target_pm_monthly: Number(targetRes.data.target_pm_monthly) || 30,
-          target_service_monthly: Number(targetRes.data.target_service_monthly) || 15,
-          weight_pm: Number(targetRes.data.weight_pm ?? 40),
-          weight_service: Number(targetRes.data.weight_service ?? 30),
-          weight_service_call: Number(targetRes.data.weight_service_call ?? 15),
-          weight_attendance: Number(targetRes.data.weight_attendance ?? 15),
-          updated_by: targetRes.data.updated_by ? String(targetRes.data.updated_by) : null,
-          updated_at: targetRes.data.updated_at ? String(targetRes.data.updated_at) : null,
-        }
-      : { ...DEFAULT_TECH_KPI_TARGETS };
+    const toTargetConfig = (raw: Record<string, unknown>): TechKpiTargetConfig => ({
+      scope_key: String(raw.scope_key || "DEFAULT"),
+      target_pm_monthly: Number(raw.target_pm_monthly) || 30,
+      target_service_monthly: Number(raw.target_service_monthly) || 15,
+      weight_pm: Number(raw.weight_pm ?? 40),
+      weight_service: Number(raw.weight_service ?? 30),
+      weight_service_call: Number(raw.weight_service_call ?? 15),
+      weight_attendance: Number(raw.weight_attendance ?? 15),
+      updated_by: raw.updated_by ? String(raw.updated_by) : null,
+      updated_at: raw.updated_at ? String(raw.updated_at) : null,
+    });
+
+    let targets: TechKpiTargetConfig = { ...DEFAULT_TECH_KPI_TARGETS };
+    const customTargetsMap: Record<string, TechKpiTargetConfig> = {};
+
+    for (const row of targetRes.data || []) {
+      const cfg = toTargetConfig(row as Record<string, unknown>);
+      if (cfg.scope_key === "DEFAULT") {
+        targets = cfg;
+      } else if (cfg.scope_key.startsWith("TECH:")) {
+        customTargetsMap[cfg.scope_key] = cfg;
+      }
+    }
 
     const bucketsByName = new Map<string, TechBucket>();
     const bucketsByUserId = new Map<string, TechBucket>();
@@ -370,16 +378,21 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Hitung skor KPI & ranking
+    // Hitung skor KPI & ranking (gunakan target khusus TECH:<id> jika ada, else DEFAULT)
     const computedRows: TechKpiRow[] = [];
     for (const b of bucketsByName.values()) {
+      const customKey = `TECH:${b.technicianId}`;
+      const customTarget = customTargetsMap[customKey];
+      const appliedTarget = customTarget || targets;
+      const hasCustomTarget = Boolean(customTarget);
+
       const scorePmRaw =
-        targets.target_pm_monthly > 0
-          ? Math.min(100, (b.actualPm / targets.target_pm_monthly) * 100)
+        appliedTarget.target_pm_monthly > 0
+          ? Math.min(100, (b.actualPm / appliedTarget.target_pm_monthly) * 100)
           : 0;
       const scoreServiceRaw =
-        targets.target_service_monthly > 0
-          ? Math.min(100, (b.actualService / targets.target_service_monthly) * 100)
+        appliedTarget.target_service_monthly > 0
+          ? Math.min(100, (b.actualService / appliedTarget.target_service_monthly) * 100)
           : 0;
       const scoreCallRaw =
         b.totalCalls > 0 ? (b.completedCalls / b.totalCalls) * 100 : 100;
@@ -388,18 +401,18 @@ export async function GET(request: NextRequest) {
           ? Math.min(100, (b.onTimeDays / b.attendanceDays) * 100)
           : 0;
 
-      const weightedPm = round1((scorePmRaw * targets.weight_pm) / 100);
-      const weightedService = round1((scoreServiceRaw * targets.weight_service) / 100);
-      const weightedCall = round1((scoreCallRaw * targets.weight_service_call) / 100);
+      const weightedPm = round1((scorePmRaw * appliedTarget.weight_pm) / 100);
+      const weightedService = round1((scoreServiceRaw * appliedTarget.weight_service) / 100);
+      const weightedCall = round1((scoreCallRaw * appliedTarget.weight_service_call) / 100);
       const weightedAttendance = round1(
-        (scoreAttendanceRaw * targets.weight_attendance) / 100
+        (scoreAttendanceRaw * appliedTarget.weight_attendance) / 100
       );
 
       const totalScore = round1(
-        (scorePmRaw * targets.weight_pm +
-          scoreServiceRaw * targets.weight_service +
-          scoreCallRaw * targets.weight_service_call +
-          scoreAttendanceRaw * targets.weight_attendance) /
+        (scorePmRaw * appliedTarget.weight_pm +
+          scoreServiceRaw * appliedTarget.weight_service +
+          scoreCallRaw * appliedTarget.weight_service_call +
+          scoreAttendanceRaw * appliedTarget.weight_attendance) /
           100
       );
 
@@ -422,7 +435,7 @@ export async function GET(request: NextRequest) {
         branch: b.branch,
         phone: b.phone,
         actualPm: b.actualPm,
-        targetPm: targets.target_pm_monthly,
+        targetPm: appliedTarget.target_pm_monthly,
         pmBwCopy: b.pmBwCopy,
         pmColorCopy: b.pmColorCopy,
         pmTotalCopy: b.pmBwCopy + b.pmColorCopy,
@@ -430,7 +443,7 @@ export async function GET(request: NextRequest) {
         scorePm: round1(scorePmRaw),
         weightedPm,
         actualService: b.actualService,
-        targetService: targets.target_service_monthly,
+        targetService: appliedTarget.target_service_monthly,
         serviceAvgDurationMinutes: srvAvg,
         scoreService: round1(scoreServiceRaw),
         weightedService,
@@ -450,6 +463,8 @@ export async function GET(request: NextRequest) {
         totalScore,
         grade,
         gradeLabel,
+        hasCustomTarget,
+        appliedTarget,
       });
     }
 
@@ -487,6 +502,7 @@ export async function GET(request: NextRequest) {
       canEditTargets:
         profile.role === "ADMIN" || profile.role === "MANAGER_TEKNISI",
       targets,
+      customTargetsMap,
       summary: {
         totalTechnicians,
         avgScore,

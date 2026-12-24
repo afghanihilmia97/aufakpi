@@ -7,6 +7,15 @@ export const dynamic = "force-dynamic";
 
 const targetUpdateSchema = z
   .object({
+    scope_key: z
+      .string()
+      .trim()
+      .optional()
+      .default("DEFAULT")
+      .refine(
+        (v) => v === "DEFAULT" || (v.startsWith("TECH:") && v.length > 5),
+        "scope_key harus DEFAULT atau TECH:<technician_id>."
+      ),
     target_pm_monthly: z.coerce.number().int().min(1).max(1000),
     target_service_monthly: z.coerce.number().int().min(1).max(1000),
     weight_pm: z.coerce.number().int().min(0).max(100),
@@ -57,13 +66,19 @@ export async function PUT(request: NextRequest) {
     const admin = getAdminSupabase();
     const updatedBy = profile.full_name || profile.email || "Manager Teknisi";
     const nowIso = new Date().toISOString();
+    const scopeKey = parsed.data.scope_key;
 
     const { data, error } = await admin
       .from("tech_kpi_targets")
       .upsert(
         {
-          scope_key: "DEFAULT",
-          ...parsed.data,
+          scope_key: scopeKey,
+          target_pm_monthly: parsed.data.target_pm_monthly,
+          target_service_monthly: parsed.data.target_service_monthly,
+          weight_pm: parsed.data.weight_pm,
+          weight_service: parsed.data.weight_service,
+          weight_service_call: parsed.data.weight_service_call,
+          weight_attendance: parsed.data.weight_attendance,
           updated_by: updatedBy,
           updated_at: nowIso,
         },
@@ -82,7 +97,7 @@ export async function PUT(request: NextRequest) {
       actor: profile,
       action: "UPDATE_TECH_KPI_TARGETS",
       entity_type: "tech_kpi_targets",
-      entity_id: "DEFAULT",
+      entity_id: scopeKey,
       new_data: parsed.data,
     }).catch(() => {});
 
@@ -91,6 +106,56 @@ export async function PUT(request: NextRequest) {
     console.error("[PUT /api/teknisi/kpi/targets]", err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Gagal menyimpan target KPI." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const profile = await getSessionProfile();
+    if (!profile) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!hasRole(profile, ["ADMIN", "MANAGER_TEKNISI"])) {
+      return NextResponse.json(
+        { error: "Hanya Admin dan Manager Teknisi yang dapat mereset target KPI." },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const scopeKey = (searchParams.get("scope_key") || "").trim();
+
+    if (!scopeKey || scopeKey === "DEFAULT" || !scopeKey.startsWith("TECH:") || scopeKey.length <= 5) {
+      return NextResponse.json(
+        { error: "Hanya target khusus teknisi (TECH:<id>) yang dapat direset ke Default." },
+        { status: 400 }
+      );
+    }
+
+    const admin = getAdminSupabase();
+    const { error } = await admin
+      .from("tech_kpi_targets")
+      .delete()
+      .eq("scope_key", scopeKey);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    await logAudit({
+      actor: profile,
+      action: "RESET_TECH_KPI_TARGET",
+      entity_type: "tech_kpi_targets",
+      entity_id: scopeKey,
+    }).catch(() => {});
+
+    return NextResponse.json({ deleted: true, scope_key: scopeKey });
+  } catch (err) {
+    console.error("[DELETE /api/teknisi/kpi/targets]", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Gagal mereset target KPI." },
       { status: 500 }
     );
   }

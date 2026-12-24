@@ -48,6 +48,8 @@ export interface TechKpiRow {
   totalScore: number;
   grade: TechKpiGrade;
   gradeLabel: string;
+  hasCustomTarget: boolean;
+  appliedTarget: TechKpiTargetConfig;
 }
 
 export interface TechKpiResponse {
@@ -57,6 +59,7 @@ export interface TechKpiResponse {
   allowedBranches: string[];
   canEditTargets: boolean;
   targets: TechKpiTargetConfig;
+  customTargetsMap: Record<string, TechKpiTargetConfig>;
   summary: {
     totalTechnicians: number;
     avgScore: number;

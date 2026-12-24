@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Loader2,
   Users,
+  RotateCcw,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -105,7 +106,11 @@ export default function TechKpiPage() {
 
   // Target & Weights modal
   const [showTargetModal, setShowTargetModal] = useState<boolean>(false);
+  const [targetScopeMode, setTargetScopeMode] = useState<"DEFAULT" | "TECH">("DEFAULT");
+  const [selectedTechIdForTarget, setSelectedTechIdForTarget] = useState<string>("");
+  const [techPickerQuery, setTechPickerQuery] = useState<string>("");
   const [savingTargets, setSavingTargets] = useState<boolean>(false);
+  const [resettingTarget, setResettingTarget] = useState<boolean>(false);
   const [targetError, setTargetError] = useState<string>("");
   const [targetSuccess, setTargetSuccess] = useState<string>("");
   const [targetForm, setTargetForm] = useState({
@@ -183,20 +188,64 @@ export default function TechKpiPage() {
     }));
   }, [filteredRows, branch]);
 
-  const openTargetModal = () => {
-    const t = data?.targets || DEFAULT_TECH_KPI_TARGETS;
-    setTargetForm({
-      target_pm_monthly: t.target_pm_monthly,
-      target_service_monthly: t.target_service_monthly,
-      weight_pm: t.weight_pm,
-      weight_service: t.weight_service,
-      weight_service_call: t.weight_service_call,
-      weight_attendance: t.weight_attendance,
-    });
+  const applyTargetToForm = useCallback(
+    (mode: "DEFAULT" | "TECH", techId: string) => {
+      const def = data?.targets || DEFAULT_TECH_KPI_TARGETS;
+      const custom =
+        mode === "TECH" && techId
+          ? data?.customTargetsMap?.[`TECH:${techId}`]
+          : undefined;
+      const src = custom || def;
+      setTargetForm({
+        target_pm_monthly: src.target_pm_monthly,
+        target_service_monthly: src.target_service_monthly,
+        weight_pm: src.weight_pm,
+        weight_service: src.weight_service,
+        weight_service_call: src.weight_service_call,
+        weight_attendance: src.weight_attendance,
+      });
+    },
+    [data]
+  );
+
+  const openTargetModal = (techRow?: TechKpiRow) => {
     setTargetError("");
     setTargetSuccess("");
+    setTechPickerQuery("");
+    if (techRow) {
+      setTargetScopeMode("TECH");
+      setSelectedTechIdForTarget(techRow.technicianId);
+      applyTargetToForm("TECH", techRow.technicianId);
+    } else {
+      setTargetScopeMode("DEFAULT");
+      setSelectedTechIdForTarget("");
+      applyTargetToForm("DEFAULT", "");
+    }
     setShowTargetModal(true);
   };
+
+  const selectedTechForTarget = useMemo(() => {
+    if (!data || !selectedTechIdForTarget) return null;
+    return data.rows.find((r) => r.technicianId === selectedTechIdForTarget) || null;
+  }, [data, selectedTechIdForTarget]);
+
+  const pickerTechnicians = useMemo(() => {
+    if (!data) return [];
+    const q = techPickerQuery.trim().toLowerCase();
+    const list = [...data.rows].sort((a, b) => a.name.localeCompare(b.name, "id"));
+    if (!q) return list;
+    return list.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.branch.toLowerCase().includes(q)
+    );
+  }, [data, techPickerQuery]);
+
+  const selectedTechHasCustom = Boolean(
+    targetScopeMode === "TECH" &&
+      selectedTechIdForTarget &&
+      data?.customTargetsMap?.[`TECH:${selectedTechIdForTarget}`]
+  );
 
   const totalWeight =
     Number(targetForm.weight_pm || 0) +
@@ -206,6 +255,10 @@ export default function TechKpiPage() {
 
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (targetScopeMode === "TECH" && !selectedTechIdForTarget) {
+      setTargetError("Pilih teknisi terlebih dahulu untuk target khusus.");
+      return;
+    }
     if (totalWeight !== 100) {
       setTargetError("Total bobot harus tepat 100% sebelum disimpan.");
       return;
@@ -214,24 +267,62 @@ export default function TechKpiPage() {
     setTargetError("");
     setTargetSuccess("");
     try {
+      const scope_key =
+        targetScopeMode === "TECH" ? `TECH:${selectedTechIdForTarget}` : "DEFAULT";
       const res = await fetch("/api/teknisi/kpi/targets", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(targetForm),
+        body: JSON.stringify({ scope_key, ...targetForm }),
       });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json?.error || "Gagal menyimpan target KPI.");
       }
-      setTargetSuccess("Target & bobot KPI berhasil diperbarui.");
+      setTargetSuccess(
+        targetScopeMode === "TECH" && selectedTechForTarget
+          ? `Target khusus untuk ${selectedTechForTarget.name} berhasil disimpan.`
+          : "Target & bobot default global berhasil diperbarui."
+      );
       await loadKpi();
       setTimeout(() => {
         setShowTargetModal(false);
-      }, 700);
+      }, 650);
     } catch (err) {
       setTargetError(err instanceof Error ? err.message : "Gagal menyimpan.");
     } finally {
       setSavingTargets(false);
+    }
+  };
+
+  const handleResetTechTarget = async () => {
+    if (targetScopeMode !== "TECH" || !selectedTechIdForTarget) return;
+    setResettingTarget(true);
+    setTargetError("");
+    setTargetSuccess("");
+    try {
+      const scopeKey = `TECH:${selectedTechIdForTarget}`;
+      const res = await fetch(
+        `/api/teknisi/kpi/targets?scope_key=${encodeURIComponent(scopeKey)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || "Gagal mereset target teknisi.");
+      }
+      setTargetSuccess(
+        selectedTechForTarget
+          ? `Target ${selectedTechForTarget.name} berhasil dikembalikan ke Default Global.`
+          : "Target teknisi berhasil dikembalikan ke Default Global."
+      );
+      await loadKpi();
+      applyTargetToForm("DEFAULT", "");
+      setTimeout(() => {
+        setShowTargetModal(false);
+      }, 650);
+    } catch (err) {
+      setTargetError(err instanceof Error ? err.message : "Gagal mereset target.");
+    } finally {
+      setResettingTarget(false);
     }
   };
 
@@ -309,7 +400,7 @@ export default function TechKpiPage() {
           {data?.canEditTargets && (
             <button
               type="button"
-              onClick={openTargetModal}
+              onClick={() => openTargetModal()}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] transition-colors shadow-sm"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#00A8E8]" />
@@ -732,14 +823,23 @@ export default function TechKpiPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-[#0F1C2E]">{row.name}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-semibold text-[#0F1C2E]">{row.name}</p>
+                          {row.hasCustomTarget && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold">
+                              Custom
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500">{row.branch}</p>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span className="font-semibold text-[#0F1C2E]">
-                          {row.actualPm}
-                        </span>
-                        <span className="text-xs text-slate-400"> / {row.targetPm}</span>
+                        <div className="inline-flex items-center gap-1">
+                          <span className="font-semibold text-[#0F1C2E]">
+                            {row.actualPm}
+                          </span>
+                          <span className="text-xs text-slate-400">/ {row.targetPm}</span>
+                        </div>
                         {row.pmTotalCopy > 0 && (
                           <p className="text-[11px] text-slate-500">
                             {fmtNumber(row.pmTotalCopy)} copy
@@ -808,17 +908,33 @@ export default function TechKpiPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedRow(row);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0F1C2E] hover:text-white text-[#0F1C2E] text-xs font-semibold transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Detail
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedRow(row);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0F1C2E] hover:text-white text-[#0F1C2E] text-xs font-semibold transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Detail
+                          </button>
+                          {data?.canEditTargets && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openTargetModal(row);
+                              }}
+                              title={`Atur target khusus untuk ${row.name}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-[#00A8E8] hover:text-white text-sky-800 border border-sky-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                            >
+                              <SlidersHorizontal className="w-3 h-3" />
+                              Atur Target
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -880,15 +996,26 @@ export default function TechKpiPage() {
 
               {/* 4 Component Breakdown Cards */}
               <div className="space-y-2.5">
-                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Komponen Perhitungan Skor
-                </h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Komponen Perhitungan Skor
+                  </h4>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                      selectedRow.hasCustomTarget
+                        ? "bg-sky-100 text-sky-800"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {selectedRow.hasCustomTarget ? "Target Khusus Teknisi" : "Target Default Global"}
+                  </span>
+                </div>
 
                 {/* PM */}
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0F1C2E] text-sm">
-                      1. Laporan PM (Bobot {targets.weight_pm}%)
+                      1. Laporan PM (Bobot {selectedRow.appliedTarget.weight_pm}%)
                     </span>
                     <span className="font-bold text-[#00A8E8] text-sm">
                       +{fmtScore(selectedRow.weightedPm)} poin
@@ -900,7 +1027,7 @@ export default function TechKpiPage() {
                     {fmtScore(selectedRow.scorePm)} / 100).
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Rumus: min(100, ({selectedRow.actualPm} / {selectedRow.targetPm}) x 100) x {targets.weight_pm}% = {fmtScore(selectedRow.weightedPm)}
+                    Rumus: min(100, ({selectedRow.actualPm} / {selectedRow.targetPm}) x 100) x {selectedRow.appliedTarget.weight_pm}% = {fmtScore(selectedRow.weightedPm)}
                   </p>
                   <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-4 text-[11px] text-slate-600">
                     <span>Copy BW: <strong>{fmtNumber(selectedRow.pmBwCopy)}</strong></span>
@@ -913,7 +1040,7 @@ export default function TechKpiPage() {
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0F1C2E] text-sm">
-                      2. Laporan Service Sewa (Bobot {targets.weight_service}%)
+                      2. Laporan Service Sewa (Bobot {selectedRow.appliedTarget.weight_service}%)
                     </span>
                     <span className="font-bold text-[#00A8E8] text-sm">
                       +{fmtScore(selectedRow.weightedService)} poin
@@ -925,7 +1052,7 @@ export default function TechKpiPage() {
                     {fmtScore(selectedRow.scoreService)} / 100).
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Rumus: min(100, ({selectedRow.actualService} / {selectedRow.targetService}) x 100) x {targets.weight_service}% = {fmtScore(selectedRow.weightedService)}
+                    Rumus: min(100, ({selectedRow.actualService} / {selectedRow.targetService}) x 100) x {selectedRow.appliedTarget.weight_service}% = {fmtScore(selectedRow.weightedService)}
                   </p>
                 </div>
 
@@ -933,7 +1060,7 @@ export default function TechKpiPage() {
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0F1C2E] text-sm">
-                      3. Penyelesaian Service Call (Bobot {targets.weight_service_call}%)
+                      3. Penyelesaian Service Call (Bobot {selectedRow.appliedTarget.weight_service_call}%)
                     </span>
                     <span className="font-bold text-[#00A8E8] text-sm">
                       +{fmtScore(selectedRow.weightedCall)} poin
@@ -953,7 +1080,7 @@ export default function TechKpiPage() {
                     )}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Rumus: {fmtScore(selectedRow.scoreCall)} x {targets.weight_service_call}% = {fmtScore(selectedRow.weightedCall)}
+                    Rumus: {fmtScore(selectedRow.scoreCall)} x {selectedRow.appliedTarget.weight_service_call}% = {fmtScore(selectedRow.weightedCall)}
                   </p>
                 </div>
 
@@ -961,7 +1088,7 @@ export default function TechKpiPage() {
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0F1C2E] text-sm">
-                      4. Kehadiran &amp; Ketepatan Waktu (Bobot {targets.weight_attendance}%)
+                      4. Kehadiran &amp; Ketepatan Waktu (Bobot {selectedRow.appliedTarget.weight_attendance}%)
                     </span>
                     <span className="font-bold text-[#00A8E8] text-sm">
                       +{fmtScore(selectedRow.weightedAttendance)} poin
@@ -982,7 +1109,7 @@ export default function TechKpiPage() {
                     )}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Rumus: {fmtScore(selectedRow.scoreAttendance)} x {targets.weight_attendance}% = {fmtScore(selectedRow.weightedAttendance)}
+                    Rumus: {fmtScore(selectedRow.scoreAttendance)} x {selectedRow.appliedTarget.weight_attendance}% = {fmtScore(selectedRow.weightedAttendance)}
                   </p>
                 </div>
               </div>
@@ -1020,7 +1147,125 @@ export default function TechKpiPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveTargets} className="p-5 space-y-4">
+            <form onSubmit={handleSaveTargets} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              {/* Pilih Cakupan Pengaturan */}
+              <div className="space-y-2.5">
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
+                  Pilih Cakupan Pengaturan
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetScopeMode("DEFAULT");
+                      setTargetError("");
+                      setTargetSuccess("");
+                      applyTargetToForm("DEFAULT", "");
+                    }}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                      targetScopeMode === "DEFAULT"
+                        ? "bg-[#0F1C2E] text-white shadow-sm"
+                        : "text-slate-600 hover:text-[#0F1C2E]"
+                    }`}
+                  >
+                    Default Global (Semua)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetScopeMode("TECH");
+                      setTargetError("");
+                      setTargetSuccess("");
+                      const nextId =
+                        selectedTechIdForTarget || data?.rows[0]?.technicianId || "";
+                      setSelectedTechIdForTarget(nextId);
+                      applyTargetToForm("TECH", nextId);
+                    }}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                      targetScopeMode === "TECH"
+                        ? "bg-[#0F1C2E] text-white shadow-sm"
+                        : "text-slate-600 hover:text-[#0F1C2E]"
+                    }`}
+                  >
+                    Khusus Per Teknisi
+                  </button>
+                </div>
+
+                {targetScopeMode === "TECH" && (
+                  <div className="rounded-xl border border-slate-200 bg-[#F5F7FA] p-3 space-y-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={techPickerQuery}
+                        onChange={(e) => setTechPickerQuery(e.target.value)}
+                        placeholder="Cari nama teknisi atau cabang..."
+                        className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-300 bg-white text-xs text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                      />
+                    </div>
+
+                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                      {pickerTechnicians.length === 0 ? (
+                        <p className="p-3 text-center text-xs text-slate-400">
+                          Teknisi tidak ditemukan.
+                        </p>
+                      ) : (
+                        pickerTechnicians.map((t) => {
+                          const isSelected = t.technicianId === selectedTechIdForTarget;
+                          return (
+                            <button
+                              key={t.technicianId}
+                              type="button"
+                              onClick={() => {
+                                setSelectedTechIdForTarget(t.technicianId);
+                                setTargetError("");
+                                setTargetSuccess("");
+                                applyTargetToForm("TECH", t.technicianId);
+                              }}
+                              className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
+                                isSelected
+                                  ? "bg-sky-50 text-[#0F1C2E] font-semibold"
+                                  : "hover:bg-slate-50 text-slate-700"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <span className="block truncate">{t.name}</span>
+                                <span className="text-[11px] text-slate-500 font-normal">
+                                  Cabang {t.branch}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {t.hasCustomTarget && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold">
+                                    Custom
+                                  </span>
+                                )}
+                                {isSelected && (
+                                  <CheckCircle2 className="w-4 h-4 text-[#00A8E8]" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {selectedTechForTarget && (
+                      <p className="text-[11px] text-slate-600">
+                        Mengatur target untuk{" "}
+                        <strong className="text-[#0F1C2E]">
+                          {selectedTechForTarget.name}
+                        </strong>{" "}
+                        ({selectedTechForTarget.branch})
+                        {selectedTechHasCustom
+                          ? " (saat ini menggunakan target Custom)."
+                          : " (saat ini mengikuti Default Global)."}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1166,22 +1411,49 @@ export default function TechKpiPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowTargetModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingTargets || totalWeight !== 100}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] disabled:opacity-50"
-                >
-                  {savingTargets && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Simpan Target &amp; Bobot
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div>
+                  {selectedTechHasCustom && (
+                    <button
+                      type="button"
+                      disabled={resettingTarget || savingTargets}
+                      onClick={handleResetTechTarget}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-300 text-rose-700 bg-rose-50/50 hover:bg-rose-100 text-xs font-semibold disabled:opacity-50"
+                    >
+                      {resettingTarget ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      )}
+                      Reset ke Default
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTargetModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      savingTargets ||
+                      resettingTarget ||
+                      totalWeight !== 100 ||
+                      (targetScopeMode === "TECH" && !selectedTechIdForTarget)
+                    }
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] disabled:opacity-50"
+                  >
+                    {savingTargets && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {targetScopeMode === "TECH" && selectedTechForTarget
+                      ? `Simpan Target ${selectedTechForTarget.name.split(" ")[0]}`
+                      : "Simpan Target Default"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
