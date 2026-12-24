@@ -792,7 +792,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
               className="grid grid-cols-4 gap-1 rounded-xl bg-white/10 p-1"
             >
               {[
-                { key: "sales", label: "Sales" },
+                { key: "sales", label: "Sales & Marketing" },
                 { key: "teknisi", label: "Teknisi" },
                 { key: "ar", label: "AR" },
                 { key: "finance", label: "Finance" },
@@ -807,7 +807,7 @@ export function ErpShell({ profile, children }: { profile: UserProfile; children
                   role="tab"
                   aria-selected={adminTab === t.key}
                   onClick={() => setAdminTab(t.key as "sales" | "teknisi" | "ar" | "finance" | "adm" | "tax" | "hrd" | "owner")}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                  className={`py-1.5 px-1 rounded-lg text-[9.5px] leading-tight text-center flex items-center justify-center font-semibold transition-colors cursor-pointer ${
                     adminTab === t.key
                       ? "bg-sky-500 text-white shadow-sm"
                       : "text-slate-200 hover:bg-white/10"
