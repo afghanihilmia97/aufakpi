@@ -414,6 +414,7 @@ export default function LiveTrackingMonitoringPage() {
       {viewMode === "timeline" ? (
         <TechnicianTimelineView
           technicians={locations}
+          branches={branches}
           initialUserId={selectedUserId}
           initialDate={routeDate}
         />
@@ -483,7 +484,7 @@ export default function LiveTrackingMonitoringPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari teknisi, klien, atau SN..."
+                placeholder="Cari nama teknisi, cabang, klien, atau SN..."
                 className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-300 text-xs bg-white text-[#0F1C2E]"
               />
               {searchQuery && (

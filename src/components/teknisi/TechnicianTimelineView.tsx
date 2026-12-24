@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
   Car,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   FileSpreadsheet,
   MapPin,
   Route,
+  Search,
+  X,
 } from "lucide-react";
 import { TimelineRouteMap } from "@/components/teknisi/TimelineRouteMap";
 import {
@@ -26,9 +29,24 @@ import {
 
 interface TechnicianTimelineViewProps {
   technicians: LiveTechnicianLocation[];
+  branches?: string[];
   initialUserId: string | null;
   initialDate?: string;
 }
+
+const STATUS_DOT_CLS: Record<string, string> = {
+  ON_THE_WAY: "bg-orange-500",
+  AT_CLIENT: "bg-emerald-500",
+  STANDBY: "bg-sky-500",
+  OFFLINE: "bg-slate-400",
+};
+
+const STATUS_SHORT_LABEL: Record<string, string> = {
+  ON_THE_WAY: "Perjalanan",
+  AT_CLIENT: "Di Klien",
+  STANDBY: "Standby",
+  OFFLINE: "Offline",
+};
 
 const EVENT_LABEL: Record<string, string> = {
   START_TRIP: "Mulai Perjalanan",
@@ -44,13 +62,18 @@ function formatKmId(km: number): string {
 
 export function TechnicianTimelineView({
   technicians,
+  branches = [],
   initialUserId,
   initialDate,
 }: TechnicianTimelineViewProps) {
   const todayIso = getTodayWibIso();
+  const [branchFilter, setBranchFilter] = useState<string>("ALL");
   const [selectedUserId, setSelectedUserId] = useState<string>(
     initialUserId || technicians[0]?.user_id || ""
   );
+  const [techSearch, setTechSearch] = useState<string>("");
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(initialDate || todayIso);
 
   const [logs, setLogs] = useState<LocationLogItem[]>([]);
@@ -61,6 +84,46 @@ export function TechnicianTimelineView({
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
+  const availableBranches = useMemo(() => {
+    if (branches.length > 0) return branches;
+    return Array.from(new Set(technicians.map((t) => t.branch).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b, "id-ID")
+    );
+  }, [branches, technicians]);
+
+  const branchScopedTechnicians = useMemo(() => {
+    if (branchFilter === "ALL") return technicians;
+    const target = branchFilter.trim().toLowerCase();
+    return technicians.filter((t) => (t.branch || "").trim().toLowerCase() === target);
+  }, [technicians, branchFilter]);
+
+  const filteredTechnicians = useMemo(() => {
+    const q = techSearch.trim().toLowerCase();
+    if (!q) return branchScopedTechnicians;
+    return branchScopedTechnicians.filter((t) =>
+      `${t.technician_name} ${t.branch}`.toLowerCase().includes(q)
+    );
+  }, [branchScopedTechnicians, techSearch]);
+
+  // Tutup dropdown saat klik di luar atau tekan Escape
+  useEffect(() => {
+    if (!pickerOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setPickerOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [pickerOpen]);
+
   // Sinkronkan jika teknisi awal dipilih dari kartu Peta Live
   useEffect(() => {
     if (initialUserId) {
@@ -70,6 +133,15 @@ export function TechnicianTimelineView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialUserId, technicians.length]);
+
+  // Jika filter cabang berubah dan teknisi aktif berada di luar cabang terpilih, pilih teknisi pertama di cabang itu
+  useEffect(() => {
+    if (branchFilter === "ALL") return;
+    const existsInBranch = branchScopedTechnicians.some((t) => t.user_id === selectedUserId);
+    if (!existsInBranch) {
+      setSelectedUserId(branchScopedTechnicians[0]?.user_id || "");
+    }
+  }, [branchFilter, branchScopedTechnicians, selectedUserId]);
 
   // Fetch SEKALI saat teknisi atau tanggal berubah (TANPA polling berkala agar hemat bandwidth)
   useEffect(() => {
@@ -258,28 +330,150 @@ export function TechnicianTimelineView({
   return (
     <div className="space-y-4">
       {/* Header Bar Linimasa */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 relative z-[1050]">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-          <div className="min-w-[210px] flex-1 sm:flex-initial">
-            <label htmlFor="timeline-tech-select" className="sr-only">
-              Pilih Teknisi
-            </label>
-            <select
-              id="timeline-tech-select"
-              value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white text-[#0F1C2E] cursor-pointer"
-            >
-              {technicians.length === 0 ? (
-                <option value="">Belum ada teknisi tersedia</option>
-              ) : (
-                technicians.map((t) => (
-                  <option key={t.user_id} value={t.user_id}>
-                    {t.technician_name} ({t.branch})
+          {/* Dropdown Filter Cabang */}
+          {availableBranches.length > 0 && (
+            <div className="min-w-[145px]">
+              <label htmlFor="timeline-branch-filter" className="sr-only">
+                Filter Cabang Linimasa
+              </label>
+              <select
+                id="timeline-branch-filter"
+                value={branchFilter}
+                disabled={availableBranches.length <= 1}
+                onChange={(e) => {
+                  setBranchFilter(e.target.value);
+                  setTechSearch("");
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white text-[#0F1C2E] cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
+              >
+                {availableBranches.length > 1 && (
+                  <option value="ALL">Semua Cabang ({availableBranches.length})</option>
+                )}
+                {availableBranches.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
                   </option>
-                ))
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Searchable Combobox Pilih Teknisi */}
+          <div ref={pickerRef} className="relative min-w-[240px] flex-1 sm:max-w-[300px]">
+            <label htmlFor="timeline-tech-search" className="sr-only">
+              Cari dan Pilih Teknisi
+            </label>
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="timeline-tech-search"
+              type="text"
+              role="combobox"
+              aria-expanded={pickerOpen}
+              aria-controls="timeline-tech-listbox"
+              aria-autocomplete="list"
+              value={pickerOpen ? techSearch : activeTech ? `${activeTech.technician_name} (${activeTech.branch})` : techSearch}
+              onFocus={() => {
+                setPickerOpen(true);
+                setTechSearch("");
+              }}
+              onChange={(e) => {
+                setTechSearch(e.target.value);
+                if (!pickerOpen) setPickerOpen(true);
+              }}
+              placeholder={
+                activeTech
+                  ? `${activeTech.technician_name} (${activeTech.branch})`
+                  : "Cari nama teknisi atau cabang..."
+              }
+              className="w-full pl-8 pr-12 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white text-[#0F1C2E] placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]/30 focus:border-[#00A8E8]"
+            />
+
+            <div className="absolute right-2 top-1.5 flex items-center gap-0.5">
+              {pickerOpen && techSearch && (
+                <button
+                  type="button"
+                  aria-label="Hapus pencarian teknisi"
+                  onClick={() => setTechSearch("")}
+                  className="p-1 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               )}
-            </select>
+              <button
+                type="button"
+                aria-label="Buka daftar teknisi"
+                onClick={() => {
+                  setPickerOpen((prev) => {
+                    if (!prev) setTechSearch("");
+                    return !prev;
+                  });
+                }}
+                className="p-1 rounded text-slate-500 hover:text-[#0F1C2E] cursor-pointer"
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${pickerOpen ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+
+            {pickerOpen && (
+              <div
+                id="timeline-tech-listbox"
+                role="listbox"
+                className="absolute left-0 right-0 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl divide-y divide-slate-100 z-[1200]"
+              >
+                {filteredTechnicians.length === 0 ? (
+                  <div className="px-3.5 py-4 text-center text-xs text-slate-500">
+                    Tidak ada teknisi cocok dengan &ldquo;{techSearch}&rdquo;.
+                  </div>
+                ) : (
+                  filteredTechnicians.map((t) => {
+                    const isSelected = t.user_id === selectedUserId;
+                    const dotCls = STATUS_DOT_CLS[t.effective_status] || "bg-slate-400";
+                    const statusLabel = STATUS_SHORT_LABEL[t.effective_status] || t.effective_status;
+                    return (
+                      <button
+                        key={t.user_id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setSelectedUserId(t.user_id);
+                          setTechSearch("");
+                          setPickerOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-sky-50 transition cursor-pointer ${
+                          isSelected ? "bg-sky-50/90" : ""
+                        }`}
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${dotCls}`}
+                            title={statusLabel}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#0F1C2E] truncate">
+                              {t.technician_name}
+                            </div>
+                            <div className="text-[10px] text-slate-500">{statusLabel}</div>
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                          {t.branch}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
