@@ -116,10 +116,13 @@ export default function TechKpiPage() {
   const [targetForm, setTargetForm] = useState({
     target_pm_monthly: DEFAULT_TECH_KPI_TARGETS.target_pm_monthly,
     target_service_monthly: DEFAULT_TECH_KPI_TARGETS.target_service_monthly,
+    max_repeat_cr_monthly: DEFAULT_TECH_KPI_TARGETS.max_repeat_cr_monthly,
+    repeat_cr_window_days: DEFAULT_TECH_KPI_TARGETS.repeat_cr_window_days,
     weight_pm: DEFAULT_TECH_KPI_TARGETS.weight_pm,
     weight_service: DEFAULT_TECH_KPI_TARGETS.weight_service,
     weight_service_call: DEFAULT_TECH_KPI_TARGETS.weight_service_call,
     weight_attendance: DEFAULT_TECH_KPI_TARGETS.weight_attendance,
+    weight_repeat_cr: DEFAULT_TECH_KPI_TARGETS.weight_repeat_cr,
   });
 
   const yearOptions = useMemo(() => {
@@ -199,10 +202,13 @@ export default function TechKpiPage() {
       setTargetForm({
         target_pm_monthly: src.target_pm_monthly,
         target_service_monthly: src.target_service_monthly,
+        max_repeat_cr_monthly: src.max_repeat_cr_monthly,
+        repeat_cr_window_days: src.repeat_cr_window_days,
         weight_pm: src.weight_pm,
         weight_service: src.weight_service,
         weight_service_call: src.weight_service_call,
         weight_attendance: src.weight_attendance,
+        weight_repeat_cr: src.weight_repeat_cr,
       });
     },
     [data]
@@ -251,7 +257,8 @@ export default function TechKpiPage() {
     Number(targetForm.weight_pm || 0) +
     Number(targetForm.weight_service || 0) +
     Number(targetForm.weight_service_call || 0) +
-    Number(targetForm.weight_attendance || 0);
+    Number(targetForm.weight_attendance || 0) +
+    Number(targetForm.weight_repeat_cr || 0);
 
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -537,6 +544,9 @@ export default function TechKpiPage() {
           <span>
             Kehadiran Tepat Waktu: <strong>{targets.weight_attendance}%</strong>
           </span>
+          <span>
+            CR Berulang: <strong>maks {targets.max_repeat_cr_monthly}x / {targets.repeat_cr_window_days} hr</strong> ({targets.weight_repeat_cr}%)
+          </span>
         </div>
         {targets.updated_by && (
           <span className="text-[11px] text-slate-300">
@@ -773,6 +783,7 @@ export default function TechKpiPage() {
                 <th className="px-4 py-3 text-center">Laporan PM</th>
                 <th className="px-4 py-3 text-center">Laporan Service</th>
                 <th className="px-4 py-3 text-center">Service Call Selesai</th>
+                <th className="px-4 py-3 text-center">CR Berulang</th>
                 <th className="px-4 py-3 text-center">Rata-rata Durasi</th>
                 <th className="px-4 py-3 text-center">Kehadiran</th>
                 <th className="px-4 py-3 w-40">Skor KPI</th>
@@ -783,14 +794,14 @@ export default function TechKpiPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={11} className="px-4 py-12 text-center text-slate-400">
                     <Loader2 className="w-5 h-5 animate-spin inline-block mr-2" />
                     Memuat ranking KPI teknisi...
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={11} className="px-4 py-12 text-center text-slate-400">
                     Tidak ada teknisi yang sesuai dengan filter.
                   </td>
                 </tr>
@@ -860,6 +871,17 @@ export default function TechKpiPage() {
                         <p className="text-[11px] text-slate-500">
                           {Math.round(row.scoreCall)}%
                         </p>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {row.repeatCrCount === 0 ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                            0x (Tuntas)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 whitespace-nowrap">
+                            {row.repeatCrCount}x Berulang
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-center text-xs text-slate-700">
                         <span className="inline-flex items-center gap-1">
@@ -1112,6 +1134,87 @@ export default function TechKpiPage() {
                     Rumus: {fmtScore(selectedRow.scoreAttendance)} x {selectedRow.appliedTarget.weight_attendance}% = {fmtScore(selectedRow.weightedAttendance)}
                   </p>
                 </div>
+
+                {/* Laporan CR Berulang */}
+                <div className="border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0F1C2E] text-sm">
+                      5. Laporan CR Berulang (Bobot {selectedRow.appliedTarget.weight_repeat_cr}%)
+                    </span>
+                    <span className="font-bold text-[#00A8E8] text-sm">
+                      +{fmtScore(selectedRow.weightedRepeatCr)} poin
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {selectedRow.repeatCrCount === 0 ? (
+                      <>
+                        <strong>0x CR Berulang</strong> dalam rentang {selectedRow.repeatCrWindowDays} hari pada SN sama (Skor komponen: 100,0 / 100).
+                      </>
+                    ) : (
+                      <>
+                        Tercatat <strong>{selectedRow.repeatCrCount}x CR Berulang</strong> (batas maks.{" "}
+                        <strong>{selectedRow.maxRepeatCr}x/bulan</strong> dalam rentang{" "}
+                        <strong>&lt;= {selectedRow.repeatCrWindowDays} hari</strong> pada SN sama; Skor komponen:{" "}
+                        {fmtScore(selectedRow.scoreRepeatCr)} / 100).
+                      </>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Rumus:{" "}
+                    {selectedRow.repeatCrCount === 0
+                      ? `100 x ${selectedRow.appliedTarget.weight_repeat_cr}% = ${fmtScore(selectedRow.weightedRepeatCr)}`
+                      : `max(0, (1 - ${selectedRow.repeatCrCount}/${selectedRow.maxRepeatCr}) x 100) x ${selectedRow.appliedTarget.weight_repeat_cr}% = ${fmtScore(selectedRow.weightedRepeatCr)}`}
+                  </p>
+
+                  {selectedRow.repeatCrDetails.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-slate-100">
+                      <p className="text-[11px] font-bold text-rose-700 uppercase tracking-wider mb-2">
+                        Daftar Mesin CR Berulang ({selectedRow.repeatCrDetails.length})
+                      </p>
+                      <div className="rounded-lg border border-rose-200 overflow-x-auto">
+                        <table className="w-full text-[11px] text-left">
+                          <thead className="bg-rose-50 text-rose-900 font-semibold">
+                            <tr>
+                              <th className="px-2.5 py-1.5">SN</th>
+                              <th className="px-2.5 py-1.5">Nama Klien</th>
+                              <th className="px-2.5 py-1.5">Tanggal CR</th>
+                              <th className="px-2.5 py-1.5 text-center">Selisih</th>
+                              <th className="px-2.5 py-1.5">Keluhan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-rose-100 bg-white">
+                            {selectedRow.repeatCrDetails.map((d, idx) => (
+                              <tr key={`${d.sn}-${d.repeat_date}-${idx}`}>
+                                <td className="px-2.5 py-1.5 font-mono font-semibold text-[#0F1C2E]">
+                                  {d.sn}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-slate-700">
+                                  {d.client_name}
+                                  {d.repeat_technician &&
+                                    d.repeat_technician.toLowerCase() !==
+                                      d.prev_technician.toLowerCase() && (
+                                      <span className="block text-[10px] text-slate-500">
+                                        CR ulang oleh: {d.repeat_technician}
+                                      </span>
+                                    )}
+                                </td>
+                                <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-700">
+                                  {d.prev_date} -&gt; {d.repeat_date}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-center font-semibold text-rose-700 whitespace-nowrap">
+                                  {d.days_apart} hr
+                                </td>
+                                <td className="px-2.5 py-1.5 text-slate-600 max-w-[180px] truncate" title={d.complaint}>
+                                  {d.complaint}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="bg-slate-50 rounded-xl px-4 py-3 text-xs text-slate-600 flex items-center justify-between">
@@ -1305,6 +1408,48 @@ export default function TechKpiPage() {
                     className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Batas Maks. CR Berulang / Bulan
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    required
+                    value={targetForm.max_repeat_cr_monthly}
+                    onChange={(e) =>
+                      setTargetForm((f) => ({
+                        ...f,
+                        max_repeat_cr_monthly: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-0.5">0x = skor 100</p>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Rentang Hari CR Berulang (Hari)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    required
+                    value={targetForm.repeat_cr_window_days}
+                    onChange={(e) =>
+                      setTargetForm((f) => ({
+                        ...f,
+                        repeat_cr_window_days: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    SN sama dalam &lt;= {targetForm.repeat_cr_window_days || 7} hari
+                  </p>
+                </div>
               </div>
 
               <div className="border-t border-slate-100 pt-3">
@@ -1392,6 +1537,25 @@ export default function TechKpiPage() {
                         setTargetForm((f) => ({
                           ...f,
                           weight_attendance: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Bobot CR Berulang (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={targetForm.weight_repeat_cr}
+                      onChange={(e) =>
+                        setTargetForm((f) => ({
+                          ...f,
+                          weight_repeat_cr: Number(e.target.value),
                         }))
                       }
                       className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E]"

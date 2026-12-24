@@ -16,6 +16,7 @@ import {
   type TechKpiResponse,
   type TechKpiRow,
   type TechKpiTargetConfig,
+  type TechRepeatCrDetail,
 } from "@/lib/tech-kpi";
 import type { UserProfile, UserRole } from "@/types/database";
 
@@ -116,6 +117,25 @@ interface TechBucket {
   attendanceDays: number;
   onTimeDays: number;
   lateDays: number;
+  repeatCrCount: number;
+  repeatCrDetails: TechRepeatCrDetail[];
+}
+
+function subtractDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d - days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffDaysIso(startIso: string, endIso: string): number {
+  const [y1, m1, d1] = startIso.slice(0, 10).split("-").map(Number);
+  const [y2, m2, d2] = endIso.slice(0, 10).split("-").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86_400_000);
 }
 
 export async function GET(request: NextRequest) {
@@ -173,7 +193,7 @@ export async function GET(request: NextRequest) {
       admin
         .from("tech_kpi_targets")
         .select(
-          "scope_key, target_pm_monthly, target_service_monthly, weight_pm, weight_service, weight_service_call, weight_attendance, updated_by, updated_at"
+          "scope_key, target_pm_monthly, target_service_monthly, max_repeat_cr_monthly, repeat_cr_window_days, weight_pm, weight_service, weight_service_call, weight_attendance, weight_repeat_cr, updated_by, updated_at"
         ),
       admin
         .from("tech_technicians")
@@ -190,10 +210,13 @@ export async function GET(request: NextRequest) {
       scope_key: String(raw.scope_key || "DEFAULT"),
       target_pm_monthly: Number(raw.target_pm_monthly) || 30,
       target_service_monthly: Number(raw.target_service_monthly) || 15,
-      weight_pm: Number(raw.weight_pm ?? 40),
-      weight_service: Number(raw.weight_service ?? 30),
+      max_repeat_cr_monthly: Number(raw.max_repeat_cr_monthly) || 3,
+      repeat_cr_window_days: Number(raw.repeat_cr_window_days) || 7,
+      weight_pm: Number(raw.weight_pm ?? 35),
+      weight_service: Number(raw.weight_service ?? 25),
       weight_service_call: Number(raw.weight_service_call ?? 15),
-      weight_attendance: Number(raw.weight_attendance ?? 15),
+      weight_attendance: Number(raw.weight_attendance ?? 10),
+      weight_repeat_cr: Number(raw.weight_repeat_cr ?? 15),
       updated_by: raw.updated_by ? String(raw.updated_by) : null,
       updated_at: raw.updated_at ? String(raw.updated_at) : null,
     });
@@ -245,12 +268,25 @@ export async function GET(request: NextRequest) {
         attendanceDays: 0,
         onTimeDays: 0,
         lateDays: 0,
+        repeatCrCount: 0,
+        repeatCrDetails: [],
       };
       bucketsByName.set(normName, bucket);
       if (bucket.userId) {
         bucketsByUserId.set(bucket.userId, bucket);
       }
     }
+
+    // Hitung lookback window maksimum untuk deteksi CR berulang lintas batas bulan
+    const maxWindowDays = Math.min(
+      60,
+      Math.max(
+        7,
+        targets.repeat_cr_window_days,
+        ...Object.values(customTargetsMap).map((t) => t.repeat_cr_window_days)
+      )
+    );
+    const serviceLookbackStart = subtractDaysIso(startDate, maxWindowDays);
 
     // 2. Tarik 4 sumber metrik secara paralel (hanya kolom yang diperlukan)
     const [pmRows, serviceRows, callRows, attendanceRows] = await Promise.all([
@@ -274,13 +310,20 @@ export async function GET(request: NextRequest) {
       ),
       fetchAllPaginated<{
         technician_name: string | null;
+        report_date: string | null;
         jam_masuk: string | null;
         jam_keluar: string | null;
+        sn: string | null;
+        client_name: string | null;
+        issue: string | null;
+        created_at: string | null;
       }>((from, to) =>
         admin
           .from("tech_service_reports")
-          .select("technician_name, jam_masuk, jam_keluar")
-          .gte("report_date", startDate)
+          .select(
+            "technician_name, report_date, jam_masuk, jam_keluar, sn, client_name, issue, created_at"
+          )
+          .gte("report_date", serviceLookbackStart)
           .lte("report_date", endDate)
           .range(from, to)
       ),
@@ -333,15 +376,83 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Agregasi Service Sewa
+    // Agregasi Service Sewa (hanya bulan terpilih) + Deteksi CR Berulang (termasuk lookback)
+    const serviceBySn = new Map<
+      string,
+      {
+        sn: string;
+        client_name: string;
+        report_date: string;
+        technician_name: string;
+        issue: string;
+        created_at: string;
+      }[]
+    >();
+
     for (const srv of serviceRows) {
-      const bucket = bucketsByName.get(normalizeTechName(srv.technician_name));
-      if (!bucket) continue;
-      bucket.actualService += 1;
-      const dur = calculateDurationLabel(srv.jam_masuk, srv.jam_keluar);
-      if (!dur.isInvalid && dur.minutes !== null && dur.minutes >= 0 && dur.minutes <= 720) {
-        bucket.serviceDurSum += dur.minutes;
-        bucket.serviceDurCount += 1;
+      const rDate = String(srv.report_date || "").slice(0, 10);
+      if (rDate >= startDate && rDate <= endDate) {
+        const bucket = bucketsByName.get(normalizeTechName(srv.technician_name));
+        if (bucket) {
+          bucket.actualService += 1;
+          const dur = calculateDurationLabel(srv.jam_masuk, srv.jam_keluar);
+          if (!dur.isInvalid && dur.minutes !== null && dur.minutes >= 0 && dur.minutes <= 720) {
+            bucket.serviceDurSum += dur.minutes;
+            bucket.serviceDurCount += 1;
+          }
+        }
+      }
+
+      const normSn = String(srv.sn || "").trim().toUpperCase();
+      if (normSn && normSn !== "-" && normSn !== "N/A" && rDate.length === 10) {
+        const list = serviceBySn.get(normSn) || [];
+        list.push({
+          sn: normSn,
+          client_name: String(srv.client_name || "-").trim(),
+          report_date: rDate,
+          technician_name: String(srv.technician_name || "-").trim(),
+          issue: String(srv.issue || "-").trim(),
+          created_at: String(srv.created_at || ""),
+        });
+        serviceBySn.set(normSn, list);
+      }
+    }
+
+    for (const snList of serviceBySn.values()) {
+      if (snList.length < 2) continue;
+      snList.sort((a, b) => {
+        const dCmp = a.report_date.localeCompare(b.report_date);
+        if (dCmp !== 0) return dCmp;
+        return a.created_at.localeCompare(b.created_at);
+      });
+
+      for (let i = 1; i < snList.length; i++) {
+        const prev = snList[i - 1];
+        const curr = snList[i];
+        // Hanya hitung jika laporan CR ulang terjadi pada bulan & tahun terpilih
+        if (curr.report_date < startDate || curr.report_date > endDate) continue;
+
+        const daysApart = diffDaysIso(prev.report_date, curr.report_date);
+        if (daysApart < 0) continue;
+
+        const prevBucket = bucketsByName.get(normalizeTechName(prev.technician_name));
+        if (!prevBucket) continue;
+
+        const prevTarget =
+          customTargetsMap[`TECH:${prevBucket.technicianId}`] || targets;
+        if (daysApart <= prevTarget.repeat_cr_window_days) {
+          prevBucket.repeatCrCount += 1;
+          prevBucket.repeatCrDetails.push({
+            sn: curr.sn,
+            client_name: curr.client_name || prev.client_name || "-",
+            prev_date: prev.report_date,
+            repeat_date: curr.report_date,
+            days_apart: daysApart,
+            complaint: curr.issue || "-",
+            prev_technician: prev.technician_name,
+            repeat_technician: curr.technician_name,
+          });
+        }
       }
     }
 
@@ -400,6 +511,18 @@ export async function GET(request: NextRequest) {
         b.attendanceDays > 0
           ? Math.min(100, (b.onTimeDays / b.attendanceDays) * 100)
           : 0;
+      const scoreRepeatCrRaw =
+        b.repeatCrCount === 0
+          ? 100
+          : Math.max(
+              0,
+              Math.round(
+                (1 -
+                  b.repeatCrCount /
+                    Math.max(1, appliedTarget.max_repeat_cr_monthly)) *
+                  100
+              )
+            );
 
       const weightedPm = round1((scorePmRaw * appliedTarget.weight_pm) / 100);
       const weightedService = round1((scoreServiceRaw * appliedTarget.weight_service) / 100);
@@ -407,12 +530,16 @@ export async function GET(request: NextRequest) {
       const weightedAttendance = round1(
         (scoreAttendanceRaw * appliedTarget.weight_attendance) / 100
       );
+      const weightedRepeatCr = round1(
+        (scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) / 100
+      );
 
       const totalScore = round1(
         (scorePmRaw * appliedTarget.weight_pm +
           scoreServiceRaw * appliedTarget.weight_service +
           scoreCallRaw * appliedTarget.weight_service_call +
-          scoreAttendanceRaw * appliedTarget.weight_attendance) /
+          scoreAttendanceRaw * appliedTarget.weight_attendance +
+          scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) /
           100
       );
 
@@ -459,6 +586,12 @@ export async function GET(request: NextRequest) {
         hasAttendanceData: b.attendanceDays > 0,
         scoreAttendance: round1(scoreAttendanceRaw),
         weightedAttendance,
+        repeatCrCount: b.repeatCrCount,
+        maxRepeatCr: appliedTarget.max_repeat_cr_monthly,
+        repeatCrWindowDays: appliedTarget.repeat_cr_window_days,
+        scoreRepeatCr: round1(scoreRepeatCrRaw),
+        weightedRepeatCr,
+        repeatCrDetails: b.repeatCrDetails,
         totalVisits: b.actualPm + b.actualService + b.completedCalls,
         totalScore,
         grade,

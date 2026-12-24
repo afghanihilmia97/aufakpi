@@ -18,20 +18,25 @@ const targetUpdateSchema = z
       ),
     target_pm_monthly: z.coerce.number().int().min(1).max(1000),
     target_service_monthly: z.coerce.number().int().min(1).max(1000),
+    max_repeat_cr_monthly: z.coerce.number().int().min(1).max(100).default(3),
+    repeat_cr_window_days: z.coerce.number().int().min(1).max(60).default(7),
     weight_pm: z.coerce.number().int().min(0).max(100),
     weight_service: z.coerce.number().int().min(0).max(100),
     weight_service_call: z.coerce.number().int().min(0).max(100),
     weight_attendance: z.coerce.number().int().min(0).max(100),
+    weight_repeat_cr: z.coerce.number().int().min(0).max(100).default(15),
   })
   .refine(
     (d) =>
       d.weight_pm +
         d.weight_service +
         d.weight_service_call +
-        d.weight_attendance ===
+        d.weight_attendance +
+        d.weight_repeat_cr ===
       100,
     {
-      message: "Total bobot PM, Service, Service Call, dan Kehadiran harus tepat 100%.",
+      message:
+        "Total bobot PM, Service, Service Call, Kehadiran, dan CR Berulang harus tepat 100%.",
     }
   );
 
@@ -75,17 +80,20 @@ export async function PUT(request: NextRequest) {
           scope_key: scopeKey,
           target_pm_monthly: parsed.data.target_pm_monthly,
           target_service_monthly: parsed.data.target_service_monthly,
+          max_repeat_cr_monthly: parsed.data.max_repeat_cr_monthly,
+          repeat_cr_window_days: parsed.data.repeat_cr_window_days,
           weight_pm: parsed.data.weight_pm,
           weight_service: parsed.data.weight_service,
           weight_service_call: parsed.data.weight_service_call,
           weight_attendance: parsed.data.weight_attendance,
+          weight_repeat_cr: parsed.data.weight_repeat_cr,
           updated_by: updatedBy,
           updated_at: nowIso,
         },
         { onConflict: "scope_key" }
       )
       .select(
-        "scope_key, target_pm_monthly, target_service_monthly, weight_pm, weight_service, weight_service_call, weight_attendance, updated_by, updated_at"
+        "scope_key, target_pm_monthly, target_service_monthly, max_repeat_cr_monthly, repeat_cr_window_days, weight_pm, weight_service, weight_service_call, weight_attendance, weight_repeat_cr, updated_by, updated_at"
       )
       .single();
 

@@ -38,7 +38,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     },
   });
 
-  const totalCols = 11;
+  const totalCols = 13;
 
   ws.mergeCells(1, 1, 1, totalCols);
   const c1 = ws.getCell(1, 1);
@@ -58,7 +58,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
 
   ws.mergeCells(3, 1, 3, totalCols);
   const c3 = ws.getCell(3, 1);
-  c3.value = `Cabang: ${branchLabel} | Target PM: ${targets.target_pm_monthly} (${targets.weight_pm}%) | Target Service: ${targets.target_service_monthly} (${targets.weight_service}%) | Service Call: ${targets.weight_service_call}% | Kehadiran: ${targets.weight_attendance}% | Rata-rata Tim: ${fmtScore(avgScore)}`;
+  c3.value = `Cabang: ${branchLabel} | Target PM: ${targets.target_pm_monthly} (${targets.weight_pm}%) | Target Service: ${targets.target_service_monthly} (${targets.weight_service}%) | Service Call: ${targets.weight_service_call}% | Kehadiran: ${targets.weight_attendance}% | CR Berulang: ${targets.weight_repeat_cr}% | Rata-rata Tim: ${fmtScore(avgScore)}`;
   c3.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF334155" } };
   c3.alignment = { horizontal: "center", vertical: "middle" };
   ws.getRow(3).height = 18;
@@ -73,6 +73,8 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     "Total Copy PM",
     "Laporan Service",
     "Service Call Selesai",
+    "CR Berulang",
+    "Skor CR Berulang",
     "Rata-rata Durasi",
     "Kehadiran Tepat Waktu",
     "Skor KPI",
@@ -102,6 +104,8 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
       r.pmTotalCopy,
       `${r.actualService} / ${r.targetService}`,
       `${r.completedCalls} / ${r.totalCalls}`,
+      r.repeatCrCount === 0 ? "0x (Tuntas)" : `${r.repeatCrCount}x Berulang`,
+      r.scoreRepeatCr,
       r.avgDurationLabel,
       r.hasAttendanceData ? `${r.onTimeDays}/${r.attendanceDays} hr (${Math.round(r.scoreAttendance)}%)` : "-",
       r.totalScore,
@@ -125,16 +129,36 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
       };
       cell.font = { name: "Calibri", size: 9.5, color: { argb: "FF0F1C2E" } };
 
-      if (colNumber === 1 || colNumber === 4 || colNumber === 6 || colNumber === 7 || colNumber === 8 || colNumber === 9) {
+      if (
+        colNumber === 1 ||
+        colNumber === 4 ||
+        colNumber === 6 ||
+        colNumber === 7 ||
+        colNumber === 8 ||
+        colNumber === 9 ||
+        colNumber === 10 ||
+        colNumber === 11
+      ) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
+        if (colNumber === 8) {
+          cell.font = {
+            name: "Calibri",
+            size: 9.5,
+            bold: true,
+            color: { argb: r.repeatCrCount === 0 ? "FF065F46" : "FF9F1239" },
+          };
+        }
+        if (colNumber === 9) {
+          cell.numFmt = "0.0";
+        }
       } else if (colNumber === 5) {
         cell.alignment = { horizontal: "right", vertical: "middle" };
         cell.numFmt = "#,##0";
-      } else if (colNumber === 10) {
+      } else if (colNumber === 12) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
         cell.numFmt = "0.0";
         cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F1C2E" } };
-      } else if (colNumber === 11) {
+      } else if (colNumber === 13) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
         const gradeColor =
           r.grade === "A"
@@ -152,7 +176,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     });
   });
 
-  const widths = [7, 26, 15, 14, 15, 16, 18, 16, 22, 11, 20];
+  const widths = [7, 26, 15, 14, 15, 16, 18, 15, 15, 16, 22, 11, 20];
   widths.forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });
@@ -197,7 +221,7 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
     align: "right",
   });
   doc.text(
-    `Bobot: PM ${targets.weight_pm}% | Service ${targets.weight_service}% | Call ${targets.weight_service_call}% | Hadir ${targets.weight_attendance}%`,
+    `Bobot: PM ${targets.weight_pm}% | Service ${targets.weight_service}% | Call ${targets.weight_service_call}% | Hadir ${targets.weight_attendance}% | CR Ulang ${targets.weight_repeat_cr}%`,
     pageWidth - 14,
     17,
     { align: "right" }
@@ -210,10 +234,12 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
         "Rank",
         "Nama Teknisi",
         "Cabang",
-        `PM (/${targets.target_pm_monthly})`,
-        `Service (/${targets.target_service_monthly})`,
-        "Call Selesai",
-        "Rata-rata Durasi",
+        "PM",
+        "Service",
+        "Call",
+        "CR Berulang",
+        "Skor CR",
+        "Durasi",
         "Kehadiran",
         "Skor KPI",
         "Grade",
@@ -223,9 +249,11 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       String(r.rank),
       r.name,
       r.branch,
-      `${r.actualPm} (${fmtScore(r.scorePm)}%)`,
-      `${r.actualService} (${fmtScore(r.scoreService)}%)`,
+      `${r.actualPm}/${r.targetPm}`,
+      `${r.actualService}/${r.targetService}`,
       `${r.completedCalls}/${r.totalCalls}`,
+      r.repeatCrCount === 0 ? "0x (Tuntas)" : `${r.repeatCrCount}x Berulang`,
+      fmtScore(r.scoreRepeatCr),
       r.avgDurationLabel,
       r.hasAttendanceData
         ? `${r.onTimeDays}/${r.attendanceDays} hr (${Math.round(r.scoreAttendance)}%)`
@@ -234,8 +262,8 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       `${r.grade} - ${r.gradeLabel}`,
     ]),
     styles: {
-      fontSize: 8.5,
-      cellPadding: 2.5,
+      fontSize: 8,
+      cellPadding: 2.2,
       textColor: [15, 28, 46],
     },
     headStyles: {
@@ -245,16 +273,18 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
       halign: "center",
     },
     columnStyles: {
-      0: { halign: "center", cellWidth: 12 },
-      1: { cellWidth: 46 },
-      2: { cellWidth: 26 },
-      3: { halign: "center", cellWidth: 28 },
-      4: { halign: "center", cellWidth: 28 },
-      5: { halign: "center", cellWidth: 22 },
-      6: { halign: "center", cellWidth: 26 },
-      7: { halign: "center", cellWidth: 32 },
-      8: { halign: "center", fontStyle: "bold", cellWidth: 20 },
-      9: { halign: "center", cellWidth: 30 },
+      0: { halign: "center", cellWidth: 11 },
+      1: { cellWidth: 40 },
+      2: { cellWidth: 23 },
+      3: { halign: "center", cellWidth: 18 },
+      4: { halign: "center", cellWidth: 18 },
+      5: { halign: "center", cellWidth: 16 },
+      6: { halign: "center", cellWidth: 24 },
+      7: { halign: "center", cellWidth: 16 },
+      8: { halign: "center", cellWidth: 21 },
+      9: { halign: "center", cellWidth: 28 },
+      10: { halign: "center", fontStyle: "bold", cellWidth: 18 },
+      11: { halign: "center", cellWidth: 28 },
     },
     alternateRowStyles: {
       fillColor: [245, 247, 250],

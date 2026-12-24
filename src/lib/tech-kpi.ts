@@ -4,12 +4,26 @@ export interface TechKpiTargetConfig {
   scope_key: string;
   target_pm_monthly: number;
   target_service_monthly: number;
+  max_repeat_cr_monthly: number;
+  repeat_cr_window_days: number;
   weight_pm: number;
   weight_service: number;
   weight_service_call: number;
   weight_attendance: number;
+  weight_repeat_cr: number;
   updated_by: string | null;
   updated_at: string | null;
+}
+
+export interface TechRepeatCrDetail {
+  sn: string;
+  client_name: string;
+  prev_date: string;
+  repeat_date: string;
+  days_apart: number;
+  complaint: string;
+  prev_technician: string;
+  repeat_technician: string;
 }
 
 export interface TechKpiRow {
@@ -44,6 +58,12 @@ export interface TechKpiRow {
   hasAttendanceData: boolean;
   scoreAttendance: number;
   weightedAttendance: number;
+  repeatCrCount: number;
+  maxRepeatCr: number;
+  repeatCrWindowDays: number;
+  scoreRepeatCr: number;
+  weightedRepeatCr: number;
+  repeatCrDetails: TechRepeatCrDetail[];
   totalVisits: number;
   totalScore: number;
   grade: TechKpiGrade;
@@ -75,10 +95,13 @@ export const DEFAULT_TECH_KPI_TARGETS: TechKpiTargetConfig = {
   scope_key: "DEFAULT",
   target_pm_monthly: 30,
   target_service_monthly: 15,
-  weight_pm: 40,
-  weight_service: 30,
+  max_repeat_cr_monthly: 3,
+  repeat_cr_window_days: 7,
+  weight_pm: 35,
+  weight_service: 25,
   weight_service_call: 15,
-  weight_attendance: 15,
+  weight_attendance: 10,
+  weight_repeat_cr: 15,
   updated_by: null,
   updated_at: null,
 };
