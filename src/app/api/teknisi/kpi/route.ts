@@ -10,9 +10,12 @@ import { calculateDurationLabel } from "@/lib/time-utils";
 import {
   DEFAULT_TECH_KPI_TARGETS,
   formatMinutesToDuration,
+  getShortMonthLabel,
   normalizeTechName,
   resolveKpiGrade,
+  type TechAnnualDetailResponse,
   type TechKpiGrade,
+  type TechKpiMonthItem,
   type TechKpiResponse,
   type TechKpiRow,
   type TechKpiTargetConfig,
@@ -81,8 +84,34 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+function subtractDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d - days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffDaysIso(startIso: string, endIso: string): number {
+  const [y1, m1, d1] = startIso.slice(0, 10).split("-").map(Number);
+  const [y2, m2, d2] = endIso.slice(0, 10).split("-").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86_400_000);
+}
+
+function extractMonthNum(isoDate: string | null | undefined): number {
+  if (!isoDate || isoDate.length < 7) return 0;
+  const m = Number(isoDate.slice(5, 7));
+  return Number.isInteger(m) && m >= 1 && m <= 12 ? m : 0;
+}
+
 async function fetchAllPaginated<T>(
-  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+  fetchPage: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
 ): Promise<T[]> {
   const out: T[] = [];
   const pageSize = 1000;
@@ -96,6 +125,32 @@ async function fetchAllPaginated<T>(
     from += pageSize;
   }
   return out;
+}
+
+interface MonthCounters {
+  pm: number;
+  service: number;
+  serviceCallDone: number;
+  serviceCallTotal: number;
+  repeatCr: number;
+  attendanceDays: number;
+  onTimeDays: number;
+}
+
+function createEmptyYearMonths(): Record<number, MonthCounters> {
+  const map: Record<number, MonthCounters> = {};
+  for (let m = 1; m <= 12; m++) {
+    map[m] = {
+      pm: 0,
+      service: 0,
+      serviceCallDone: 0,
+      serviceCallTotal: 0,
+      repeatCr: 0,
+      attendanceDays: 0,
+      onTimeDays: 0,
+    };
+  }
+  return map;
 }
 
 interface TechBucket {
@@ -119,23 +174,141 @@ interface TechBucket {
   lateDays: number;
   repeatCrCount: number;
   repeatCrDetails: TechRepeatCrDetail[];
+  byMonth: Record<number, MonthCounters>;
 }
 
-function subtractDaysIso(isoDate: string, days: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d - days));
-  const yy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
+function computeComponentScores(
+  counts: {
+    actualPm: number;
+    actualService: number;
+    completedCalls: number;
+    totalCalls: number;
+    attendanceDays: number;
+    onTimeDays: number;
+    repeatCrCount: number;
+  },
+  appliedTarget: TechKpiTargetConfig
+) {
+  const scorePmRaw =
+    appliedTarget.target_pm_monthly > 0
+      ? Math.min(100, (counts.actualPm / appliedTarget.target_pm_monthly) * 100)
+      : 0;
+  const scoreServiceRaw =
+    appliedTarget.target_service_monthly > 0
+      ? Math.min(100, (counts.actualService / appliedTarget.target_service_monthly) * 100)
+      : 0;
+  const scoreCallRaw =
+    counts.totalCalls > 0 ? (counts.completedCalls / counts.totalCalls) * 100 : 100;
+  const scoreAttendanceRaw =
+    counts.attendanceDays > 0
+      ? Math.min(100, (counts.onTimeDays / counts.attendanceDays) * 100)
+      : 0;
+  const scoreRepeatCrRaw =
+    counts.repeatCrCount === 0
+      ? 100
+      : Math.max(
+          0,
+          Math.round(
+            (1 -
+              counts.repeatCrCount /
+                Math.max(1, appliedTarget.max_repeat_cr_monthly)) *
+              100
+          )
+        );
+
+  const weightedPm = round1((scorePmRaw * appliedTarget.weight_pm) / 100);
+  const weightedService = round1((scoreServiceRaw * appliedTarget.weight_service) / 100);
+  const weightedCall = round1((scoreCallRaw * appliedTarget.weight_service_call) / 100);
+  const weightedAttendance = round1(
+    (scoreAttendanceRaw * appliedTarget.weight_attendance) / 100
+  );
+  const weightedRepeatCr = round1(
+    (scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) / 100
+  );
+
+  const totalScore = round1(
+    (scorePmRaw * appliedTarget.weight_pm +
+      scoreServiceRaw * appliedTarget.weight_service +
+      scoreCallRaw * appliedTarget.weight_service_call +
+      scoreAttendanceRaw * appliedTarget.weight_attendance +
+      scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) /
+      100
+  );
+
+  return {
+    scorePmRaw,
+    scoreServiceRaw,
+    scoreCallRaw,
+    scoreAttendanceRaw,
+    scoreRepeatCrRaw,
+    weightedPm,
+    weightedService,
+    weightedCall,
+    weightedAttendance,
+    weightedRepeatCr,
+    totalScore,
+  };
 }
 
-function diffDaysIso(startIso: string, endIso: string): number {
-  const [y1, m1, d1] = startIso.slice(0, 10).split("-").map(Number);
-  const [y2, m2, d2] = endIso.slice(0, 10).split("-").map(Number);
-  const t1 = Date.UTC(y1, m1 - 1, d1);
-  const t2 = Date.UTC(y2, m2 - 1, d2);
-  return Math.round((t2 - t1) / 86_400_000);
+function buildMonthlyBreakdown(
+  byMonth: Record<number, MonthCounters>,
+  appliedTarget: TechKpiTargetConfig
+): { breakdown: TechKpiMonthItem[]; activeMonthsCount: number; avgScore: number } {
+  const breakdown: TechKpiMonthItem[] = [];
+  let activeSum = 0;
+  let activeCount = 0;
+
+  for (let m = 1; m <= 12; m++) {
+    const mc = byMonth[m];
+    const hasActivity =
+      mc.pm > 0 ||
+      mc.service > 0 ||
+      mc.serviceCallTotal > 0 ||
+      mc.attendanceDays > 0 ||
+      mc.repeatCr > 0;
+
+    const scores = computeComponentScores(
+      {
+        actualPm: mc.pm,
+        actualService: mc.service,
+        completedCalls: mc.serviceCallDone,
+        totalCalls: mc.serviceCallTotal,
+        attendanceDays: mc.attendanceDays,
+        onTimeDays: mc.onTimeDays,
+        repeatCrCount: mc.repeatCr,
+      },
+      appliedTarget
+    );
+
+    const score = hasActivity ? scores.totalScore : 0;
+    const { grade, label: gradeLabel } = resolveKpiGrade(score);
+
+    if (hasActivity) {
+      activeSum += score;
+      activeCount += 1;
+    }
+
+    breakdown.push({
+      month: m,
+      label: getShortMonthLabel(m),
+      pm: mc.pm,
+      service: mc.service,
+      serviceCallDone: mc.serviceCallDone,
+      serviceCallTotal: mc.serviceCallTotal,
+      repeatCr: mc.repeatCr,
+      attendanceDays: mc.attendanceDays,
+      onTimeDays: mc.onTimeDays,
+      attendanceRate: mc.attendanceDays > 0 ? round1((mc.onTimeDays / mc.attendanceDays) * 100) : 0,
+      hasAttendanceData: mc.attendanceDays > 0,
+      score,
+      grade,
+      gradeLabel,
+      hasActivity,
+    });
+  }
+
+  const avgScore = activeCount > 0 ? round1(activeSum / activeCount) : 0;
+  return { breakdown, activeMonthsCount: activeCount, avgScore };
 }
 
 export async function GET(request: NextRequest) {
@@ -151,12 +324,20 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const wibNow = getWibDateParts();
 
-    const rawMonth = Number(searchParams.get("month"));
-    const rawYear = Number(searchParams.get("year"));
-    const month =
-      Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12
-        ? rawMonth
+    const modeParam = (searchParams.get("mode") || "").trim().toLowerCase();
+    const isAnnualDetailMode = modeParam === "annual_detail";
+    const targetTechnicianId = (searchParams.get("technician_id") || "").trim();
+
+    const rawMonthParam = (searchParams.get("month") || "").trim().toUpperCase();
+    const isAnnual = isAnnualDetailMode || rawMonthParam === "ALL";
+    const parsedMonth = Number(rawMonthParam);
+    const month: number | "ALL" = isAnnual
+      ? "ALL"
+      : Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+        ? parsedMonth
         : wibNow.month;
+
+    const rawYear = Number(searchParams.get("year"));
     const year =
       Number.isInteger(rawYear) && rawYear >= 2020 && rawYear <= 2100
         ? rawYear
@@ -168,23 +349,29 @@ export async function GET(request: NextRequest) {
     let selectedBranch = "ALL";
     let effectiveBranches = allowedBranches;
 
-    if (requestedBranch && requestedBranch !== "ALL") {
-      const matched = allowedBranches.find(
-        (b) => b.toLowerCase() === requestedBranch.toLowerCase()
-      );
-      if (matched) {
-        selectedBranch = matched;
-        effectiveBranches = [matched];
+    if (!isAnnualDetailMode) {
+      if (requestedBranch && requestedBranch !== "ALL") {
+        const matched = allowedBranches.find(
+          (b) => b.toLowerCase() === requestedBranch.toLowerCase()
+        );
+        if (matched) {
+          selectedBranch = matched;
+          effectiveBranches = [matched];
+        }
+      } else if (allowedBranches.length === 1) {
+        selectedBranch = allowedBranches[0];
+        effectiveBranches = [allowedBranches[0]];
       }
-    } else if (allowedBranches.length === 1) {
-      selectedBranch = allowedBranches[0];
-      effectiveBranches = [allowedBranches[0]];
     }
 
-    const lastDay = new Date(year, month, 0).getDate();
-    const mm = String(month).padStart(2, "0");
-    const startDate = `${year}-${mm}-01`;
-    const endDate = `${year}-${mm}-${String(lastDay).padStart(2, "0")}`;
+    const startDate = isAnnual
+      ? `${year}-01-01`
+      : `${year}-${String(month).padStart(2, "0")}-01`;
+    const endDate = isAnnual
+      ? `${year}-12-31`
+      : `${year}-${String(month).padStart(2, "0")}-${String(
+          new Date(year, month as number, 0).getDate()
+        ).padStart(2, "0")}`;
 
     const admin = getAdminSupabase();
 
@@ -235,6 +422,7 @@ export async function GET(request: NextRequest) {
 
     const bucketsByName = new Map<string, TechBucket>();
     const bucketsByUserId = new Map<string, TechBucket>();
+    const bucketsById = new Map<string, TechBucket>();
 
     for (const row of techRes.data || []) {
       const rel = row.branch as unknown as { name?: string } | { name?: string }[] | null;
@@ -244,6 +432,10 @@ export async function GET(request: NextRequest) {
         continue;
       }
       if (effectiveBranches.length === 0) continue;
+
+      if (isAnnualDetailMode && targetTechnicianId && String(row.id) !== targetTechnicianId) {
+        continue;
+      }
 
       const name = String(row.name || "").trim();
       const normName = normalizeTechName(name);
@@ -270,14 +462,23 @@ export async function GET(request: NextRequest) {
         lateDays: 0,
         repeatCrCount: 0,
         repeatCrDetails: [],
+        byMonth: createEmptyYearMonths(),
       };
       bucketsByName.set(normName, bucket);
+      bucketsById.set(bucket.technicianId, bucket);
       if (bucket.userId) {
         bucketsByUserId.set(bucket.userId, bucket);
       }
     }
 
-    // Hitung lookback window maksimum untuk deteksi CR berulang lintas batas bulan
+    if (isAnnualDetailMode && (!targetTechnicianId || !bucketsById.has(targetTechnicianId))) {
+      return NextResponse.json(
+        { error: "Teknisi tidak ditemukan atau di luar wilayah akses Anda." },
+        { status: 404 }
+      );
+    }
+
+    // Lookback window maksimum untuk deteksi CR berulang lintas batas bulan/tahun
     const maxWindowDays = Math.min(
       60,
       Math.max(
@@ -292,6 +493,7 @@ export async function GET(request: NextRequest) {
     const [pmRows, serviceRows, callRows, attendanceRows] = await Promise.all([
       fetchAllPaginated<{
         technician_name: string | null;
+        tanggal: string | null;
         time_in: string | null;
         time_out: string | null;
         counter_start: number | null;
@@ -302,7 +504,7 @@ export async function GET(request: NextRequest) {
         admin
           .from("tech_pm_reports")
           .select(
-            "technician_name, time_in, time_out, counter_start, counter_end, counter_color_awal, counter_color_akhir"
+            "technician_name, tanggal, time_in, time_out, counter_start, counter_end, counter_color_awal, counter_color_akhir"
           )
           .gte("tanggal", startDate)
           .lte("tanggal", endDate)
@@ -331,10 +533,11 @@ export async function GET(request: NextRequest) {
         technician_name: string | null;
         assigned_user_id: string | null;
         status: string | null;
+        tanggal: string | null;
       }>((from, to) =>
         admin
           .from("tech_service_calls")
-          .select("technician_name, assigned_user_id, status")
+          .select("technician_name, assigned_user_id, status, tanggal")
           .gte("tanggal", startDate)
           .lte("tanggal", endDate)
           .range(from, to)
@@ -342,12 +545,13 @@ export async function GET(request: NextRequest) {
       fetchAllPaginated<{
         user_id: string | null;
         employee_name: string | null;
+        attendance_date: string | null;
         late_minutes: number | null;
         status: string | null;
       }>((from, to) =>
         admin
           .from("employee_attendances")
-          .select("user_id, employee_name, late_minutes, status")
+          .select("user_id, employee_name, attendance_date, late_minutes, status")
           .gte("attendance_date", startDate)
           .lte("attendance_date", endDate)
           .range(from, to)
@@ -359,6 +563,9 @@ export async function GET(request: NextRequest) {
       const bucket = bucketsByName.get(normalizeTechName(pm.technician_name));
       if (!bucket) continue;
       bucket.actualPm += 1;
+      const mNum = extractMonthNum(pm.tanggal);
+      if (mNum > 0) bucket.byMonth[mNum].pm += 1;
+
       const bwStart = Number(pm.counter_start || 0);
       const bwEnd = Number(pm.counter_end || 0);
       if (bwEnd > bwStart && bwStart >= 0) {
@@ -376,7 +583,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Agregasi Service Sewa (hanya bulan terpilih) + Deteksi CR Berulang (termasuk lookback)
+    // Agregasi Service Sewa + Deteksi CR Berulang
     const serviceBySn = new Map<
       string,
       {
@@ -395,6 +602,9 @@ export async function GET(request: NextRequest) {
         const bucket = bucketsByName.get(normalizeTechName(srv.technician_name));
         if (bucket) {
           bucket.actualService += 1;
+          const mNum = extractMonthNum(rDate);
+          if (mNum > 0) bucket.byMonth[mNum].service += 1;
+
           const dur = calculateDurationLabel(srv.jam_masuk, srv.jam_keluar);
           if (!dur.isInvalid && dur.minutes !== null && dur.minutes >= 0 && dur.minutes <= 720) {
             bucket.serviceDurSum += dur.minutes;
@@ -429,7 +639,6 @@ export async function GET(request: NextRequest) {
       for (let i = 1; i < snList.length; i++) {
         const prev = snList[i - 1];
         const curr = snList[i];
-        // Hanya hitung jika laporan CR ulang terjadi pada bulan & tahun terpilih
         if (curr.report_date < startDate || curr.report_date > endDate) continue;
 
         const daysApart = diffDaysIso(prev.report_date, curr.report_date);
@@ -442,6 +651,9 @@ export async function GET(request: NextRequest) {
           customTargetsMap[`TECH:${prevBucket.technicianId}`] || targets;
         if (daysApart <= prevTarget.repeat_cr_window_days) {
           prevBucket.repeatCrCount += 1;
+          const mNum = extractMonthNum(curr.report_date);
+          if (mNum > 0) prevBucket.byMonth[mNum].repeatCr += 1;
+
           prevBucket.repeatCrDetails.push({
             sn: curr.sn,
             client_name: curr.client_name || prev.client_name || "-",
@@ -463,8 +675,12 @@ export async function GET(request: NextRequest) {
         bucketsByName.get(normalizeTechName(call.technician_name));
       if (!bucket) continue;
       bucket.totalCalls += 1;
-      if (String(call.status || "").trim().toLowerCase() === "selesai") {
-        bucket.completedCalls += 1;
+      const isDone = String(call.status || "").trim().toLowerCase() === "selesai";
+      if (isDone) bucket.completedCalls += 1;
+      const mNum = extractMonthNum(call.tanggal);
+      if (mNum > 0) {
+        bucket.byMonth[mNum].serviceCallTotal += 1;
+        if (isDone) bucket.byMonth[mNum].serviceCallDone += 1;
       }
     }
 
@@ -481,69 +697,67 @@ export async function GET(request: NextRequest) {
 
       bucket.attendanceDays += 1;
       const lateMin = Number(att.late_minutes || 0);
-      const isLate = statusUpper === "TERLAMBAT" || (statusUpper !== "DINAS_LUAR" && lateMin > 0);
+      const isLate =
+        statusUpper === "TERLAMBAT" || (statusUpper !== "DINAS_LUAR" && lateMin > 0);
       if (isLate) {
         bucket.lateDays += 1;
       } else {
         bucket.onTimeDays += 1;
       }
+
+      const mNum = extractMonthNum(att.attendance_date);
+      if (mNum > 0) {
+        bucket.byMonth[mNum].attendanceDays += 1;
+        if (!isLate) bucket.byMonth[mNum].onTimeDays += 1;
+      }
     }
 
-    // Hitung skor KPI & ranking (gunakan target khusus TECH:<id> jika ada, else DEFAULT)
+    // Mode khusus Rapor 1 Tahun (1 teknisi)
+    if (isAnnualDetailMode) {
+      const b = bucketsById.get(targetTechnicianId)!;
+      const customTarget = customTargetsMap[`TECH:${b.technicianId}`];
+      const appliedTarget = customTarget || targets;
+      const { breakdown, activeMonthsCount, avgScore } = buildMonthlyBreakdown(
+        b.byMonth,
+        appliedTarget
+      );
+      const { grade: annualGrade, label: annualGradeLabel } = resolveKpiGrade(avgScore);
+
+      const detailPayload: TechAnnualDetailResponse = {
+        year,
+        technicianId: b.technicianId,
+        name: b.name,
+        branch: b.branch,
+        hasCustomTarget: Boolean(customTarget),
+        appliedTarget,
+        activeMonthsCount,
+        avgScore,
+        annualGrade,
+        annualGradeLabel,
+        totals: {
+          pm: b.actualPm,
+          service: b.actualService,
+          serviceCallDone: b.completedCalls,
+          serviceCallTotal: b.totalCalls,
+          repeatCr: b.repeatCrCount,
+          attendanceDays: b.attendanceDays,
+          onTimeDays: b.onTimeDays,
+        },
+        monthlyBreakdown: breakdown,
+      };
+
+      return NextResponse.json(detailPayload, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    // Hitung skor KPI & ranking (mode bulanan atau 1 tahun full)
     const computedRows: TechKpiRow[] = [];
     for (const b of bucketsByName.values()) {
       const customKey = `TECH:${b.technicianId}`;
       const customTarget = customTargetsMap[customKey];
       const appliedTarget = customTarget || targets;
       const hasCustomTarget = Boolean(customTarget);
-
-      const scorePmRaw =
-        appliedTarget.target_pm_monthly > 0
-          ? Math.min(100, (b.actualPm / appliedTarget.target_pm_monthly) * 100)
-          : 0;
-      const scoreServiceRaw =
-        appliedTarget.target_service_monthly > 0
-          ? Math.min(100, (b.actualService / appliedTarget.target_service_monthly) * 100)
-          : 0;
-      const scoreCallRaw =
-        b.totalCalls > 0 ? (b.completedCalls / b.totalCalls) * 100 : 100;
-      const scoreAttendanceRaw =
-        b.attendanceDays > 0
-          ? Math.min(100, (b.onTimeDays / b.attendanceDays) * 100)
-          : 0;
-      const scoreRepeatCrRaw =
-        b.repeatCrCount === 0
-          ? 100
-          : Math.max(
-              0,
-              Math.round(
-                (1 -
-                  b.repeatCrCount /
-                    Math.max(1, appliedTarget.max_repeat_cr_monthly)) *
-                  100
-              )
-            );
-
-      const weightedPm = round1((scorePmRaw * appliedTarget.weight_pm) / 100);
-      const weightedService = round1((scoreServiceRaw * appliedTarget.weight_service) / 100);
-      const weightedCall = round1((scoreCallRaw * appliedTarget.weight_service_call) / 100);
-      const weightedAttendance = round1(
-        (scoreAttendanceRaw * appliedTarget.weight_attendance) / 100
-      );
-      const weightedRepeatCr = round1(
-        (scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) / 100
-      );
-
-      const totalScore = round1(
-        (scorePmRaw * appliedTarget.weight_pm +
-          scoreServiceRaw * appliedTarget.weight_service +
-          scoreCallRaw * appliedTarget.weight_service_call +
-          scoreAttendanceRaw * appliedTarget.weight_attendance +
-          scoreRepeatCrRaw * appliedTarget.weight_repeat_cr) /
-          100
-      );
-
-      const { grade, label: gradeLabel } = resolveKpiGrade(totalScore);
 
       const pmAvg = b.pmDurCount > 0 ? Math.round(b.pmDurSum / b.pmDurCount) : null;
       const srvAvg =
@@ -554,51 +768,144 @@ export async function GET(request: NextRequest) {
           ? Math.round((b.pmDurSum + b.serviceDurSum) / totalDurCount)
           : null;
 
-      computedRows.push({
-        rank: 0,
-        technicianId: b.technicianId,
-        userId: b.userId,
-        name: b.name,
-        branch: b.branch,
-        phone: b.phone,
-        actualPm: b.actualPm,
-        targetPm: appliedTarget.target_pm_monthly,
-        pmBwCopy: b.pmBwCopy,
-        pmColorCopy: b.pmColorCopy,
-        pmTotalCopy: b.pmBwCopy + b.pmColorCopy,
-        pmAvgDurationMinutes: pmAvg,
-        scorePm: round1(scorePmRaw),
-        weightedPm,
-        actualService: b.actualService,
-        targetService: appliedTarget.target_service_monthly,
-        serviceAvgDurationMinutes: srvAvg,
-        scoreService: round1(scoreServiceRaw),
-        weightedService,
-        avgDurationMinutes: combinedAvg,
-        avgDurationLabel: formatMinutesToDuration(combinedAvg),
-        completedCalls: b.completedCalls,
-        totalCalls: b.totalCalls,
-        scoreCall: round1(scoreCallRaw),
-        weightedCall,
-        attendanceDays: b.attendanceDays,
-        onTimeDays: b.onTimeDays,
-        lateDays: b.lateDays,
-        hasAttendanceData: b.attendanceDays > 0,
-        scoreAttendance: round1(scoreAttendanceRaw),
-        weightedAttendance,
-        repeatCrCount: b.repeatCrCount,
-        maxRepeatCr: appliedTarget.max_repeat_cr_monthly,
-        repeatCrWindowDays: appliedTarget.repeat_cr_window_days,
-        scoreRepeatCr: round1(scoreRepeatCrRaw),
-        weightedRepeatCr,
-        repeatCrDetails: b.repeatCrDetails,
-        totalVisits: b.actualPm + b.actualService + b.completedCalls,
-        totalScore,
-        grade,
-        gradeLabel,
-        hasCustomTarget,
-        appliedTarget,
-      });
+      if (isAnnual) {
+        const { breakdown, activeMonthsCount, avgScore } = buildMonthlyBreakdown(
+          b.byMonth,
+          appliedTarget
+        );
+        const effMonths = Math.max(1, activeMonthsCount);
+        const annualTargetPm = appliedTarget.target_pm_monthly * effMonths;
+        const annualTargetService = appliedTarget.target_service_monthly * effMonths;
+        const annualMaxRepeatCr = appliedTarget.max_repeat_cr_monthly * effMonths;
+
+        const aggScores = computeComponentScores(
+          {
+            actualPm: b.actualPm,
+            actualService: b.actualService,
+            completedCalls: b.completedCalls,
+            totalCalls: b.totalCalls,
+            attendanceDays: b.attendanceDays,
+            onTimeDays: b.onTimeDays,
+            repeatCrCount: b.repeatCrCount,
+          },
+          {
+            ...appliedTarget,
+            target_pm_monthly: annualTargetPm,
+            target_service_monthly: annualTargetService,
+            max_repeat_cr_monthly: annualMaxRepeatCr,
+          }
+        );
+
+        const { grade, label: gradeLabel } = resolveKpiGrade(avgScore);
+
+        computedRows.push({
+          rank: 0,
+          technicianId: b.technicianId,
+          userId: b.userId,
+          name: b.name,
+          branch: b.branch,
+          phone: b.phone,
+          actualPm: b.actualPm,
+          targetPm: annualTargetPm,
+          pmBwCopy: b.pmBwCopy,
+          pmColorCopy: b.pmColorCopy,
+          pmTotalCopy: b.pmBwCopy + b.pmColorCopy,
+          pmAvgDurationMinutes: pmAvg,
+          scorePm: round1(aggScores.scorePmRaw),
+          weightedPm: aggScores.weightedPm,
+          actualService: b.actualService,
+          targetService: annualTargetService,
+          serviceAvgDurationMinutes: srvAvg,
+          scoreService: round1(aggScores.scoreServiceRaw),
+          weightedService: aggScores.weightedService,
+          avgDurationMinutes: combinedAvg,
+          avgDurationLabel: formatMinutesToDuration(combinedAvg),
+          completedCalls: b.completedCalls,
+          totalCalls: b.totalCalls,
+          scoreCall: round1(aggScores.scoreCallRaw),
+          weightedCall: aggScores.weightedCall,
+          attendanceDays: b.attendanceDays,
+          onTimeDays: b.onTimeDays,
+          lateDays: b.lateDays,
+          hasAttendanceData: b.attendanceDays > 0,
+          scoreAttendance: round1(aggScores.scoreAttendanceRaw),
+          weightedAttendance: aggScores.weightedAttendance,
+          repeatCrCount: b.repeatCrCount,
+          maxRepeatCr: annualMaxRepeatCr,
+          repeatCrWindowDays: appliedTarget.repeat_cr_window_days,
+          scoreRepeatCr: round1(aggScores.scoreRepeatCrRaw),
+          weightedRepeatCr: aggScores.weightedRepeatCr,
+          repeatCrDetails: b.repeatCrDetails,
+          totalVisits: b.actualPm + b.actualService + b.completedCalls,
+          totalScore: avgScore,
+          grade,
+          gradeLabel,
+          hasCustomTarget,
+          appliedTarget,
+          activeMonthsCount,
+          monthlyBreakdown: breakdown,
+        });
+      } else {
+        const scores = computeComponentScores(
+          {
+            actualPm: b.actualPm,
+            actualService: b.actualService,
+            completedCalls: b.completedCalls,
+            totalCalls: b.totalCalls,
+            attendanceDays: b.attendanceDays,
+            onTimeDays: b.onTimeDays,
+            repeatCrCount: b.repeatCrCount,
+          },
+          appliedTarget
+        );
+        const { grade, label: gradeLabel } = resolveKpiGrade(scores.totalScore);
+
+        computedRows.push({
+          rank: 0,
+          technicianId: b.technicianId,
+          userId: b.userId,
+          name: b.name,
+          branch: b.branch,
+          phone: b.phone,
+          actualPm: b.actualPm,
+          targetPm: appliedTarget.target_pm_monthly,
+          pmBwCopy: b.pmBwCopy,
+          pmColorCopy: b.pmColorCopy,
+          pmTotalCopy: b.pmBwCopy + b.pmColorCopy,
+          pmAvgDurationMinutes: pmAvg,
+          scorePm: round1(scores.scorePmRaw),
+          weightedPm: scores.weightedPm,
+          actualService: b.actualService,
+          targetService: appliedTarget.target_service_monthly,
+          serviceAvgDurationMinutes: srvAvg,
+          scoreService: round1(scores.scoreServiceRaw),
+          weightedService: scores.weightedService,
+          avgDurationMinutes: combinedAvg,
+          avgDurationLabel: formatMinutesToDuration(combinedAvg),
+          completedCalls: b.completedCalls,
+          totalCalls: b.totalCalls,
+          scoreCall: round1(scores.scoreCallRaw),
+          weightedCall: scores.weightedCall,
+          attendanceDays: b.attendanceDays,
+          onTimeDays: b.onTimeDays,
+          lateDays: b.lateDays,
+          hasAttendanceData: b.attendanceDays > 0,
+          scoreAttendance: round1(scores.scoreAttendanceRaw),
+          weightedAttendance: scores.weightedAttendance,
+          repeatCrCount: b.repeatCrCount,
+          maxRepeatCr: appliedTarget.max_repeat_cr_monthly,
+          repeatCrWindowDays: appliedTarget.repeat_cr_window_days,
+          scoreRepeatCr: round1(scores.scoreRepeatCrRaw),
+          weightedRepeatCr: scores.weightedRepeatCr,
+          repeatCrDetails: b.repeatCrDetails,
+          totalVisits: b.actualPm + b.actualService + b.completedCalls,
+          totalScore: scores.totalScore,
+          grade,
+          gradeLabel,
+          hasCustomTarget,
+          appliedTarget,
+        });
+      }
     }
 
     computedRows.sort((a, b) => {
@@ -629,6 +936,7 @@ export async function GET(request: NextRequest) {
 
     const payload: TechKpiResponse = {
       month,
+      isAnnual,
       year,
       selectedBranch,
       allowedBranches,

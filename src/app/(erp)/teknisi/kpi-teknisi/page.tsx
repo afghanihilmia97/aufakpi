@@ -24,6 +24,8 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -35,11 +37,17 @@ import {
   DEFAULT_TECH_KPI_TARGETS,
   MONTH_OPTIONS,
   getKpiMonthName,
+  type TechAnnualDetailResponse,
   type TechKpiGrade,
   type TechKpiResponse,
   type TechKpiRow,
 } from "@/lib/tech-kpi";
-import { exportTechKpiExcel, exportTechKpiPdf } from "@/lib/tech-kpi-export";
+import {
+  exportTechAnnualReportExcel,
+  exportTechAnnualReportPdf,
+  exportTechKpiExcel,
+  exportTechKpiPdf,
+} from "@/lib/tech-kpi-export";
 
 const GRADE_STYLES: Record<
   TechKpiGrade,
@@ -89,11 +97,12 @@ function getCurrentWibMonthYear() {
 
 export default function TechKpiPage() {
   const initial = useMemo(() => getCurrentWibMonthYear(), []);
-  const [month, setMonth] = useState<number>(initial.month);
+  const [month, setMonth] = useState<number | "ALL">(initial.month);
   const [year, setYear] = useState<number>(initial.year);
   const [branch, setBranch] = useState<string>("ALL");
   const [gradeFilter, setGradeFilter] = useState<"ALL" | TechKpiGrade>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [annualTableView, setAnnualTableView] = useState<"summary" | "matrix">("summary");
 
   const [data, setData] = useState<TechKpiResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -101,8 +110,15 @@ export default function TechKpiPage() {
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [exportingExcel, setExportingExcel] = useState<boolean>(false);
 
-  // Detail modal
+  // Detail modal + Rapor 1 Tahun tab
   const [selectedRow, setSelectedRow] = useState<TechKpiRow | null>(null);
+  const [detailTab, setDetailTab] = useState<"period" | "annual">("period");
+  const [annualDetailCache, setAnnualDetailCache] = useState<
+    Record<string, TechAnnualDetailResponse>
+  >({});
+  const [loadingAnnualDetail, setLoadingAnnualDetail] = useState<boolean>(false);
+  const [annualDetailError, setAnnualDetailError] = useState<string>("");
+  const [exportingAnnualReport, setExportingAnnualReport] = useState<boolean>(false);
 
   // Target & Weights modal
   const [showTargetModal, setShowTargetModal] = useState<boolean>(false);
@@ -163,6 +179,104 @@ export default function TechKpiPage() {
   useEffect(() => {
     loadKpi();
   }, [loadKpi]);
+
+  const isAnnual = month === "ALL";
+
+  const openDetailModal = (row: TechKpiRow, initialTab: "period" | "annual" = "period") => {
+    setSelectedRow(row);
+    setDetailTab(initialTab);
+    setAnnualDetailError("");
+  };
+
+  // Muat Rapor 1 Tahun (Jan-Des) saat tab Rapor 1 Tahun dibuka pada modal detail
+  useEffect(() => {
+    if (!selectedRow || detailTab !== "annual") return;
+    const cacheKey = `${selectedRow.technicianId}-${year}`;
+
+    // Jika data sudah tersedia dari mode 1 Tahun Full, langsung gunakan tanpa fetch ulang
+    if (selectedRow.monthlyBreakdown && selectedRow.monthlyBreakdown.length === 12) {
+      if (!annualDetailCache[cacheKey]) {
+        const totals = selectedRow.monthlyBreakdown.reduce(
+          (acc, m) => ({
+            pm: acc.pm + m.pm,
+            service: acc.service + m.service,
+            serviceCallDone: acc.serviceCallDone + m.serviceCallDone,
+            serviceCallTotal: acc.serviceCallTotal + m.serviceCallTotal,
+            repeatCr: acc.repeatCr + m.repeatCr,
+            attendanceDays: acc.attendanceDays + m.attendanceDays,
+            onTimeDays: acc.onTimeDays + m.onTimeDays,
+          }),
+          {
+            pm: 0,
+            service: 0,
+            serviceCallDone: 0,
+            serviceCallTotal: 0,
+            repeatCr: 0,
+            attendanceDays: 0,
+            onTimeDays: 0,
+          }
+        );
+        setAnnualDetailCache((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            year,
+            technicianId: selectedRow.technicianId,
+            name: selectedRow.name,
+            branch: selectedRow.branch,
+            hasCustomTarget: selectedRow.hasCustomTarget,
+            appliedTarget: selectedRow.appliedTarget,
+            activeMonthsCount: selectedRow.activeMonthsCount || 0,
+            avgScore: selectedRow.totalScore,
+            annualGrade: selectedRow.grade,
+            annualGradeLabel: selectedRow.gradeLabel,
+            totals,
+            monthlyBreakdown: selectedRow.monthlyBreakdown!,
+          },
+        }));
+      }
+      return;
+    }
+
+    if (annualDetailCache[cacheKey]) return;
+
+    let cancelled = false;
+    setLoadingAnnualDetail(true);
+    setAnnualDetailError("");
+    fetch(
+      `/api/teknisi/kpi?year=${year}&technician_id=${encodeURIComponent(
+        selectedRow.technicianId
+      )}&mode=annual_detail`,
+      { cache: "no-store" }
+    )
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Gagal memuat rapor 1 tahun.");
+        if (!cancelled) {
+          setAnnualDetailCache((prev) => ({
+            ...prev,
+            [cacheKey]: json as TechAnnualDetailResponse,
+          }));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAnnualDetailError(
+            err instanceof Error ? err.message : "Gagal memuat rapor 1 tahun."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAnnualDetail(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRow, detailTab, year, annualDetailCache]);
+
+  const currentAnnualDetail = selectedRow
+    ? annualDetailCache[`${selectedRow.technicianId}-${year}`] || null
+    : null;
 
   const filteredRows = useMemo(() => {
     if (!data) return [];
@@ -455,14 +569,15 @@ export default function TechKpiPage() {
             <span className="text-xs font-medium text-slate-500">/ 100</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            {data ? `${data.summary.totalTechnicians} teknisi aktif` : "Memuat data..."} ({getKpiMonthName(month)} {year})
+            {data ? `${data.summary.totalTechnicians} teknisi aktif` : "Memuat data..."} (
+            {isAnnual ? `Tahun ${year} (Jan-Des)` : `${getKpiMonthName(month)} ${year}`})
           </p>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              Top Performer Bulan Ini
+              {isAnnual ? `Top Performer Tahun ${year}` : "Top Performer Bulan Ini"}
             </span>
             <Trophy className="w-4 h-4 text-amber-500" />
           </div>
@@ -563,12 +678,16 @@ export default function TechKpiPage() {
               Bulan
             </label>
             <select
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
+              value={String(month)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setMonth(v === "ALL" ? "ALL" : Number(v));
+              }}
               className="w-full h-9 px-3 rounded-xl border border-slate-300 text-sm text-[#0F1C2E] bg-white focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
             >
+              <option value="ALL">Semua Bulan (1 Tahun Full)</option>
               {MONTH_OPTIONS.map((m) => (
-                <option key={m.value} value={m.value}>
+                <option key={m.value} value={String(m.value)}>
                   {m.label}
                 </option>
               ))}
@@ -689,12 +808,12 @@ export default function TechKpiPage() {
             Belum ada data teknisi untuk filter yang dipilih.
           </div>
         ) : (
-          <div style={{ height: Math.max(240, chartData.length * 36 + 40) }}>
+          <div style={{ height: Math.max(250, chartData.length * 36 + 50) }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={chartData}
                 layout="vertical"
-                margin={{ top: 8, right: 28, left: 10, bottom: 8 }}
+                margin={{ top: 24, right: 28, left: 10, bottom: 8 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
                 <XAxis
@@ -763,17 +882,165 @@ export default function TechKpiPage() {
         )}
       </div>
 
-      {/* Ranking Table */}
+      {/* Ranking Table / Matriks 12 Bulan */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#0F1C2E]">
-            Ranking KPI Per Teknisi
-          </h2>
-          <span className="text-xs font-medium text-slate-500">
-            Menampilkan {filteredRows.length} teknisi
-          </span>
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#0F1C2E]">
+              {isAnnual
+                ? annualTableView === "matrix"
+                  ? `Matriks Skor KPI 12 Bulan (Jan-Des ${year})`
+                  : `Ringkasan KPI Tahunan (${year})`
+                : "Ranking KPI Per Teknisi"}
+            </h2>
+            {isAnnual && (
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Rata-rata skor tahunan dihitung dari bulan-bulan yang memiliki aktivitas agar bulan mendatang tidak menurunkan skor.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isAnnual && (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setAnnualTableView("summary")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    annualTableView === "summary"
+                      ? "bg-[#0F1C2E] text-white shadow-xs"
+                      : "text-slate-600 hover:text-[#0F1C2E]"
+                  }`}
+                >
+                  Ringkasan Tahunan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnnualTableView("matrix")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    annualTableView === "matrix"
+                      ? "bg-[#0F1C2E] text-white shadow-xs"
+                      : "text-slate-600 hover:text-[#0F1C2E]"
+                  }`}
+                >
+                  Matriks 12 Bulan (Jan-Des)
+                </button>
+              </div>
+            )}
+            <span className="text-xs font-medium text-slate-500">
+              Menampilkan {filteredRows.length} teknisi
+            </span>
+          </div>
         </div>
 
+        {isAnnual && annualTableView === "matrix" ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#0F1C2E] text-white text-[11px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-3 text-center w-12 sticky left-0 bg-[#0F1C2E] z-10">
+                    Rank
+                  </th>
+                  <th className="px-3 py-3 min-w-[180px] sticky left-12 bg-[#0F1C2E] z-10">
+                    Nama Teknisi &amp; Cabang
+                  </th>
+                  {MONTH_OPTIONS.map((m) => (
+                    <th key={m.value} className="px-2 py-3 text-center min-w-[54px]">
+                      {m.short}
+                    </th>
+                  ))}
+                  <th className="px-3 py-3 text-center min-w-[74px]">Rata-rata</th>
+                  <th className="px-3 py-3 text-center min-w-[60px]">Grade</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={16} className="px-4 py-12 text-center text-slate-400">
+                      <Loader2 className="w-5 h-5 animate-spin inline-block mr-2" />
+                      Memuat matriks 12 bulan...
+                    </td>
+                  </tr>
+                ) : filteredRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={16} className="px-4 py-12 text-center text-slate-400">
+                      Tidak ada teknisi yang sesuai dengan filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRows.map((row) => {
+                    const gradeStyle = GRADE_STYLES[row.grade];
+                    const mb = row.monthlyBreakdown || [];
+                    return (
+                      <tr
+                        key={row.technicianId}
+                        onClick={() => openDetailModal(row, "annual")}
+                        className="hover:bg-sky-50/40 cursor-pointer transition-colors"
+                      >
+                        <td className="px-3 py-2.5 text-center font-bold text-slate-600 sticky left-0 bg-white">
+                          #{row.rank}
+                        </td>
+                        <td className="px-3 py-2.5 sticky left-12 bg-white border-r border-slate-100">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-[#0F1C2E] truncate max-w-[140px]">
+                              {row.name}
+                            </span>
+                            {row.hasCustomTarget && (
+                              <span className="px-1 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">
+                                Custom
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-500">{row.branch}</span>
+                        </td>
+                        {MONTH_OPTIONS.map((m) => {
+                          const item = mb.find((x) => x.month === m.value);
+                          if (!item || !item.hasActivity) {
+                            return (
+                              <td
+                                key={m.value}
+                                className="px-2 py-2.5 text-center text-slate-300"
+                              >
+                                -
+                              </td>
+                            );
+                          }
+                          const cellCls =
+                            item.grade === "A"
+                              ? "bg-emerald-50 text-emerald-800 font-bold"
+                              : item.grade === "B"
+                                ? "bg-sky-50 text-sky-800 font-bold"
+                                : item.grade === "C"
+                                  ? "bg-amber-50 text-amber-800 font-semibold"
+                                  : "bg-rose-50 text-rose-800 font-semibold";
+                          return (
+                            <td
+                              key={m.value}
+                              title={`${m.label} ${year}: Skor ${fmtScore(item.score)} (PM: ${item.pm}, Service: ${item.service}, CR Ulang: ${item.repeatCr})`}
+                              className={`px-2 py-2.5 text-center tabular-nums ${cellCls}`}
+                            >
+                              {fmtScore(item.score)}
+                            </td>
+                          );
+                        })}
+                        <td className="px-3 py-2.5 text-center font-extrabold text-[#0F1C2E] bg-slate-50/70">
+                          {fmtScore(row.totalScore)}
+                        </td>
+                        <td className="px-3 py-2.5 text-center bg-slate-50/70">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${gradeStyle.badge}`}
+                          >
+                            {row.grade}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-[#0F1C2E] text-white text-xs uppercase tracking-wider">
@@ -811,7 +1078,7 @@ export default function TechKpiPage() {
                   return (
                     <tr
                       key={row.technicianId}
-                      onClick={() => setSelectedRow(row)}
+                      onClick={() => openDetailModal(row, "period")}
                       className="hover:bg-sky-50/40 cursor-pointer transition-colors"
                     >
                       <td className="px-4 py-3 text-center">
@@ -935,7 +1202,7 @@ export default function TechKpiPage() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedRow(row);
+                              openDetailModal(row, "period");
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0F1C2E] hover:text-white text-[#0F1C2E] text-xs font-semibold transition-colors"
                           >
@@ -965,22 +1232,23 @@ export default function TechKpiPage() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
-      {/* Modal Detail KPI per Teknisi */}
+      {/* Modal Detail KPI per Teknisi (2 Tab: Periode Aktif & Rapor 1 Tahun) */}
       {selectedRow && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setSelectedRow(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+            className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0F1C2E] text-white px-5 py-4 flex items-center justify-between">
               <div>
                 <p className="text-[11px] text-[#00A8E8] font-semibold uppercase tracking-wider">
-                  Rincian Evaluasi KPI ({getKpiMonthName(month)} {year})
+                  Rincian Evaluasi KPI ({isAnnual ? `Tahun ${year}` : `${getKpiMonthName(month)} ${year}`})
                 </p>
                 <h3 className="text-lg font-bold mt-0.5">
                   {selectedRow.name} ({selectedRow.branch})
@@ -995,6 +1263,270 @@ export default function TechKpiPage() {
               </button>
             </div>
 
+            {/* 2 Tabs */}
+            <div className="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDetailTab("period")}
+                className={`px-4 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  detailTab === "period"
+                    ? "border-[#00A8E8] text-[#0F1C2E] bg-white"
+                    : "border-transparent text-slate-500 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Rincian Periode Aktif
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab("annual")}
+                className={`px-4 py-2 text-xs font-bold rounded-t-xl border-b-2 transition-colors ${
+                  detailTab === "annual"
+                    ? "border-[#00A8E8] text-[#0F1C2E] bg-white"
+                    : "border-transparent text-slate-500 hover:text-[#0F1C2E]"
+                }`}
+              >
+                Rapor 1 Tahun (Jan-Des {year})
+              </button>
+            </div>
+
+            {detailTab === "annual" ? (
+              <div className="p-5 overflow-y-auto space-y-4">
+                {loadingAnnualDetail ? (
+                  <div className="py-14 flex items-center justify-center text-slate-500 text-sm gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Memuat rapor 12 bulan {selectedRow.name}...
+                  </div>
+                ) : annualDetailError ? (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-700">
+                    {annualDetailError}
+                  </div>
+                ) : currentAnnualDetail ? (
+                  <>
+                    {/* Header Ringkasan & Tombol Export Rapor */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F5F7FA] rounded-xl p-4 border border-slate-200/80">
+                      <div>
+                        <p className="text-xs text-slate-500">
+                          Rata-rata Skor Tahun {year} ({currentAnnualDetail.activeMonthsCount} bulan aktif)
+                        </p>
+                        <div className="flex items-baseline gap-2 mt-1">
+                          <span className="text-3xl font-extrabold text-[#0F1C2E]">
+                            {fmtScore(currentAnnualDetail.avgScore)}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                              GRADE_STYLES[currentAnnualDetail.annualGrade].badge
+                            }`}
+                          >
+                            Grade {currentAnnualDetail.annualGrade} ({currentAnnualDetail.annualGradeLabel})
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={exportingAnnualReport}
+                          onClick={async () => {
+                            setExportingAnnualReport(true);
+                            try {
+                              await exportTechAnnualReportExcel(currentAnnualDetail);
+                            } finally {
+                              setExportingAnnualReport(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          Export Rapor (.xlsx)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => exportTechAnnualReportPdf(currentAnnualDetail)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F1C2E] hover:bg-[#1a2d47] text-white text-xs font-semibold"
+                        >
+                          <FileDown className="w-3.5 h-3.5 text-[#00A8E8]" />
+                          Cetak Rapor PDF
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Grafik Tren 12 Bulan */}
+                    <div className="rounded-xl border border-slate-200 p-4 bg-white">
+                      <h4 className="text-xs font-bold text-[#0F1C2E] uppercase tracking-wider mb-3">
+                        Tren Skor KPI 12 Bulan (Jan-Des {year})
+                      </h4>
+                      <div className="h-52">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={currentAnnualDetail.monthlyBreakdown.map((m) => ({
+                              label: m.label,
+                              score: m.hasActivity ? m.score : null,
+                              pm: m.pm,
+                              service: m.service,
+                              repeatCr: m.repeatCr,
+                            }))}
+                            margin={{ top: 18, right: 20, left: -12, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient id="kpiTrendGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#00A8E8" stopOpacity={0.35} />
+                                <stop offset="95%" stopColor="#00A8E8" stopOpacity={0.02} />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#475569" }} />
+                            <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#64748B" }} />
+                            <RechartsTooltip
+                              content={({ active, payload }) => {
+                                if (!active || !payload || !payload.length) return null;
+                                const p = payload[0].payload as {
+                                  label: string;
+                                  score: number | null;
+                                  pm: number;
+                                  service: number;
+                                  repeatCr: number;
+                                };
+                                return (
+                                  <div className="bg-white border border-slate-200 rounded-xl shadow-md p-2.5 text-xs">
+                                    <p className="font-bold text-[#0F1C2E]">{p.label} {year}</p>
+                                    <p className="text-[#00A8E8] font-bold">
+                                      Skor: {p.score !== null ? fmtScore(p.score) : "-"}
+                                    </p>
+                                    <p className="text-slate-600 text-[11px]">
+                                      PM: {p.pm} | Service: {p.service} | CR Ulang: {p.repeatCr}x
+                                    </p>
+                                  </div>
+                                );
+                              }}
+                            />
+                            <ReferenceLine
+                              y={70}
+                              stroke="#00A8E8"
+                              strokeDasharray="4 4"
+                              label={{ value: "70", position: "right", fill: "#00A8E8", fontSize: 10 }}
+                            />
+                            <ReferenceLine
+                              y={85}
+                              stroke="#10B981"
+                              strokeDasharray="4 4"
+                              label={{ value: "85", position: "right", fill: "#10B981", fontSize: 10 }}
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="score"
+                              stroke="#00A8E8"
+                              strokeWidth={2.5}
+                              fill="url(#kpiTrendGrad)"
+                              connectNulls
+                              dot={{ r: 4, fill: "#0F1C2E", stroke: "#00A8E8", strokeWidth: 2 }}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    {/* Tabel Rincian 12 Bulan */}
+                    <div className="rounded-xl border border-slate-200 overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#0F1C2E] text-white text-[11px] uppercase">
+                          <tr>
+                            <th className="px-3 py-2.5">Bulan</th>
+                            <th className="px-3 py-2.5 text-center">PM</th>
+                            <th className="px-3 py-2.5 text-center">Service (CR)</th>
+                            <th className="px-3 py-2.5 text-center">Service Call</th>
+                            <th className="px-3 py-2.5 text-center">CR Berulang</th>
+                            <th className="px-3 py-2.5 text-center">Kehadiran</th>
+                            <th className="px-3 py-2.5 text-center">Skor KPI</th>
+                            <th className="px-3 py-2.5 text-center">Grade</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {currentAnnualDetail.monthlyBreakdown.map((m) => (
+                            <tr
+                              key={m.month}
+                              className={m.hasActivity ? "bg-white" : "bg-slate-50/50 text-slate-400"}
+                            >
+                              <td className="px-3 py-2 font-semibold text-[#0F1C2E]">
+                                {getKpiMonthName(m.month)}
+                              </td>
+                              <td className="px-3 py-2 text-center">{m.pm}</td>
+                              <td className="px-3 py-2 text-center">{m.service}</td>
+                              <td className="px-3 py-2 text-center">
+                                {m.serviceCallDone}/{m.serviceCallTotal}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                {m.repeatCr > 0 ? (
+                                  <span className="text-rose-700 font-bold">{m.repeatCr}x</span>
+                                ) : (
+                                  "0x"
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                {m.hasAttendanceData
+                                  ? `${m.onTimeDays}/${m.attendanceDays} (${Math.round(m.attendanceRate)}%)`
+                                  : "-"}
+                              </td>
+                              <td className="px-3 py-2 text-center font-bold text-[#0F1C2E]">
+                                {m.hasActivity ? fmtScore(m.score) : "-"}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                {m.hasActivity ? (
+                                  <span
+                                    className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      GRADE_STYLES[m.grade].badge
+                                    }`}
+                                  >
+                                    {m.grade}
+                                  </span>
+                                ) : (
+                                  "-"
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-[#E8F1FA] font-bold text-[#0F1C2E] border-t-2 border-slate-200">
+                          <tr>
+                            <td className="px-3 py-2.5">
+                              Total / Rata-rata 1 Tahun
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.pm}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.service}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.serviceCallDone}/
+                              {currentAnnualDetail.totals.serviceCallTotal}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.repeatCr}x
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              {currentAnnualDetail.totals.attendanceDays > 0
+                                ? `${currentAnnualDetail.totals.onTimeDays}/${currentAnnualDetail.totals.attendanceDays} hr`
+                                : "-"}
+                            </td>
+                            <td className="px-3 py-2.5 text-center text-sm">
+                              {fmtScore(currentAnnualDetail.avgScore)}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  GRADE_STYLES[currentAnnualDetail.annualGrade].badge
+                                }`}
+                              >
+                                {currentAnnualDetail.annualGrade}
+                              </span>
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            ) : (
             <div className="p-5 overflow-y-auto space-y-4">
               {/* Total Score Header */}
               <div className="flex flex-wrap items-center justify-between gap-4 bg-[#F5F7FA] rounded-xl p-4 border border-slate-200/80">
@@ -1222,6 +1754,7 @@ export default function TechKpiPage() {
                 <strong className="text-[#0F1C2E]">{selectedRow.avgDurationLabel}</strong>
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

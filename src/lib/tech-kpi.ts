@@ -26,6 +26,47 @@ export interface TechRepeatCrDetail {
   repeat_technician: string;
 }
 
+export interface TechKpiMonthItem {
+  month: number;
+  label: string;
+  pm: number;
+  service: number;
+  serviceCallDone: number;
+  serviceCallTotal: number;
+  repeatCr: number;
+  attendanceDays: number;
+  onTimeDays: number;
+  attendanceRate: number;
+  hasAttendanceData: boolean;
+  score: number;
+  grade: TechKpiGrade;
+  gradeLabel: string;
+  hasActivity: boolean;
+}
+
+export interface TechAnnualDetailResponse {
+  year: number;
+  technicianId: string;
+  name: string;
+  branch: string;
+  hasCustomTarget: boolean;
+  appliedTarget: TechKpiTargetConfig;
+  activeMonthsCount: number;
+  avgScore: number;
+  annualGrade: TechKpiGrade;
+  annualGradeLabel: string;
+  totals: {
+    pm: number;
+    service: number;
+    serviceCallDone: number;
+    serviceCallTotal: number;
+    repeatCr: number;
+    attendanceDays: number;
+    onTimeDays: number;
+  };
+  monthlyBreakdown: TechKpiMonthItem[];
+}
+
 export interface TechKpiRow {
   rank: number;
   technicianId: string;
@@ -70,10 +111,13 @@ export interface TechKpiRow {
   gradeLabel: string;
   hasCustomTarget: boolean;
   appliedTarget: TechKpiTargetConfig;
+  activeMonthsCount?: number;
+  monthlyBreakdown?: TechKpiMonthItem[];
 }
 
 export interface TechKpiResponse {
-  month: number;
+  month: number | "ALL";
+  isAnnual: boolean;
   year: number;
   selectedBranch: string;
   allowedBranches: string[];
@@ -107,22 +151,27 @@ export const DEFAULT_TECH_KPI_TARGETS: TechKpiTargetConfig = {
 };
 
 export const MONTH_OPTIONS = [
-  { value: 1, label: "Januari" },
-  { value: 2, label: "Februari" },
-  { value: 3, label: "Maret" },
-  { value: 4, label: "April" },
-  { value: 5, label: "Mei" },
-  { value: 6, label: "Juni" },
-  { value: 7, label: "Juli" },
-  { value: 8, label: "Agustus" },
-  { value: 9, label: "September" },
-  { value: 10, label: "Oktober" },
-  { value: 11, label: "November" },
-  { value: 12, label: "Desember" },
+  { value: 1, label: "Januari", short: "Jan" },
+  { value: 2, label: "Februari", short: "Feb" },
+  { value: 3, label: "Maret", short: "Mar" },
+  { value: 4, label: "April", short: "Apr" },
+  { value: 5, label: "Mei", short: "Mei" },
+  { value: 6, label: "Juni", short: "Jun" },
+  { value: 7, label: "Juli", short: "Jul" },
+  { value: 8, label: "Agustus", short: "Agu" },
+  { value: 9, label: "September", short: "Sep" },
+  { value: 10, label: "Oktober", short: "Okt" },
+  { value: 11, label: "November", short: "Nov" },
+  { value: 12, label: "Desember", short: "Des" },
 ] as const;
 
-export function getKpiMonthName(month: number): string {
+export function getKpiMonthName(month: number | "ALL"): string {
+  if (month === "ALL") return "Semua Bulan (Jan-Des)";
   return MONTH_OPTIONS.find((m) => m.value === month)?.label || `Bulan ${month}`;
+}
+
+export function getShortMonthLabel(month: number): string {
+  return MONTH_OPTIONS.find((m) => m.value === month)?.short || `B${month}`;
 }
 
 export function resolveKpiGrade(score: number): { grade: TechKpiGrade; label: string } {
