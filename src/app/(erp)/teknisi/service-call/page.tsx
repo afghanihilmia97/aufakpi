@@ -2,6 +2,7 @@
 
 import React from "react";
 import { TechCrudModule } from "@/components/teknisi/TechCrudModule";
+import { ServiceCallDetailModal, type ServiceCallRecord } from "@/components/teknisi/ServiceCallDetailModal";
 import { calculateDurationLabel, formatNormalizedTime } from "@/lib/time-utils";
 
 export default function ServiceCallPage() {
@@ -153,13 +154,41 @@ export default function ServiceCallPage() {
         row.status !== "Selesai" ? (
           <button
             type="button"
-            onClick={() => quickPatch(String(row.id), { status: "Selesai" }, "Tiket Service Call ditandai Selesai.")}
+            onClick={(e) => {
+              e.stopPropagation();
+              quickPatch(String(row.id), { status: "Selesai" }, "Tiket Service Call ditandai Selesai.");
+            }}
             className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
           >
             Selesai
           </button>
         ) : null
       }
+      renderRowDetailModal={({
+        row,
+        allRows,
+        hasPeriodFilter,
+        canEdit,
+        canDelete,
+        onClose,
+        onSelectRow,
+        onEdit,
+        onDelete,
+        onPreviewImage,
+      }) => (
+        <ServiceCallDetailModal
+          row={row as ServiceCallRecord}
+          allRows={allRows as ServiceCallRecord[]}
+          hasPeriodFilter={hasPeriodFilter}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onClose={onClose}
+          onSelectRow={(next) => onSelectRow(next)}
+          onEdit={(target) => onEdit(target)}
+          onDelete={onDelete}
+          onPreviewImage={onPreviewImage}
+        />
+      )}
     />
   );
 }

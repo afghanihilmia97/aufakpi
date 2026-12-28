@@ -130,6 +130,18 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enablePdfExport?: boolean;
   enableStatusFilterAndSort?: boolean;
   enableRowDetailModal?: boolean;
+  renderRowDetailModal?: (params: {
+    row: T;
+    allRows: T[];
+    hasPeriodFilter: boolean;
+    canEdit: boolean;
+    canDelete: boolean;
+    onClose: () => void;
+    onSelectRow: (nextRow: T) => void;
+    onEdit: (target: T) => void;
+    onDelete: (id: string, meta?: { label?: string }) => Promise<boolean>;
+    onPreviewImage: (url: string) => void;
+  }) => React.ReactNode;
   counterPanelConfig?: {
     bwStartKey: string;
     bwEndKey: string;
@@ -208,6 +220,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enablePdfExport = false,
   enableStatusFilterAndSort = false,
   enableRowDetailModal = false,
+  renderRowDetailModal,
   counterPanelConfig,
   refreshTrigger = 0,
   defaultPageSize = 20,
@@ -366,7 +379,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   }, [previewUrl]);
 
   useEffect(() => {
-    if (!detailRow) return;
+    if (!enableRowDetailModal || !detailRow) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (confirmDeleteDetail) {
@@ -378,7 +391,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [detailRow, confirmDeleteDetail]);
+  }, [enableRowDetailModal, detailRow, confirmDeleteDetail]);
 
   async function loadAll() {
     setLoading(true);
@@ -913,6 +926,27 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       setErrorMsg("Kesalahan jaringan saat menghapus data.");
     } finally {
       setDeletingDetail(false);
+    }
+  }
+
+  async function handleDeleteDirect(id: string, meta?: { label?: string }): Promise<boolean> {
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const res = await fetch(`/api/teknisi/${moduleSlug}?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStatusMsg(meta?.label ? `${meta.label} berhasil dihapus.` : "Data berhasil dihapus.");
+        loadAll();
+        return true;
+      }
+      setErrorMsg(json.error || "Gagal menghapus data.");
+      return false;
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menghapus data.");
+      return false;
     }
   }
 
@@ -2325,7 +2359,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   <tr
                     key={String(row.id)}
                     onClick={
-                      enableRowDetailModal
+                      enableRowDetailModal || renderRowDetailModal
                         ? () => {
                             setConfirmDeleteDetail(false);
                             setCopiedSn(false);
@@ -2336,7 +2370,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                     className={`border-b align-top transition-colors ${
                       highlightId && String(row.id) === highlightId
                         ? "bg-amber-50 ring-1 ring-inset ring-amber-400"
-                        : enableRowDetailModal
+                        : enableRowDetailModal || renderRowDetailModal
                           ? "cursor-pointer hover:bg-sky-50/70"
                           : "hover:bg-slate-50/70"
                     }`}
@@ -2528,6 +2562,22 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           </div>
         </div>
       )}
+
+      {/* Custom Row Detail Modal (mis. Service Call 2-Tab Detail & Histori Klien) */}
+      {renderRowDetailModal &&
+        detailRow &&
+        renderRowDetailModal({
+          row: detailRow,
+          allRows: rows,
+          hasPeriodFilter: Boolean(yearFilter || monthFilter),
+          canEdit: canWrite,
+          canDelete: canManage,
+          onClose: () => setDetailRow(null),
+          onSelectRow: (nextRow) => setDetailRow(nextRow),
+          onEdit: (target) => handleEdit(target),
+          onDelete: handleDeleteDirect,
+          onPreviewImage: (url) => setPreviewUrl(url),
+        })}
 
       {/* Modal Detail Mesin Sewa */}
       {enableRowDetailModal && detailRow && (
