@@ -120,6 +120,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     items: [
       { href: "/pipeline", label: "Data Leads & Pipeline", icon: ClipboardPlus, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/asisten-sales", label: "Asisten Sales", icon: Sparkles, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/marketing/seo-geo", label: "SEO & GEO Monitor", icon: Globe, roles: ["SALES", "MANAGER_SALES"] },
       { href: "/marketing/google-ads", label: "Info Iklan Google Ads", icon: BarChart3, roles: ["SALES"] },
       { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
       { href: "/visit-canvasing", label: "Schedule Tugas Visit", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
@@ -137,6 +138,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
     items: [
       { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },
       { href: "/marketing/artikel-web", label: "Update Artikel Web", icon: Globe, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
+      { href: "/marketing/seo-geo", label: "SEO & GEO Monitor", icon: Sparkles, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/marketing/google-ads", label: "Iklan Google Ads", icon: BarChart3, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/ranking-marketing", label: "Ranking Marketing", icon: Award, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
