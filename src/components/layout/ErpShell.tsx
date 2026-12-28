@@ -138,7 +138,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
       { href: "/marketing", label: "Marketing", icon: Briefcase, roles: ["ADMIN", "MANAGER_MARKETING"] },
       { href: "/marketing/artikel-web", label: "Update Artikel Web", icon: Globe, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/marketing/google-ads", label: "Iklan Google Ads", icon: BarChart3, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
-      { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
+      { href: "/whatsapp-sales", label: "WhatsApp Sales", icon: MessageSquare, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/ranking-marketing", label: "Ranking Marketing", icon: Award, roles: ["ADMIN", "MANAGER_MARKETING", "MARKETING"] },
       { href: "/perhitungan-marketing", label: "Perhitungan Ranking", icon: Settings, roles: ["ADMIN", "MANAGER_MARKETING"] },
     ],

@@ -206,6 +206,40 @@ async function readWebhookBody(request: Request): Promise<Record<string, unknown
   }
 }
 
+function extractRevokeMessageId(body: Record<string, unknown>): string | null {
+  const evt = String(body.event || "").trim().toLowerCase();
+  const type = String(body.type || body.action || "").trim().toLowerCase();
+  const dataObj = (body.data && typeof body.data === "object" ? body.data : null) as Record<string, unknown> | null;
+  const payloadObj = (body.payload && typeof body.payload === "object" ? body.payload : null) as Record<string, unknown> | null;
+  const msgObj = (dataObj?.message && typeof dataObj.message === "object" ? dataObj.message : null) as Record<string, unknown> | null;
+  const protoObj = (msgObj?.protocolMessage && typeof msgObj.protocolMessage === "object" ? msgObj.protocolMessage : null) as Record<string, unknown> | null;
+
+  const isRevokeEvent =
+    evt === "message.revoked" ||
+    evt === "messages.delete" ||
+    type === "revoke" ||
+    type === "delete" ||
+    (protoObj && Number(protoObj.type) === 0);
+
+  if (!isRevokeEvent) return null;
+
+  const protoKey = (protoObj?.key && typeof protoObj.key === "object" ? protoObj.key : null) as Record<string, unknown> | null;
+  const dataKey = (dataObj?.key && typeof dataObj.key === "object" ? dataObj.key : null) as Record<string, unknown> | null;
+
+  const candidate =
+    protoKey?.id ||
+    payloadObj?.revokedMessageId ||
+    payloadObj?.id ||
+    dataKey?.id ||
+    body.revoked_id ||
+    body.message_id ||
+    body.id ||
+    "";
+
+  const trimmed = String(candidate || "").trim();
+  return trimmed || null;
+}
+
 // Health check & Verifikasi Webhook Fonnte (GET wajib return 200 OK)
 export async function GET() {
   return NextResponse.json({ ok: true, status: true }, { status: 200 });
@@ -248,6 +282,76 @@ export async function POST(request: Request) {
     }
 
     const rawBody = await readWebhookBody(request);
+
+    // Handler Future-Ready untuk event hapus/revoke pesan dari WhatsApp HP
+    const revokedWaMsgId = extractRevokeMessageId(rawBody);
+    if (revokedWaMsgId) {
+      const supabase = getAdminSupabase();
+      const { data: targetMsg } = await supabase
+        .from("whatsapp_messages")
+        .select("id, contact_id, sales_id, sender_name, body, sent_at, is_deleted")
+        .eq("wa_message_id", revokedWaMsgId)
+        .maybeSingle();
+
+      if (targetMsg && !targetMsg.is_deleted) {
+        const nowIso = new Date().toISOString();
+        const [{ data: contact }, { data: device }] = await Promise.all([
+          supabase
+            .from("whatsapp_contacts")
+            .select("contact_name, phone_number")
+            .eq("id", targetMsg.contact_id)
+            .maybeSingle(),
+          supabase
+            .from("whatsapp_devices")
+            .select("label, display_phone, sales:sales_id(name)")
+            .eq("sales_id", targetMsg.sales_id)
+            .eq("is_active", true)
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        const { error: revUpdErr } = await supabase
+          .from("whatsapp_messages")
+          .update({
+            is_deleted: true,
+            deleted_at: nowIso,
+            deleted_by_id: null,
+            deleted_by_name: targetMsg.sender_name || "WhatsApp HP",
+            deleted_by_role: "WHATSAPP_HP",
+            deleted_source: "WHATSAPP_HP",
+            delete_reason: "Pesan ditarik (revoke) dari WhatsApp HP",
+          })
+          .eq("id", targetMsg.id);
+
+        if (revUpdErr) {
+          console.error("[WA Webhook] Gagal soft-delete pesan revoke:", revUpdErr);
+        } else {
+          const salesRel = device?.sales as unknown as { name?: string } | { name?: string }[] | null;
+          const salesObj = Array.isArray(salesRel) ? salesRel[0] : salesRel;
+          await supabase.from("wa_chat_delete_logs").insert({
+            delete_scope: "MESSAGE",
+            message_id: targetMsg.id,
+            contact_id: targetMsg.contact_id,
+            device_name: device?.label || salesObj?.name || "WA Sales",
+            device_phone: device?.display_phone || null,
+            contact_name: contact?.contact_name || null,
+            contact_phone: contact?.phone_number || null,
+            original_sender: targetMsg.sender_name || contact?.contact_name || "Pengguna WA",
+            original_message: targetMsg.body,
+            original_sent_at: targetMsg.sent_at,
+            deleted_by_id: null,
+            deleted_by_name: targetMsg.sender_name || "WhatsApp HP",
+            deleted_by_role: "WHATSAPP_HP",
+            deleted_source: "WHATSAPP_HP",
+            delete_reason: "Pesan ditarik (revoke) dari WhatsApp HP",
+            deleted_at: nowIso,
+          });
+        }
+      }
+
+      return NextResponse.json({ status: true, revoked: true }, { status: 200 });
+    }
+
     const parsed = parseNonOfficialPayload(rawBody);
     if (!parsed) {
       return NextResponse.json(
