@@ -696,7 +696,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Agregasi Service Call
+    // Agregasi Copy Service
     for (const call of callRows) {
       const bucket =
         (call.assigned_user_id ? bucketsByUserId.get(call.assigned_user_id) : undefined) ||

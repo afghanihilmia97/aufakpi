@@ -36,7 +36,7 @@ const targetUpdateSchema = z
       100,
     {
       message:
-        "Total bobot PM, Service, Service Call, Kehadiran, dan CR Berulang harus tepat 100%.",
+        "Total bobot PM, Service, Copy Service, Kehadiran, dan CR Berulang harus tepat 100%.",
     }
   );
 

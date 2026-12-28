@@ -86,7 +86,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
 
   ws.mergeCells(3, 1, 3, totalCols);
   const c3 = ws.getCell(3, 1);
-  c3.value = `Cabang: ${branchLabel} | Target PM: ${targets.target_pm_monthly}/bln (${targets.weight_pm}%) | Target Service: ${targets.target_service_monthly}/bln (${targets.weight_service}%) | Service Call: ${targets.weight_service_call}% | Kehadiran: ${targets.weight_attendance}% | CR Berulang: ${targets.weight_repeat_cr}% | Rata-rata Tim: ${fmtScore(avgScore)}`;
+  c3.value = `Cabang: ${branchLabel} | Target PM: ${targets.target_pm_monthly}/bln (${targets.weight_pm}%) | Target Service: ${targets.target_service_monthly}/bln (${targets.weight_service}%) | Copy Service: ${targets.weight_service_call}% | Kehadiran: ${targets.weight_attendance}% | CR Berulang: ${targets.weight_repeat_cr}% | Rata-rata Tim: ${fmtScore(avgScore)}`;
   c3.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF334155" } };
   c3.alignment = { horizontal: "center", vertical: "middle" };
   ws.getRow(3).height = 18;
@@ -100,7 +100,7 @@ export async function exportTechKpiExcel(params: ExportKpiParams): Promise<void>
     isAnnual ? "Total PM (Thn)" : "Laporan PM",
     "Total Copy PM",
     isAnnual ? "Total Service (Thn)" : "Laporan Service",
-    "Service Call Selesai",
+    "Copy Service Selesai",
     "Tarik Mesin",
     "CR Berulang",
     "Skor CR Berulang",
@@ -333,7 +333,7 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
     align: "right",
   });
   doc.text(
-    `Bobot: PM ${targets.weight_pm}% | Service ${targets.weight_service}% | Call ${targets.weight_service_call}% | Hadir ${targets.weight_attendance}% | CR Ulang ${targets.weight_repeat_cr}%`,
+    `Bobot: PM ${targets.weight_pm}% | Service ${targets.weight_service}% | Copy Service ${targets.weight_service_call}% | Hadir ${targets.weight_attendance}% | CR Ulang ${targets.weight_repeat_cr}%`,
     pageWidth - 14,
     17,
     { align: "right" }
@@ -348,7 +348,7 @@ export function exportTechKpiPdf(params: ExportKpiParams): void {
         "Cabang",
         "PM",
         "Service",
-        "Call",
+        "Copy Service",
         "Tarik",
         "CR Berulang",
         "Skor CR",
@@ -501,7 +501,7 @@ export async function exportTechAnnualReportExcel(
     "Bulan",
     `PM (Target ${detail.appliedTarget.target_pm_monthly})`,
     `Service (Target ${detail.appliedTarget.target_service_monthly})`,
-    "Service Call",
+    "Copy Service",
     "Tarik Mesin",
     "CR Berulang",
     "Kehadiran",
@@ -601,7 +601,7 @@ export function exportTechAnnualReportPdf(detail: TechAnnualDetailResponse): voi
         "Bulan",
         "PM",
         "Service",
-        "Call",
+        "Copy Service",
         "Tarik",
         "CR Ulang",
         "Kehadiran",

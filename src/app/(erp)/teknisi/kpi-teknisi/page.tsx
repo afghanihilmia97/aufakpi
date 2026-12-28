@@ -537,7 +537,7 @@ export default function TechKpiPage() {
               KPI Performa Teknisi
             </h1>
             <p className="text-sm text-slate-600 mt-0.5">
-              Penilaian objektif performa teknisi berdasarkan realisasi PM, Service Sewa, Service Call, dan Kehadiran.
+              Penilaian objektif performa teknisi berdasarkan realisasi PM, Service Sewa, Copy Service, dan Kehadiran.
             </p>
           </div>
         </div>
@@ -679,7 +679,7 @@ export default function TechKpiPage() {
             Service Sewa: <strong>{targets.target_service_monthly}/bln</strong> ({targets.weight_service}%)
           </span>
           <span>
-            Service Call: <strong>{targets.weight_service_call}%</strong>
+            Copy Service: <strong>{targets.weight_service_call}%</strong>
           </span>
           <span>
             Kehadiran Tepat Waktu: <strong>{targets.weight_attendance}%</strong>
@@ -1074,7 +1074,7 @@ export default function TechKpiPage() {
                 <th className="px-4 py-3">Nama Teknisi &amp; Cabang</th>
                 <th className="px-4 py-3 text-center">Laporan PM</th>
                 <th className="px-4 py-3 text-center">Laporan Service</th>
-                <th className="px-4 py-3 text-center">Service Call Selesai</th>
+                <th className="px-4 py-3 text-center">Copy Service Selesai</th>
                 <th className="px-4 py-3 text-center">
                   <button
                     type="button"
@@ -1489,7 +1489,7 @@ export default function TechKpiPage() {
                             <th className="px-3 py-2.5">Bulan</th>
                             <th className="px-3 py-2.5 text-center">PM</th>
                             <th className="px-3 py-2.5 text-center">Service (CR)</th>
-                            <th className="px-3 py-2.5 text-center">Service Call</th>
+                            <th className="px-3 py-2.5 text-center">Copy Service</th>
                             <th className="px-3 py-2.5 text-center">Tarik Mesin</th>
                             <th className="px-3 py-2.5 text-center">CR Berulang</th>
                             <th className="px-3 py-2.5 text-center">Kehadiran</th>
@@ -1726,11 +1726,11 @@ export default function TechKpiPage() {
                   </p>
                 </div>
 
-                {/* Service Call */}
+                {/* Copy Service */}
                 <div className="border border-slate-200 rounded-xl p-3.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0F1C2E] text-sm">
-                      3. Penyelesaian Service Call (Bobot {selectedRow.appliedTarget.weight_service_call}%)
+                      3. Penyelesaian Copy Service (Bobot {selectedRow.appliedTarget.weight_service_call}%)
                     </span>
                     <span className="font-bold text-[#00A8E8] text-sm">
                       +{fmtScore(selectedRow.weightedCall)} poin
@@ -1745,7 +1745,7 @@ export default function TechKpiPage() {
                       </>
                     ) : (
                       <>
-                        Tidak ada tiket Service Call yang tertunda bulan ini (otomatis skor 100 / 100).
+                        Tidak ada tiket Copy Service yang tertunda bulan ini (otomatis skor 100 / 100).
                       </>
                     )}
                   </p>
@@ -2202,7 +2202,7 @@ export default function TechKpiPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Bobot Service Call (%)
+                      Bobot Copy Service (%)
                     </label>
                     <input
                       type="number"
