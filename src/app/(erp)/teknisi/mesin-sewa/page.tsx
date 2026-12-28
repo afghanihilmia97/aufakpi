@@ -12,6 +12,7 @@ export default function MesinSewaPage() {
       csvFilename="mesin-sewa"
       branchFilterMode="branch_name"
       enablePagination={true}
+      enableRowDetailModal={true}
       defaultPageSize={20}
       fields={[
         { key: "sn", label: "Serial Number (SN)", type: "text", required: true, placeholder: "Contoh: RFG123456" },

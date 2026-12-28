@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, FileText, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { AlertTriangle, Building2, Calendar, Check, Copy, Download, FileText, Hash, MapPin, Pencil, Plus, Printer, Search, Trash2, X, Image as ImageIcon, Upload, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -129,6 +129,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableExcelExport?: boolean;
   enablePdfExport?: boolean;
   enableStatusFilterAndSort?: boolean;
+  enableRowDetailModal?: boolean;
   counterPanelConfig?: {
     bwStartKey: string;
     bwEndKey: string;
@@ -206,6 +207,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableExcelExport = false,
   enablePdfExport = false,
   enableStatusFilterAndSort = false,
+  enableRowDetailModal = false,
   counterPanelConfig,
   refreshTrigger = 0,
   defaultPageSize = 20,
@@ -250,6 +252,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [detailRow, setDetailRow] = useState<T | null>(null);
+  const [copiedSn, setCopiedSn] = useState(false);
+  const [confirmDeleteDetail, setConfirmDeleteDetail] = useState(false);
+  const [deletingDetail, setDeletingDetail] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [spareParts, setSpareParts] = useState<{ part_name: string; qty: string; notes: string }[]>([]);
   const refsLoadedRef = React.useRef(false);
@@ -358,6 +364,21 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [previewUrl]);
+
+  useEffect(() => {
+    if (!detailRow) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (confirmDeleteDetail) {
+          setConfirmDeleteDetail(false);
+        } else {
+          setDetailRow(null);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detailRow, confirmDeleteDetail]);
 
   async function loadAll() {
     setLoading(true);
@@ -861,6 +882,50 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
       loadAll();
     } else {
       setErrorMsg(json.error || "Gagal menghapus data.");
+    }
+  }
+
+  async function handleConfirmDeleteFromDetail() {
+    if (!detailRow) return;
+    const id = String(detailRow.id || "");
+    if (!id) return;
+    setDeletingDetail(true);
+    setErrorMsg("");
+    setStatusMsg("");
+    try {
+      const res = await fetch(`/api/teknisi/${moduleSlug}?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const snLabel = String(detailRow.sn || "").trim();
+        const clientLabel = String(detailRow.client_pt || detailRow.client_name || "").trim();
+        setDetailRow(null);
+        setConfirmDeleteDetail(false);
+        setStatusMsg(
+          snLabel
+            ? `Unit SN ${snLabel}${clientLabel ? ` (${clientLabel})` : ""} berhasil dihapus.`
+            : "Data berhasil dihapus."
+        );
+        loadAll();
+      } else {
+        setErrorMsg(json.error || "Gagal menghapus data.");
+      }
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menghapus data.");
+    } finally {
+      setDeletingDetail(false);
+    }
+  }
+
+  async function handleCopySn(snValue: string) {
+    if (!snValue) return;
+    try {
+      await navigator.clipboard.writeText(snValue);
+      setCopiedSn(true);
+      setTimeout(() => setCopiedSn(false), 2000);
+    } catch {
+      // Clipboard fallback ignored
     }
   }
 
@@ -2267,10 +2332,21 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 displayRows.map((row, idx) => (
                   <tr
                     key={String(row.id)}
+                    onClick={
+                      enableRowDetailModal
+                        ? () => {
+                            setConfirmDeleteDetail(false);
+                            setCopiedSn(false);
+                            setDetailRow(row);
+                          }
+                        : undefined
+                    }
                     className={`border-b align-top transition-colors ${
                       highlightId && String(row.id) === highlightId
                         ? "bg-amber-50 ring-1 ring-inset ring-amber-400"
-                        : "hover:bg-slate-50/70"
+                        : enableRowDetailModal
+                          ? "cursor-pointer hover:bg-sky-50/70"
+                          : "hover:bg-slate-50/70"
                     }`}
                   >
                     <td className="p-2.5">{startIndex + idx + 1}</td>
@@ -2282,7 +2358,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                           row[c.key] ? (
                             <button
                               type="button"
-                              onClick={() => setPreviewUrl(String(row[c.key]))}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPreviewUrl(String(row[c.key]));
+                              }}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
                             >
                               <ImageIcon className="w-3 h-3" aria-hidden="true" /> Lihat
@@ -2296,13 +2375,19 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                       </td>
                     ))}
                     {(canWrite || canManage) && (
-                      <td className="p-2.5 text-center">
+                      <td
+                        className="p-2.5 text-center"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="flex flex-wrap items-center justify-center gap-1">
                           {renderRowActions && renderRowActions(row, { quickPatch, canManage })}
                           {canWrite && (
                             <button
                               type="button"
-                              onClick={() => handleEdit(row)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEdit(row);
+                              }}
                               className="px-2 py-1 rounded bg-sky-50 text-[#0B1F3A] font-semibold hover:bg-sky-100 cursor-pointer"
                             >
                               Edit
@@ -2311,7 +2396,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                           {canManage && (
                             <button
                               type="button"
-                              onClick={() => handleDelete(String(row.id))}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(String(row.id));
+                              }}
                               className="px-2 py-1 rounded bg-rose-50 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer"
                             >
                               Hapus
@@ -2443,6 +2531,236 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 >
                   Ya, Tetap Simpan (Multi-Unit)
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Mesin Sewa */}
+      {enableRowDetailModal && detailRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            setConfirmDeleteDetail(false);
+            setDetailRow(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Detail Mesin Sewa"
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="bg-[#0F1C2E] text-white px-5 py-4 flex items-start justify-between gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-base font-extrabold tracking-wide text-white">
+                    <Printer className="w-4 h-4 text-[#00A8E8] shrink-0" aria-hidden="true" />
+                    {String(detailRow.sn || "-")}
+                  </span>
+                  {Boolean(detailRow.sn) && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopySn(String(detailRow.sn || ""))}
+                      title="Salin Serial Number"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-sky-200 transition cursor-pointer"
+                    >
+                      {copiedSn ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                          <span className="text-emerald-300">Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                          <span>Copy SN</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      detailRow.category === "Sewa Color"
+                        ? "bg-[#00A8E8]/20 text-sky-200 border-[#00A8E8]/50"
+                        : "bg-white/15 text-slate-100 border-white/25"
+                    }`}
+                  >
+                    {String(detailRow.category || "Sewa BW")}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-medium truncate">
+                  {String(detailRow.machine_type || "Tipe mesin tidak tercatat")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteDetail(false);
+                  setDetailRow(null);
+                }}
+                aria-label="Tutup detail mesin"
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Isi Detail */}
+            <div className="p-5 space-y-4 overflow-y-auto bg-[#F5F7FA]/60">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
+                    <Building2 className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                    <span>Klien / PT</span>
+                  </div>
+                  <div className="text-sm font-bold text-[#0F1C2E] break-words">
+                    {String(detailRow.client_pt || "-")}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                    <span>Cabang</span>
+                  </div>
+                  <div className="text-sm font-bold text-[#0F1C2E]">
+                    {String(detailRow.branch_name || "-")}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                    <span>Tanggal Mulai Sewa</span>
+                  </div>
+                  <div className="text-sm font-semibold text-[#0F1C2E]">
+                    {detailRow.start_date ? String(detailRow.start_date) : "-"}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
+                    <Hash className="w-3.5 h-3.5 text-[#00A8E8]" aria-hidden="true" />
+                    <span>No. Bukti / Invoice</span>
+                  </div>
+                  <div className="text-sm font-semibold font-mono text-[#0F1C2E] break-all">
+                    {detailRow.no_bukti ? String(detailRow.no_bukti) : "-"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">Alamat Lengkap Pemasangan</div>
+                <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
+                  {detailRow.address ? String(detailRow.address) : "-"}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-3.5">
+                <div className="text-[11px] font-semibold text-slate-500 mb-1">Keterangan</div>
+                <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap break-words">
+                  {detailRow.keterangan ? String(detailRow.keterangan) : "-"}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+                <span>
+                  Terdaftar:{" "}
+                  <strong className="text-slate-700">
+                    {detailRow.created_at
+                      ? new Date(String(detailRow.created_at)).toLocaleString("id-ID", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "-"}
+                  </strong>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  ID: {String(detailRow.id || "-")}
+                </span>
+              </div>
+
+              {/* Konfirmasi Hapus Inline */}
+              {confirmDeleteDetail && canManage && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 space-y-2.5">
+                  <div className="flex items-start gap-2 text-xs text-rose-900">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="font-bold">Konfirmasi Hapus Unit Mesin Sewa</p>
+                      <p className="mt-0.5 text-rose-800">
+                        Yakin ingin menghapus unit SN{" "}
+                        <strong className="font-mono">{String(detailRow.sn || "-")}</strong> milik{" "}
+                        <strong>{String(detailRow.client_pt || "-")}</strong> (Cabang{" "}
+                        {String(detailRow.branch_name || "-")})? Tindakan ini tidak dapat dibatalkan.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingDetail}
+                      onClick={() => setConfirmDeleteDetail(false)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingDetail}
+                      onClick={handleConfirmDeleteFromDetail}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {deletingDetail ? "Menghapus..." : "Ya, Hapus Unit"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Aksi */}
+            <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                {canManage && !confirmDeleteDetail && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteDetail(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Hapus
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteDetail(false);
+                    setDetailRow(null);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Tutup
+                </button>
+                {(isRentalMachines ? isTechLead : canWrite) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailRow;
+                      setConfirmDeleteDetail(false);
+                      setDetailRow(null);
+                      handleEdit(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F1C2E] text-white text-xs font-semibold hover:bg-[#1a2d47] cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Edit Unit
+                  </button>
+                )}
               </div>
             </div>
           </div>
