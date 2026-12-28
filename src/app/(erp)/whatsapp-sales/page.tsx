@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getCached, setCached } from "@/lib/client-cache";
+import { createClient } from "@/lib/supabase/client";
 import { MessageSquare, Settings, CheckCircle2, RefreshCw } from "lucide-react";
 import WaDeviceManagerPanel from "@/components/marketing/WaDeviceManagerPanel";
 
@@ -54,48 +55,126 @@ export default function WhatsAppSalesPage() {
   const [salesFilter, setSalesFilter] = useState("ALL");
   const [showDeviceManager, setShowDeviceManager] = useState(true);
   const [loading, setLoading] = useState(true);
-
-  const loadInbox = useCallback(async () => {
-    const key = `wa:inbox:${salesFilter}`;
-    const cached = getCached<{
-      contacts: WaContact[];
-      devices: WaDevice[];
-      sales: { id: string; name: string; regional_id: number }[];
-    }>(key);
-    if (cached) {
-      setContacts(cached.contacts || []);
-      setDevices(cached.devices || []);
-      setSalesList(cached.sales || []);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-    const res = await fetch(`/api/whatsapp/inbox?salesId=${encodeURIComponent(salesFilter)}`, {
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (res.ok) {
-      setCached(key, json);
-      setContacts(json.contacts || []);
-      setDevices(json.devices || []);
-      setSalesList(json.sales || []);
-    }
-    setLoading(false);
-  }, [salesFilter]);
+  const selectedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    loadInbox();
-  }, [loadInbox]);
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
 
-  useEffect(() => {
-    if (!selectedId) {
+  const loadMessages = useCallback(async (contactId: string | null) => {
+    if (!contactId) {
       setMessages([]);
       return;
     }
-    fetch(`/api/whatsapp/inbox?contactId=${selectedId}`)
-      .then((r) => r.json())
-      .then((j) => setMessages(j.messages || []));
-  }, [selectedId]);
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?contactId=${encodeURIComponent(contactId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const j = await res.json();
+      setMessages(j.messages || []);
+    } catch {
+      // ignore transient network error
+    }
+  }, []);
+
+  const loadInbox = useCallback(async (silent = false) => {
+    const key = `wa:inbox:${salesFilter}`;
+    if (!silent) {
+      const cached = getCached<{
+        contacts: WaContact[];
+        devices: WaDevice[];
+        sales: { id: string; name: string; regional_id: number }[];
+      }>(key);
+      if (cached) {
+        setContacts(cached.contacts || []);
+        setDevices(cached.devices || []);
+        setSalesList(cached.sales || []);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    }
+    try {
+      const res = await fetch(`/api/whatsapp/inbox?salesId=${encodeURIComponent(salesFilter)}`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setCached(key, json);
+        setContacts(json.contacts || []);
+        setDevices(json.devices || []);
+        setSalesList(json.sales || []);
+      }
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [salesFilter]);
+
+  useEffect(() => {
+    loadInbox(false);
+  }, [loadInbox]);
+
+  useEffect(() => {
+    loadMessages(selectedId);
+  }, [selectedId, loadMessages]);
+
+  // Supabase Realtime subscription + fallback polling 12 detik (pause saat tab hidden)
+  useEffect(() => {
+    const supabase = createClient();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        void loadInbox(true);
+        if (selectedIdRef.current) {
+          void loadMessages(selectedIdRef.current);
+        }
+      }, 400);
+    };
+
+    const channel = supabase
+      .channel(`wa-inbox-live-${salesFilter}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "whatsapp_contacts" },
+        triggerRefresh
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "whatsapp_messages" },
+        triggerRefresh
+      )
+      .subscribe();
+
+    const intervalId = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void loadInbox(true);
+      if (selectedIdRef.current) {
+        void loadMessages(selectedIdRef.current);
+      }
+    }, 12_000);
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        void loadInbox(true);
+        if (selectedIdRef.current) {
+          void loadMessages(selectedIdRef.current);
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      void supabase.removeChannel(channel);
+    };
+  }, [salesFilter, loadInbox, loadMessages]);
 
   const filtered = contacts.filter((c) => {
     if (pill === "Belum Dibalas" && !c.needs_reply) return false;
@@ -143,7 +222,10 @@ export default function WhatsAppSalesPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={loadInbox}
+            onClick={() => {
+              void loadInbox(false);
+              if (selectedId) void loadMessages(selectedId);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
@@ -179,7 +261,7 @@ export default function WhatsAppSalesPage() {
       </div>
 
       {showDeviceManager && (
-        <WaDeviceManagerPanel salesList={salesList} onDevicesChanged={loadInbox} />
+        <WaDeviceManagerPanel salesList={salesList} onDevicesChanged={() => loadInbox(true)} />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

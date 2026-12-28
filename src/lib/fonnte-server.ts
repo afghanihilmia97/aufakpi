@@ -31,11 +31,23 @@ export function normalizeIndonesianPhone(raw: string): string {
   return digits;
 }
 
+export function getWaWebhookSecret(): string {
+  return (
+    process.env.WHATSAPP_WEBHOOK_SECRET ||
+    process.env.WA_WEBHOOK_SECRET ||
+    process.env.WHATSAPP_WEBHOOK_TOKEN ||
+    ""
+  ).trim();
+}
+
 export function getWaWebhookUrl(includeSecret = true): string {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://aufa-monitoring-kpi.vercel.app").replace(/\/+$/, "");
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://aufa-monitoring-kpi.vercel.app")
+    .trim()
+    .replace(/\/+$/, "");
   const path = "/api/whatsapp/webhook";
-  if (includeSecret && process.env.WHATSAPP_WEBHOOK_SECRET) {
-    return `${baseUrl}${path}?token=${encodeURIComponent(process.env.WHATSAPP_WEBHOOK_SECRET)}`;
+  const secret = getWaWebhookSecret();
+  if (includeSecret && secret) {
+    return `${baseUrl}${path}?token=${encodeURIComponent(secret)}`;
   }
   return `${baseUrl}${path}`;
 }
@@ -157,6 +169,9 @@ export async function fonnteUpdateDevice(params: {
     device: params.device,
     webhook: params.webhook,
     countryCode: params.countryCode || "62",
+    autoread: true,
+    personal: true,
+    quick: true,
   });
 }
 

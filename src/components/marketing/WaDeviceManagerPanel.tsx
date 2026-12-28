@@ -213,11 +213,19 @@ export default function WaDeviceManagerPanel({
       });
       const json = await res.json();
       if (!res.ok) {
-        setBannerMsg({ type: "error", text: json.error || "Gagal menyinkronkan webhook." });
+        const rawResp = json.fonnteResponse ? ` (${JSON.stringify(json.fonnteResponse)})` : "";
+        setBannerMsg({
+          type: "error",
+          text: `${json.error || "Gagal menyinkronkan webhook."}${rawResp}`,
+        });
       } else {
+        const detail = json.fonnteDetail ? ` | Respon Fonnte: ${json.fonnteDetail}` : "";
+        const tokenNote = json.hasWebhookToken
+          ? " (dengan ?token=...)"
+          : " (PERINGATAN: WHATSAPP_WEBHOOK_SECRET belum terpasang!)";
         setBannerMsg({
           type: "success",
-          text: `Webhook untuk ${dev.sales?.name || dev.display_phone} berhasil disinkronkan ke ${json.webhookUrlPreview}.`,
+          text: `Webhook untuk ${dev.sales?.name || dev.display_phone} berhasil disinkronkan ke ${json.webhookUrlPreview}${tokenNote}${detail}`,
         });
         await loadDevices();
       }

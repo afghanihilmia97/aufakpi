@@ -7,6 +7,7 @@ import {
   WA_MARKETING_ROLES,
   canAccessSalesForWa,
   fonnteUpdateDevice,
+  getWaWebhookSecret,
   getWaWebhookUrl,
   mapFonnteError,
   normalizeIndonesianPhone,
@@ -62,7 +63,10 @@ export async function POST(request: Request) {
   if (!isSuccess) {
     const reason = typeof updateRes.data.reason === "string" ? updateRes.data.reason : undefined;
     return NextResponse.json(
-      { error: mapFonnteError(reason, "Gagal menyinkronkan webhook ke Fonnte.") },
+      {
+        error: mapFonnteError(reason, "Gagal menyinkronkan webhook ke Fonnte."),
+        fonnteResponse: updateRes.data,
+      },
       { status: 400 }
     );
   }
@@ -73,9 +77,19 @@ export async function POST(request: Request) {
     .update({ webhook_synced_at: syncedAt })
     .eq("id", device.id);
 
+  const fonnteDetail =
+    typeof updateRes.data.detail === "string"
+      ? updateRes.data.detail
+      : typeof updateRes.data.reason === "string"
+        ? updateRes.data.reason
+        : "status: true";
+
   return NextResponse.json({
     status: true,
     syncedAt,
     webhookUrlPreview: getWaWebhookUrl(false),
+    hasWebhookToken: Boolean(getWaWebhookSecret()),
+    fonnteResponse: updateRes.data,
+    fonnteDetail,
   });
 }
