@@ -78,7 +78,7 @@ export interface SummaryCard {
   value: string | number;
   accent?: "navy" | "sky" | "emerald" | "amber" | "rose" | "purple" | "indigo";
   statusFilterValue?: string;
-  filterKey?: "all" | "posisi" | "employment_status" | "teknisi_filled" | "kategori_tarik";
+  filterKey?: "all" | "posisi" | "employment_status" | "kategori_tarik";
   filterValue?: string;
 }
 
@@ -564,8 +564,6 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (enableTechnicianFilter && technicianFilter !== "ALL") {
       if (technicianFilter === "UNASSIGNED") {
         list = list.filter((row) => !String(row.teknisi_name ?? "").trim());
-      } else if (technicianFilter === "ASSIGNED") {
-        list = list.filter((row) => Boolean(String(row.teknisi_name ?? "").trim()));
       } else {
         const targetLower = technicianFilter.trim().toLowerCase();
         list = list.filter((row) => {
@@ -1225,7 +1223,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"
               : summaryCards.length === 5
                 ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"
-                : "grid grid-cols-2 lg:grid-cols-4 gap-3"
+                : summaryCards.length === 3 && enableWithdrawalCategoryFilter
+                  ? "grid grid-cols-1 sm:grid-cols-3 gap-3"
+                  : "grid grid-cols-2 lg:grid-cols-4 gap-3"
           }
         >
           {summaryCards.map((card) => {
@@ -1246,12 +1246,10 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                       : false
                 : isWithdrawalCardClickable
                   ? card.filterKey === "all"
-                    ? technicianFilter === "ALL" && withdrawalCategoryFilter === "ALL"
-                    : card.filterKey === "teknisi_filled"
-                      ? technicianFilter === card.filterValue
-                      : card.filterKey === "kategori_tarik"
-                        ? withdrawalCategoryFilter === card.filterValue
-                        : false
+                    ? withdrawalCategoryFilter === "ALL"
+                    : card.filterKey === "kategori_tarik"
+                      ? withdrawalCategoryFilter === card.filterValue
+                      : false
                   : false;
 
             const handleCardClick = () => {
@@ -1276,11 +1274,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               }
               if (isWithdrawalCardClickable) {
                 if (card.filterKey === "all") {
-                  setTechnicianFilter("ALL");
                   setWithdrawalCategoryFilter("ALL");
-                } else if (card.filterKey === "teknisi_filled") {
-                  const next = technicianFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
-                  setTechnicianFilter(next);
                 } else if (card.filterKey === "kategori_tarik") {
                   const next = withdrawalCategoryFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
                   setWithdrawalCategoryFilter(next);
@@ -2137,11 +2131,9 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   <span>
                     {technicianFilter === "ALL"
                       ? "Semua Teknisi"
-                      : technicianFilter === "ASSIGNED"
-                        ? "Tercatat Teknisi"
-                        : technicianFilter === "UNASSIGNED"
-                          ? "Belum Diisi (-)"
-                          : technicianFilter}
+                      : technicianFilter === "UNASSIGNED"
+                        ? "Belum Diisi (-)"
+                        : technicianFilter}
                   </span>
                   {technicianFilter !== "ALL" && (
                     <span

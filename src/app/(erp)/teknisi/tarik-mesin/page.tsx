@@ -83,7 +83,6 @@ export default function TarikMesinPage() {
         { key: "reason", label: "Alasan", className: "max-w-[240px] whitespace-normal" },
       ]}
       computeSummary={(rows) => {
-        const withTech = rows.filter((r) => Boolean(String(r.teknisi_name || "").trim())).length;
         const projectCount = rows.filter(
           (r) => String(r.kategori_tarik || "").trim().toLowerCase() === "project"
         ).length;
@@ -92,8 +91,6 @@ export default function TarikMesinPage() {
         ).length;
         return [
           { label: "Total Unit Ditarik", value: rows.length, accent: "rose", filterKey: "all" },
-          { label: "Tercatat Teknisi", value: withTech, accent: "sky", filterKey: "teknisi_filled", filterValue: "ASSIGNED" },
-          { label: "Belum Diisi Teknisi", value: rows.length - withTech, accent: "amber", filterKey: "teknisi_filled", filterValue: "UNASSIGNED" },
           { label: "Project", value: projectCount, accent: "indigo", filterKey: "kategori_tarik", filterValue: "Project" },
           { label: "Non-Project", value: nonProjectCount, accent: "emerald", filterKey: "kategori_tarik", filterValue: "Non-Project" },
         ];
