@@ -134,6 +134,8 @@ const KEY_ALIASES: Record<string, string[]> = {
   birth_date: ["tanggal_lahir", "tgl_lahir"],
   employment_status: ["status_kepegawaian", "status_pegawai"],
   withdrawal_date: ["tanggal_tarik", "tgl_tarik"],
+  kategori_tarik: ["kategori", "kategori_tarik", "kategori_tarik_mesin", "jenis_tarik", "project_non_project"],
+  teknisi_name: ["nama_teknisi", "teknisi", "teknisi_pelaksana"],
   tanggal: ["tanggal", "tanggal_pm", "tgl_pm", "pm_date", "tgl", "date", "call_date", "tanggal_service_call", "tanggal_call"],
   report_date: ["tanggal_service", "tanggal_laporan", "tanggal"],
   overtime_date: ["tanggal_lembur", "tanggal"],

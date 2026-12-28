@@ -112,6 +112,19 @@ const machineWithdrawalsSchema = z.object({
   reason: optStr(1000),
   teknisi_name: optStr(160),
   teknisi_id: optStr(120),
+  kategori_tarik: z.preprocess(
+    (v) => {
+      if (v === undefined) return undefined;
+      if (v === null) return null;
+      const s = String(v).trim();
+      if (!s || s === "-") return null;
+      const lower = s.toLowerCase();
+      if (lower === "project") return "Project";
+      if (lower === "non-project" || lower === "non project" || lower === "nonproject") return "Non-Project";
+      return s;
+    },
+    z.enum(["Project", "Non-Project"]).nullable().optional()
+  ),
 });
 
 const partReplacementsSchema = z.object({
@@ -242,7 +255,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   "machine-withdrawals": {
     table: "tech_machine_withdrawals",
-    select: "id, sn, machine_type, client_pt, address, branch_name, withdrawal_date, reason, teknisi_name, teknisi_id, created_at",
+    select: "id, sn, machine_type, client_pt, address, branch_name, withdrawal_date, reason, teknisi_name, teknisi_id, kategori_tarik, created_at",
     orderBy: [
       { column: "withdrawal_date", ascending: false },
       { column: "created_at", ascending: false },

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { AlertTriangle, Download, FileText, Plus, Search, X, Image as ImageIcon, Upload, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { TechImportModal } from "@/components/teknisi/TechImportModal";
 import { PageSizeSelect, TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
@@ -76,9 +76,9 @@ export interface CrudColumn<T = Record<string, unknown>> {
 export interface SummaryCard {
   label: string;
   value: string | number;
-  accent?: "navy" | "sky" | "emerald" | "amber" | "rose" | "purple";
+  accent?: "navy" | "sky" | "emerald" | "amber" | "rose" | "purple" | "indigo";
   statusFilterValue?: string;
-  filterKey?: "all" | "posisi" | "employment_status";
+  filterKey?: "all" | "posisi" | "employment_status" | "teknisi_filled" | "kategori_tarik";
   filterValue?: string;
 }
 
@@ -123,9 +123,11 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableAutoDeleteRental?: boolean;
   enableTechnicianFilter?: boolean;
   enablePositionFilter?: boolean;
+  enableWithdrawalCategoryFilter?: boolean;
   lockTechnicianToSelf?: boolean;
   enablePagination?: boolean;
   enableExcelExport?: boolean;
+  enablePdfExport?: boolean;
   enableStatusFilterAndSort?: boolean;
   counterPanelConfig?: {
     bwStartKey: string;
@@ -172,6 +174,7 @@ const CARD_ACCENT: Record<string, string> = {
   amber: "border-amber-200 text-amber-800",
   rose: "border-rose-200 text-rose-800",
   purple: "border-purple-200 text-purple-800",
+  indigo: "border-indigo-200 text-indigo-800",
 };
 
 function toCsvCell(val: unknown): string {
@@ -197,9 +200,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableAutoDeleteRental = false,
   enableTechnicianFilter = false,
   enablePositionFilter = false,
+  enableWithdrawalCategoryFilter = false,
   lockTechnicianToSelf = false,
   enablePagination = true,
   enableExcelExport = false,
+  enablePdfExport = false,
   enableStatusFilterAndSort = false,
   counterPanelConfig,
   refreshTrigger = 0,
@@ -231,6 +236,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [branchFilter, setBranchFilter] = useState("ALL");
   const [positionFilter, setPositionFilter] = useState("ALL");
   const [employmentFilter, setEmploymentFilter] = useState("ALL");
+  const [withdrawalCategoryFilter, setWithdrawalCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [statusSort, setStatusSort] = useState<"latest" | "open_first" | "done_first">("latest");
   const [yearFilter, setYearFilter] = useState("");
@@ -537,6 +543,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     if (enableTechnicianFilter && technicianFilter !== "ALL") {
       if (technicianFilter === "UNASSIGNED") {
         list = list.filter((row) => !String(row.teknisi_name ?? "").trim());
+      } else if (technicianFilter === "ASSIGNED") {
+        list = list.filter((row) => Boolean(String(row.teknisi_name ?? "").trim()));
       } else {
         const targetLower = technicianFilter.trim().toLowerCase();
         list = list.filter((row) => {
@@ -544,6 +552,16 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           const rId = String(row.teknisi_id ?? "").trim().toLowerCase();
           return rName === targetLower || rId === targetLower;
         });
+      }
+    }
+    if (enableWithdrawalCategoryFilter && withdrawalCategoryFilter !== "ALL") {
+      if (withdrawalCategoryFilter === "UNSET") {
+        list = list.filter((row) => !String(row.kategori_tarik ?? "").trim());
+      } else {
+        const targetCat = withdrawalCategoryFilter.trim().toLowerCase();
+        list = list.filter(
+          (row) => String(row.kategori_tarik ?? "").trim().toLowerCase() === targetCat
+        );
       }
     }
     if (enablePositionFilter) {
@@ -595,7 +613,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     }
 
     return list;
-  }, [baseFiltered, enableTechnicianFilter, technicianFilter, enablePositionFilter, positionFilter, employmentFilter, enableStatusFilterAndSort, statusFilter, statusSort]);
+  }, [baseFiltered, enableTechnicianFilter, technicianFilter, enableWithdrawalCategoryFilter, withdrawalCategoryFilter, enablePositionFilter, positionFilter, employmentFilter, enableStatusFilterAndSort, statusFilter, statusSort]);
 
   const visibleColumns = useMemo(
     () => columns.filter((c) => !c.exportOnly),
@@ -604,20 +622,31 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
   const summaryCards = useMemo(() => {
     return computeSummary
-      ? computeSummary(enableStatusFilterAndSort || enablePositionFilter ? baseFiltered : filtered)
+      ? computeSummary(
+          enableStatusFilterAndSort || enablePositionFilter || enableWithdrawalCategoryFilter
+            ? baseFiltered
+            : filtered
+        )
       : [];
-  }, [computeSummary, enableStatusFilterAndSort, enablePositionFilter, baseFiltered, filtered]);
+  }, [
+    computeSummary,
+    enableStatusFilterAndSort,
+    enablePositionFilter,
+    enableWithdrawalCategoryFilter,
+    baseFiltered,
+    filtered,
+  ]);
 
   const pagination = useTablePagination(filtered, enablePagination ? defaultPageSize : "ALL");
   const displayRows = enablePagination ? pagination.paginatedItems : filtered;
   const startIndex = enablePagination ? pagination.startIndex : 0;
 
   useEffect(() => {
-    if (enableStatusFilterAndSort || enablePositionFilter) {
+    if (enableStatusFilterAndSort || enablePositionFilter || enableWithdrawalCategoryFilter || enableTechnicianFilter) {
       pagination.setCurrentPage(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, statusSort, positionFilter, employmentFilter]);
+  }, [statusFilter, statusSort, positionFilter, employmentFilter, withdrawalCategoryFilter, technicianFilter]);
 
   async function handleFileUpload(fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -992,6 +1021,57 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     }
   }
 
+  async function handleExportPdf() {
+    if (filtered.length === 0) return;
+    try {
+      const { jsPDF } = await import("jspdf");
+      const autoTable = (await import("jspdf-autotable")).default;
+      const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+      const exportCols = columns.filter(
+        (c) => !c.hideInExport && c.key !== "file_url" && c.key !== "signature_url"
+      );
+
+      doc.setFillColor(15, 28, 46);
+      doc.rect(0, 0, doc.internal.pageSize.getWidth(), 54, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(13);
+      doc.setFont("helvetica", "bold");
+      doc.text(`PT AUFA JAYA INDONESIA - ${title.toUpperCase()}`, 28, 26);
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "normal");
+      const periodSuffix = formatPeriodSuffix(yearFilter, monthFilter);
+      doc.text(
+        `Total Data: ${filtered.length} | Periode: ${periodSuffix} | Dicetak: ${new Date().toLocaleDateString("id-ID")}`,
+        28,
+        42
+      );
+
+      const head = [["No", ...exportCols.map((c) => c.label)]];
+      const body = filtered.map((row, idx) => [
+        String(idx + 1),
+        ...exportCols.map((c) => {
+          const val = c.csvValue ? c.csvValue(row) : row[c.key];
+          return val == null || val === "" ? "-" : String(val);
+        }),
+      ]);
+
+      autoTable(doc, {
+        startY: 66,
+        head,
+        body,
+        theme: "grid",
+        styles: { fontSize: 7.5, cellPadding: 4, textColor: [15, 28, 46] },
+        headStyles: { fillColor: [15, 28, 46], textColor: [255, 255, 255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        margin: { left: 24, right: 24 },
+      });
+
+      doc.save(`${csvFilename}-${periodSuffix}.pdf`);
+    } catch {
+      setErrorMsg("Gagal mengekspor data ke PDF.");
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -1009,6 +1089,16 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export Excel (.xlsx)
+            </button>
+          )}
+          {enablePdfExport && (
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" /> Export PDF
             </button>
           )}
           <button
@@ -1068,13 +1158,16 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
           className={
             summaryCards.length === 6
               ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"
-              : "grid grid-cols-2 lg:grid-cols-4 gap-3"
+              : summaryCards.length === 5
+                ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"
+                : "grid grid-cols-2 lg:grid-cols-4 gap-3"
           }
         >
           {summaryCards.map((card) => {
             const isStatusClickable = enableStatusFilterAndSort && card.statusFilterValue !== undefined;
             const isPositionCardClickable = enablePositionFilter && card.filterKey !== undefined;
-            const isClickable = isStatusClickable || isPositionCardClickable;
+            const isWithdrawalCardClickable = enableWithdrawalCategoryFilter && card.filterKey !== undefined;
+            const isClickable = isStatusClickable || isPositionCardClickable || isWithdrawalCardClickable;
 
             const isSelected = isStatusClickable
               ? statusFilter === card.statusFilterValue
@@ -1086,7 +1179,15 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                     : card.filterKey === "employment_status"
                       ? employmentFilter === card.filterValue
                       : false
-                : false;
+                : isWithdrawalCardClickable
+                  ? card.filterKey === "all"
+                    ? technicianFilter === "ALL" && withdrawalCategoryFilter === "ALL"
+                    : card.filterKey === "teknisi_filled"
+                      ? technicianFilter === card.filterValue
+                      : card.filterKey === "kategori_tarik"
+                        ? withdrawalCategoryFilter === card.filterValue
+                        : false
+                  : false;
 
             const handleCardClick = () => {
               if (isStatusClickable) {
@@ -1105,6 +1206,19 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   const next = employmentFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
                   setEmploymentFilter(next);
                   setPositionFilter("ALL");
+                }
+                return;
+              }
+              if (isWithdrawalCardClickable) {
+                if (card.filterKey === "all") {
+                  setTechnicianFilter("ALL");
+                  setWithdrawalCategoryFilter("ALL");
+                } else if (card.filterKey === "teknisi_filled") {
+                  const next = technicianFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
+                  setTechnicianFilter(next);
+                } else if (card.filterKey === "kategori_tarik") {
+                  const next = withdrawalCategoryFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
+                  setWithdrawalCategoryFilter(next);
                 }
               }
             };
@@ -1935,6 +2049,19 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                 <option value="Invoice">Invoice</option>
               </select>
             )}
+            {enableWithdrawalCategoryFilter && (
+              <select
+                aria-label="Filter Kategori Tarik Mesin"
+                value={withdrawalCategoryFilter}
+                onChange={(e) => setWithdrawalCategoryFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+              >
+                <option value="ALL">Semua Kategori</option>
+                <option value="Project">Project</option>
+                <option value="Non-Project">Non-Project</option>
+                <option value="UNSET">Belum Diisi</option>
+              </select>
+            )}
             {enableTechnicianFilter && (
               <div className="relative">
                 <button
@@ -1945,9 +2072,11 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                   <span>
                     {technicianFilter === "ALL"
                       ? "Semua Teknisi"
-                      : technicianFilter === "UNASSIGNED"
-                        ? "Belum Diisi (-)"
-                        : technicianFilter}
+                      : technicianFilter === "ASSIGNED"
+                        ? "Tercatat Teknisi"
+                        : technicianFilter === "UNASSIGNED"
+                          ? "Belum Diisi (-)"
+                          : technicianFilter}
                   </span>
                   {technicianFilter !== "ALL" && (
                     <span
