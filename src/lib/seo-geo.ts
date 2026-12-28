@@ -24,6 +24,8 @@ export interface SeoGeoTarget {
   ai_chatgpt: AiStatus;
   ai_perplexity: AiStatus;
   ai_citation_link: boolean;
+  seo_screenshot_url: string | null;
+  geo_screenshot_url: string | null;
   competitors: string | null;
   notes: string | null;
   last_checked_at: string | null;
@@ -44,6 +46,8 @@ export interface SeoGeoHistoryItem {
   ai_chatgpt: string | null;
   ai_perplexity: string | null;
   ai_citation_link: boolean | null;
+  seo_screenshot_url: string | null;
+  geo_screenshot_url: string | null;
   checked_by_name: string | null;
   checked_at: string;
 }

@@ -24,7 +24,11 @@ import {
   TrendingDown,
   Share2,
   Eye,
+  Image as ImageIcon,
+  Upload,
+  Download,
 } from "lucide-react";
+import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import {
   ResponsiveContainer,
   BarChart,
@@ -100,6 +104,8 @@ const EMPTY_FORM = {
   ai_chatgpt: "BELUM_DICEK" as AiStatus,
   ai_perplexity: "BELUM_DICEK" as AiStatus,
   ai_citation_link: false,
+  seo_screenshot_url: "",
+  geo_screenshot_url: "",
   competitors: "",
   notes: "",
 };
@@ -134,6 +140,15 @@ export default function SeoGeoMonitorPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [uploadingSlot, setUploadingSlot] = useState<"seo" | "geo" | null>(null);
+
+  // Lightbox preview bukti screenshot
+  const [lightbox, setLightbox] = useState<{
+    url: string;
+    title: string;
+    filename: string;
+  } | null>(null);
+  const [downloadingLightbox, setDownloadingLightbox] = useState(false);
 
   // History modal
   const [historyTarget, setHistoryTarget] = useState<SeoGeoTarget | null>(null);
@@ -293,11 +308,75 @@ export default function SeoGeoMonitorPage() {
       ai_chatgpt: t.ai_chatgpt,
       ai_perplexity: t.ai_perplexity,
       ai_citation_link: Boolean(t.ai_citation_link),
+      seo_screenshot_url: t.seo_screenshot_url || "",
+      geo_screenshot_url: t.geo_screenshot_url || "",
       competitors: t.competitors || "",
       notes: t.notes || "",
     });
     setFormError("");
     setModalOpen(true);
+  }
+
+  async function handleScreenshotUpload(slot: "seo" | "geo", file: File) {
+    if (!canEdit) return;
+    if (!file.type.startsWith("image/")) {
+      setFormError("File bukti harus berupa gambar (JPG, PNG, WebP).");
+      return;
+    }
+    setUploadingSlot(slot);
+    setFormError("");
+    try {
+      const url = await uploadFileDirectToSupabase(file, "transaction-proofs", "seo-geo", {
+        maxWidth: 1280,
+        quality: 0.78,
+      });
+      setForm((f) => ({
+        ...f,
+        ...(slot === "seo" ? { seo_screenshot_url: url } : { geo_screenshot_url: url }),
+      }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Gagal mengunggah screenshot.");
+    } finally {
+      setUploadingSlot(null);
+    }
+  }
+
+  function handleSlotPaste(slot: "seo" | "geo", e: React.ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.startsWith("image/")) {
+        const blob = item.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          const pastedFile = new File([blob], `${slot}-screenshot-${Date.now()}.png`, {
+            type: blob.type || "image/png",
+          });
+          void handleScreenshotUpload(slot, pastedFile);
+          return;
+        }
+      }
+    }
+  }
+
+  async function handleDownloadLightbox() {
+    if (!lightbox) return;
+    setDownloadingLightbox(true);
+    try {
+      const res = await fetch(lightbox.url);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = lightbox.filename;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(lightbox.url, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingLightbox(false);
+    }
   }
 
   async function handleSaveModal(e: React.FormEvent) {
@@ -323,6 +402,8 @@ export default function SeoGeoMonitorPage() {
         ai_chatgpt: form.ai_chatgpt,
         ai_perplexity: form.ai_perplexity,
         ai_citation_link: form.ai_citation_link,
+        seo_screenshot_url: form.seo_screenshot_url.trim() || null,
+        geo_screenshot_url: form.geo_screenshot_url.trim() || null,
         competitors: form.competitors.trim() || null,
         notes: form.notes.trim() || null,
       };
@@ -864,7 +945,23 @@ export default function SeoGeoMonitorPage() {
                           {fmtDateShort(t.last_checked_at)}
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+                            {t.seo_screenshot_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightbox({
+                                    url: t.seo_screenshot_url!,
+                                    title: `Bukti Ranking Google: ${t.keyword} (${t.region_name})`,
+                                    filename: `Bukti-SEO-${t.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                  })
+                                }
+                                title="Lihat bukti screenshot Google"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <ImageIcon className="w-3 h-3" /> Bukti SEO
+                              </button>
+                            )}
                             <a
                               href={`https://www.google.com/search?q=${encodeURIComponent(t.keyword)}`}
                               target="_blank"
@@ -1013,6 +1110,22 @@ export default function SeoGeoMonitorPage() {
                         </td>
                         <td className="px-4 py-3 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
+                            {t.geo_screenshot_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightbox({
+                                    url: t.geo_screenshot_url!,
+                                    title: `Bukti Rekomendasi AI: ${t.keyword} (${t.region_name})`,
+                                    filename: `Bukti-AI-${t.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                  })
+                                }
+                                title="Lihat bukti screenshot AI"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <ImageIcon className="w-3 h-3" /> Bukti AI
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -1139,27 +1252,64 @@ export default function SeoGeoMonitorPage() {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyToClipboard(
-                          buildPitchingText(t),
-                          `pitch-${t.id}`,
-                          "Link & teks pitching berhasil disalin. Siap paste ke WhatsApp klien."
-                        )
-                      }
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#1a2d47] text-white text-xs font-semibold cursor-pointer"
-                    >
-                      {copiedId === `pitch-${t.id}` ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" /> Tersalin!
-                        </>
-                      ) : (
-                        <>
-                          <Share2 className="w-3.5 h-3.5 text-[#00A8E8]" /> Copy Link Pitching
-                        </>
+                    <div className="space-y-2">
+                      {(t.seo_screenshot_url || t.geo_screenshot_url) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {t.seo_screenshot_url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  url: t.seo_screenshot_url!,
+                                  title: `Bukti Google: ${t.keyword} (${t.region_name})`,
+                                  filename: `Bukti-SEO-${t.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                })
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" /> Lihat Bukti Google
+                            </button>
+                          )}
+                          {t.geo_screenshot_url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  url: t.geo_screenshot_url!,
+                                  title: `Bukti AI: ${t.keyword} (${t.region_name})`,
+                                  filename: `Bukti-AI-${t.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                })
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-[#00A8E8] hover:text-white text-sky-800 border border-sky-200 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" /> Lihat Bukti AI
+                            </button>
+                          )}
+                        </div>
                       )}
-                    </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyToClipboard(
+                            buildPitchingText(t),
+                            `pitch-${t.id}`,
+                            "Link & teks pitching berhasil disalin. Siap paste ke WhatsApp klien."
+                          )
+                        }
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#1a2d47] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {copiedId === `pitch-${t.id}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" /> Tersalin!
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="w-3.5 h-3.5 text-[#00A8E8]" /> Copy Link Pitching
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 );
               })
@@ -1329,6 +1479,124 @@ export default function SeoGeoMonitorPage() {
                 </label>
               </div>
 
+              {/* Bukti Screenshot (Opsional) - Direct Upload ke Supabase Storage */}
+              <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-bold text-[#0F1C2E] uppercase tracking-wider">
+                    Bukti Screenshot (Opsional)
+                  </p>
+                  <span className="text-[10px] text-slate-500">
+                    Klik pilih file atau fokus kotak lalu Ctrl+V (otomatis dikompres)
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(
+                    [
+                      {
+                        slot: "seo" as const,
+                        label: "Bukti Screenshot Ranking Google (SEO)",
+                        url: form.seo_screenshot_url,
+                      },
+                      {
+                        slot: "geo" as const,
+                        label: "Bukti Screenshot Rekomendasi AI (GEO)",
+                        url: form.geo_screenshot_url,
+                      },
+                    ] as const
+                  ).map((box) => (
+                    <div
+                      key={box.slot}
+                      tabIndex={0}
+                      onPaste={(e) => handleSlotPaste(box.slot, e)}
+                      className="rounded-xl border border-dashed border-slate-300 bg-white p-3 space-y-2 focus:outline-none focus:ring-2 focus:ring-[#00A8E8]"
+                    >
+                      <p className="text-[11px] font-semibold text-slate-700">{box.label}</p>
+                      {box.url ? (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                url: box.url,
+                                title: box.label,
+                                filename: `Bukti-${box.slot.toUpperCase()}-${Date.now()}.jpg`,
+                              })
+                            }
+                            className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={box.url}
+                              alt={box.label}
+                              className="w-full h-28 object-cover hover:opacity-90 transition-opacity"
+                            />
+                          </button>
+                          <div className="flex items-center gap-2">
+                            <label className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-[#0F1C2E] cursor-pointer">
+                              <Upload className="w-3 h-3" />
+                              Ganti Foto
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleScreenshotUpload(box.slot, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((f) => ({
+                                  ...f,
+                                  ...(box.slot === "seo"
+                                    ? { seo_screenshot_url: "" }
+                                    : { geo_screenshot_url: "" }),
+                                }))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus Foto
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className="flex flex-col items-center justify-center h-28 rounded-lg bg-slate-50 hover:bg-sky-50/50 border border-slate-200/80 text-center px-3 cursor-pointer transition-colors">
+                          {uploadingSlot === box.slot ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00A8E8]">
+                              <Loader2 className="w-4 h-4 animate-spin" /> Mengompres &amp; upload...
+                            </span>
+                          ) : (
+                            <>
+                              <Upload className="w-5 h-5 text-slate-400 mb-1" />
+                              <span className="text-[11px] font-semibold text-slate-600">
+                                Klik pilih gambar / Ctrl+V di sini
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                JPG, PNG, WebP (kompresi otomatis)
+                              </span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            disabled={uploadingSlot !== null}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleScreenshotUpload(box.slot, f);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1373,7 +1641,7 @@ export default function SeoGeoMonitorPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploadingSlot !== null}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F1C2E] hover:bg-[#1a2d47] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -1433,6 +1701,7 @@ export default function SeoGeoMonitorPage() {
                         <th className="px-3 py-2 text-center">Gemini</th>
                         <th className="px-3 py-2 text-center">ChatGPT</th>
                         <th className="px-3 py-2 text-center">Perplexity</th>
+                        <th className="px-3 py-2 text-center">Bukti</th>
                         <th className="px-3 py-2">Dicek Oleh</th>
                       </tr>
                     </thead>
@@ -1457,6 +1726,44 @@ export default function SeoGeoMonitorPage() {
                           <td className="px-3 py-2 text-center">
                             <AiBadge status={(h.ai_perplexity as AiStatus) || "BELUM_DICEK"} compact />
                           </td>
+                          <td className="px-3 py-2 text-center whitespace-nowrap">
+                            {h.seo_screenshot_url || h.geo_screenshot_url ? (
+                              <div className="inline-flex items-center gap-1">
+                                {h.seo_screenshot_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setLightbox({
+                                        url: h.seo_screenshot_url!,
+                                        title: `Arsip Bukti SEO (${fmtDateShort(h.checked_at)}): ${h.keyword}`,
+                                        filename: `Arsip-SEO-${h.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    SEO
+                                  </button>
+                                )}
+                                {h.geo_screenshot_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setLightbox({
+                                        url: h.geo_screenshot_url!,
+                                        title: `Arsip Bukti AI (${fmtDateShort(h.checked_at)}): ${h.keyword}`,
+                                        filename: `Arsip-AI-${h.keyword.replace(/[^a-zA-Z0-9]+/g, "-")}.jpg`,
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    AI
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-slate-600">{h.checked_by_name || "-"}</td>
                         </tr>
                       ))}
@@ -1464,6 +1771,58 @@ export default function SeoGeoMonitorPage() {
                   </table>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Lightbox Preview & Download Bukti Screenshot */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0F1C2E] text-white px-5 py-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] text-[#00A8E8] font-semibold uppercase tracking-wider">
+                  Preview Bukti Screenshot
+                </p>
+                <h3 className="text-sm font-bold truncate">{lightbox.title}</h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={downloadingLightbox}
+                  onClick={handleDownloadLightbox}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {downloadingLightbox ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Download Bukti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightbox(null)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-100 overflow-auto flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightbox.url}
+                alt={lightbox.title}
+                className="max-h-[75vh] max-w-full rounded-xl shadow-md object-contain bg-white"
+              />
             </div>
           </div>
         </div>

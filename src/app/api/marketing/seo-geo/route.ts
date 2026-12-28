@@ -61,6 +61,8 @@ const createTargetSchema = z.object({
   ai_chatgpt: aiStatusEnum.optional().default("BELUM_DICEK"),
   ai_perplexity: aiStatusEnum.optional().default("BELUM_DICEK"),
   ai_citation_link: z.boolean().optional().default(false),
+  seo_screenshot_url: optStr(1000),
+  geo_screenshot_url: optStr(1000),
   competitors: optStr(600),
   notes: optStr(1000),
 });
@@ -79,15 +81,17 @@ const updateTargetSchema = z.object({
   ai_chatgpt: aiStatusEnum.optional(),
   ai_perplexity: aiStatusEnum.optional(),
   ai_citation_link: z.boolean().optional(),
+  seo_screenshot_url: optStr(1000),
+  geo_screenshot_url: optStr(1000),
   competitors: optStr(600),
   notes: optStr(1000),
 });
 
 const TARGET_SELECT_COLS =
-  "id, keyword, category, region_name, branch_code, target_url, google_position, prev_google_position, google_clicks, google_impressions, ai_prompt, ai_google_overview, ai_gemini, ai_chatgpt, ai_perplexity, ai_citation_link, competitors, notes, last_checked_at, updated_by_name, created_at, updated_at";
+  "id, keyword, category, region_name, branch_code, target_url, google_position, prev_google_position, google_clicks, google_impressions, ai_prompt, ai_google_overview, ai_gemini, ai_chatgpt, ai_perplexity, ai_citation_link, seo_screenshot_url, geo_screenshot_url, competitors, notes, last_checked_at, updated_by_name, created_at, updated_at";
 
 const HISTORY_SELECT_COLS =
-  "id, target_id, keyword, region_name, category, google_position, ai_google_overview, ai_gemini, ai_chatgpt, ai_perplexity, ai_citation_link, checked_by_name, checked_at";
+  "id, target_id, keyword, region_name, category, google_position, ai_google_overview, ai_gemini, ai_chatgpt, ai_perplexity, ai_citation_link, seo_screenshot_url, geo_screenshot_url, checked_by_name, checked_at";
 
 function getAdminSupabase() {
   return createClient(
@@ -322,6 +326,8 @@ export async function POST(request: NextRequest) {
         ai_chatgpt: created.ai_chatgpt,
         ai_perplexity: created.ai_perplexity,
         ai_citation_link: created.ai_citation_link,
+        seo_screenshot_url: created.seo_screenshot_url,
+        geo_screenshot_url: created.geo_screenshot_url,
         checked_by_name: actorName,
         checked_at: nowIso,
       });
@@ -412,6 +418,8 @@ export async function PATCH(request: NextRequest) {
       ai_chatgpt: updated.ai_chatgpt,
       ai_perplexity: updated.ai_perplexity,
       ai_citation_link: updated.ai_citation_link,
+      seo_screenshot_url: updated.seo_screenshot_url,
+      geo_screenshot_url: updated.geo_screenshot_url,
       checked_by_name: actorName,
       checked_at: nowIso,
     });
