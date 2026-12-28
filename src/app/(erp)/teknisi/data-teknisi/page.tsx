@@ -3,6 +3,13 @@
 import React from "react";
 import { TechCrudModule, calculateTenure } from "@/components/teknisi/TechCrudModule";
 
+const POSISI_BADGE: Record<string, string> = {
+  "Kepala Teknisi": "bg-[#0F1C2E] text-white border-[#0F1C2E]",
+  Support: "bg-purple-100 text-purple-800 border-purple-200",
+  Invoice: "bg-amber-100 text-amber-800 border-amber-200",
+  Teknisi: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
 function getBranchLabel(row: Record<string, unknown>): string {
   const b = row.branch as { name?: string; code?: string } | { name?: string; code?: string }[] | null | undefined;
   if (!b) return "-";
@@ -16,12 +23,26 @@ export default function DataTeknisiPage() {
     <TechCrudModule
       moduleSlug="technicians"
       title="Data Teknisi"
-      subtitle="Master SDM teknisi lapangan lintas cabang lengkap dengan kalkulasi masa kerja otomatis."
+      subtitle="Master SDM teknisi lapangan lintas cabang lengkap dengan kategori posisi dan kalkulasi masa kerja otomatis."
       csvFilename="data-teknisi"
       branchFilterMode="branch_id"
       managerOnlyWrite={true}
+      enablePositionFilter={true}
       fields={[
         { key: "name", label: "Nama Lengkap Teknisi", type: "text", required: true, placeholder: "Nama teknisi" },
+        {
+          key: "posisi",
+          label: "Posisi / Jabatan",
+          type: "select",
+          required: true,
+          defaultValue: "Teknisi",
+          options: [
+            { value: "Teknisi", label: "Teknisi" },
+            { value: "Kepala Teknisi", label: "Kepala Teknisi" },
+            { value: "Support", label: "Support" },
+            { value: "Invoice", label: "Invoice" },
+          ],
+        },
         { key: "branch_id", label: "Penempatan Cabang", type: "branch_id" },
         { key: "join_date", label: "Tanggal Masuk Kerja", type: "date", required: true },
         {
@@ -42,6 +63,22 @@ export default function DataTeknisiPage() {
       ]}
       columns={[
         { key: "name", label: "Nama Teknisi", className: "font-semibold text-[#0B1F3A]" },
+        {
+          key: "posisi",
+          label: "Posisi",
+          csvValue: (r) => String(r.posisi || "Teknisi"),
+          render: (r) => {
+            const pos = String(r.posisi || "Teknisi");
+            const cls = POSISI_BADGE[pos] || POSISI_BADGE.Teknisi;
+            return (
+              <span
+                className={`inline-flex px-2.5 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap ${cls}`}
+              >
+                {pos}
+              </span>
+            );
+          },
+        },
         {
           key: "branch_id",
           label: "Cabang",
@@ -92,14 +129,18 @@ export default function DataTeknisiPage() {
         },
       ]}
       computeSummary={(rows) => {
-        const active = rows.filter((r) => r.is_active).length;
+        const kepala = rows.filter((r) => String(r.posisi || "Teknisi") === "Kepala Teknisi").length;
+        const support = rows.filter((r) => String(r.posisi || "Teknisi") === "Support").length;
+        const invoice = rows.filter((r) => String(r.posisi || "Teknisi") === "Invoice").length;
         const tetap = rows.filter((r) => r.employment_status === "Tetap").length;
         const kontrak = rows.filter((r) => r.employment_status === "Kontrak").length;
         return [
-          { label: "Total Teknisi", value: rows.length, accent: "navy" },
-          { label: "Teknisi Aktif", value: active, accent: "emerald" },
-          { label: "Pegawai Tetap", value: tetap, accent: "sky" },
-          { label: "Pegawai Kontrak", value: kontrak, accent: "amber" },
+          { label: "Total Teknisi", value: rows.length, accent: "navy", filterKey: "all", filterValue: "ALL" },
+          { label: "Kepala Teknisi", value: kepala, accent: "sky", filterKey: "posisi", filterValue: "Kepala Teknisi" },
+          { label: "Support", value: support, accent: "purple", filterKey: "posisi", filterValue: "Support" },
+          { label: "Invoice", value: invoice, accent: "amber", filterKey: "posisi", filterValue: "Invoice" },
+          { label: "Pegawai Tetap", value: tetap, accent: "emerald", filterKey: "employment_status", filterValue: "Tetap" },
+          { label: "Pegawai Kontrak", value: kontrak, accent: "rose", filterKey: "employment_status", filterValue: "Kontrak" },
         ];
       }}
     />

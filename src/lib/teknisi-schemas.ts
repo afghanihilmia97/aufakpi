@@ -75,6 +75,12 @@ const branchesSchema = z.object({
 
 const techniciansSchema = z.object({
   name: z.string().trim().min(2, "Nama teknisi wajib diisi").max(160),
+  posisi: z
+    .preprocess(
+      (v) => (v === undefined || v === null || v === "" ? "Teknisi" : String(v).trim()),
+      z.enum(["Teknisi", "Kepala Teknisi", "Support", "Invoice"])
+    )
+    .default("Teknisi"),
   join_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal masuk wajib YYYY-MM-DD"),
   employment_status: z.enum(["Tetap", "Kontrak"]).default("Tetap"),
   birth_date: optDate(),
@@ -217,7 +223,7 @@ export const TECH_MODULES: Record<string, TechModuleConfig> = {
   },
   technicians: {
     table: "tech_technicians",
-    select: "id, name, join_date, employment_status, birth_date, phone, address, branch_id, is_active, created_at, branch:branch_id(id, code, name)",
+    select: "id, name, posisi, join_date, employment_status, birth_date, phone, address, branch_id, is_active, created_at, branch:branch_id(id, code, name)",
     orderBy: [{ column: "name", ascending: true }],
     hasCreatedBy: false,
     managerOnlyWrite: true,

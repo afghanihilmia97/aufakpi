@@ -76,8 +76,10 @@ export interface CrudColumn<T = Record<string, unknown>> {
 export interface SummaryCard {
   label: string;
   value: string | number;
-  accent?: "navy" | "sky" | "emerald" | "amber" | "rose";
+  accent?: "navy" | "sky" | "emerald" | "amber" | "rose" | "purple";
   statusFilterValue?: string;
+  filterKey?: "all" | "posisi" | "employment_status";
+  filterValue?: string;
 }
 
 export interface AssignableAccount {
@@ -120,6 +122,7 @@ export interface TechCrudProps<T extends Record<string, unknown> = Record<string
   enableRentalMachinePicker?: boolean;
   enableAutoDeleteRental?: boolean;
   enableTechnicianFilter?: boolean;
+  enablePositionFilter?: boolean;
   lockTechnicianToSelf?: boolean;
   enablePagination?: boolean;
   enableExcelExport?: boolean;
@@ -168,6 +171,7 @@ const CARD_ACCENT: Record<string, string> = {
   emerald: "border-emerald-200 text-emerald-800",
   amber: "border-amber-200 text-amber-800",
   rose: "border-rose-200 text-rose-800",
+  purple: "border-purple-200 text-purple-800",
 };
 
 function toCsvCell(val: unknown): string {
@@ -192,6 +196,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   enableRentalMachinePicker = false,
   enableAutoDeleteRental = false,
   enableTechnicianFilter = false,
+  enablePositionFilter = false,
   lockTechnicianToSelf = false,
   enablePagination = true,
   enableExcelExport = false,
@@ -224,6 +229,8 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   const [statusMsg, setStatusMsg] = useState("");
 
   const [branchFilter, setBranchFilter] = useState("ALL");
+  const [positionFilter, setPositionFilter] = useState("ALL");
+  const [employmentFilter, setEmploymentFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [statusSort, setStatusSort] = useState<"latest" | "open_first" | "done_first">("latest");
   const [yearFilter, setYearFilter] = useState("");
@@ -539,6 +546,20 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
         });
       }
     }
+    if (enablePositionFilter) {
+      if (positionFilter !== "ALL") {
+        const targetPos = positionFilter.trim().toLowerCase();
+        list = list.filter(
+          (row) => String(row.posisi ?? "Teknisi").trim().toLowerCase() === targetPos
+        );
+      }
+      if (employmentFilter !== "ALL") {
+        const targetEmp = employmentFilter.trim().toLowerCase();
+        list = list.filter(
+          (row) => String(row.employment_status ?? "").trim().toLowerCase() === targetEmp
+        );
+      }
+    }
     if (enableStatusFilterAndSort && statusFilter !== "ALL") {
       if (statusFilter === "OPEN") {
         list = list.filter((row) => String(row.status ?? "").trim().toLowerCase() !== "selesai");
@@ -574,7 +595,7 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
     }
 
     return list;
-  }, [baseFiltered, enableTechnicianFilter, technicianFilter, enableStatusFilterAndSort, statusFilter, statusSort]);
+  }, [baseFiltered, enableTechnicianFilter, technicianFilter, enablePositionFilter, positionFilter, employmentFilter, enableStatusFilterAndSort, statusFilter, statusSort]);
 
   const visibleColumns = useMemo(
     () => columns.filter((c) => !c.exportOnly),
@@ -582,19 +603,21 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
   );
 
   const summaryCards = useMemo(() => {
-    return computeSummary ? computeSummary(enableStatusFilterAndSort ? baseFiltered : filtered) : [];
-  }, [computeSummary, enableStatusFilterAndSort, baseFiltered, filtered]);
+    return computeSummary
+      ? computeSummary(enableStatusFilterAndSort || enablePositionFilter ? baseFiltered : filtered)
+      : [];
+  }, [computeSummary, enableStatusFilterAndSort, enablePositionFilter, baseFiltered, filtered]);
 
   const pagination = useTablePagination(filtered, enablePagination ? defaultPageSize : "ALL");
   const displayRows = enablePagination ? pagination.paginatedItems : filtered;
   const startIndex = enablePagination ? pagination.startIndex : 0;
 
   useEffect(() => {
-    if (enableStatusFilterAndSort) {
+    if (enableStatusFilterAndSort || enablePositionFilter) {
       pagination.setCurrentPage(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, statusSort]);
+  }, [statusFilter, statusSort, positionFilter, employmentFilter]);
 
   async function handleFileUpload(fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -1041,18 +1064,59 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
 
       {/* Summary Cards */}
       {summaryCards.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div
+          className={
+            summaryCards.length === 6
+              ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"
+              : "grid grid-cols-2 lg:grid-cols-4 gap-3"
+          }
+        >
           {summaryCards.map((card) => {
-            const isClickable = enableStatusFilterAndSort && card.statusFilterValue !== undefined;
-            const isSelected = isClickable && statusFilter === card.statusFilterValue;
+            const isStatusClickable = enableStatusFilterAndSort && card.statusFilterValue !== undefined;
+            const isPositionCardClickable = enablePositionFilter && card.filterKey !== undefined;
+            const isClickable = isStatusClickable || isPositionCardClickable;
+
+            const isSelected = isStatusClickable
+              ? statusFilter === card.statusFilterValue
+              : isPositionCardClickable
+                ? card.filterKey === "all"
+                  ? positionFilter === "ALL" && employmentFilter === "ALL"
+                  : card.filterKey === "posisi"
+                    ? positionFilter === card.filterValue
+                    : card.filterKey === "employment_status"
+                      ? employmentFilter === card.filterValue
+                      : false
+                : false;
+
+            const handleCardClick = () => {
+              if (isStatusClickable) {
+                setStatusFilter(card.statusFilterValue!);
+                return;
+              }
+              if (isPositionCardClickable) {
+                if (card.filterKey === "all") {
+                  setPositionFilter("ALL");
+                  setEmploymentFilter("ALL");
+                } else if (card.filterKey === "posisi") {
+                  const next = positionFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
+                  setPositionFilter(next);
+                  setEmploymentFilter("ALL");
+                } else if (card.filterKey === "employment_status") {
+                  const next = employmentFilter === card.filterValue ? "ALL" : (card.filterValue || "ALL");
+                  setEmploymentFilter(next);
+                  setPositionFilter("ALL");
+                }
+              }
+            };
+
             if (isClickable) {
               return (
                 <button
                   key={card.label}
                   type="button"
                   aria-pressed={isSelected}
-                  onClick={() => setStatusFilter(card.statusFilterValue!)}
-                  className={`text-left bg-white rounded-2xl border p-4 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#00A8E8] cursor-pointer ${
+                  onClick={handleCardClick}
+                  className={`text-left bg-white rounded-2xl border p-4 transition hover:bg-slate-50 hover:border-[#00A8E8]/60 focus:outline-none focus:ring-2 focus:ring-[#00A8E8] cursor-pointer ${
                     CARD_ACCENT[card.accent || "navy"]
                   } ${isSelected ? "ring-2 ring-[#00A8E8] border-[#00A8E8] bg-sky-50/30" : ""}`}
                 >
@@ -1852,6 +1916,23 @@ export function TechCrudModule<T extends Record<string, unknown> = Record<string
                     {b.name} ({b.code})
                   </option>
                 ))}
+              </select>
+            )}
+            {enablePositionFilter && (
+              <select
+                aria-label="Filter Posisi"
+                value={positionFilter}
+                onChange={(e) => {
+                  setPositionFilter(e.target.value);
+                  if (e.target.value !== "ALL") setEmploymentFilter("ALL");
+                }}
+                className="px-3 py-2 rounded-xl border text-xs bg-white font-semibold cursor-pointer"
+              >
+                <option value="ALL">Semua Posisi</option>
+                <option value="Teknisi">Teknisi</option>
+                <option value="Kepala Teknisi">Kepala Teknisi</option>
+                <option value="Support">Support</option>
+                <option value="Invoice">Invoice</option>
               </select>
             )}
             {enableTechnicianFilter && (
