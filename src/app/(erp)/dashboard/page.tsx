@@ -6,7 +6,9 @@ import { PhoneCall, PhoneOff, Package, Star, TrendingUp } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { SalesPerformanceRow } from "@/types/database";
+import type { CallAnalyticsPayload } from "@/lib/call-source-utils";
 import { SalesDisciplinePanel } from "@/components/sales/SalesDisciplinePanel";
+import { CallAnalyticsSection } from "@/components/dashboard/CallAnalyticsSection";
 
 interface SummaryBlock {
   total_call_prospek: number;
@@ -24,6 +26,7 @@ interface DashboardResponse {
   previous_summary?: SummaryBlock;
   sales_performance: SalesPerformanceRow[];
   previous_sales_performance?: SalesPerformanceRow[];
+  call_analytics?: CallAnalyticsPayload;
 }
 
 function formatMoMDelta(curr: number, prev: number): { text: string; tone: "up" | "down" | "flat" } {
@@ -253,6 +256,18 @@ export default function DashboardPage() {
               </ResponsiveContainer>
             </div>
           </div>
+          {data?.call_analytics && (
+            <CallAnalyticsSection
+              analytics={data.call_analytics}
+              regionalLabel={
+                regionalId === "1"
+                  ? "Regional 1"
+                  : regionalId === "2"
+                    ? "Regional 2"
+                    : "Semua Regional"
+              }
+            />
+          )}
         </>
       )}
     </div>

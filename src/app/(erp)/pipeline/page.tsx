@@ -11,7 +11,26 @@ import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import type { SalesPipeline, TransactionCategory } from "@/types/database";
 import { PipelineActivityDrawer, getReadinessBadge } from "@/components/sales/PipelineActivityDrawer";
 
-const INBOUND_SOURCES = ["Google Ads", "Meta Ads", "TikTok Ads", "Web Lokal", "Web Acoid", "Website", "Instagram / FB Ads", "WhatsApp"];
+const INBOUND_SOURCES = [
+  "Web Acoid",
+  "FJN",
+  "ADVA",
+  "SFJ",
+  "JAKFOT",
+  "RFSBY",
+  "Web FID",
+  "Website Lokal",
+  "Website",
+  "Meta - Facebook",
+  "Meta - Instagram",
+  "Meta Ads",
+  "TikTok",
+  "TikTok Ads",
+  "YouTube",
+  "Google Ads",
+  "WhatsApp Direct",
+  "Referral / Lainnya",
+];
 const OUTBOUND_SOURCES = ["Canvassing", "Cold Call", "Referensi", "Database Pribadi", "Pameran / Event", "Lainnya"];
 const MONTH_NAMES = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
