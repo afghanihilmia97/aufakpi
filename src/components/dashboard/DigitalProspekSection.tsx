@@ -194,6 +194,7 @@ function PointLabel({
   index = 0,
   fill,
   isPct,
+  maxY = 0,
   getDy,
 }: {
   x?: number | string;
@@ -202,13 +203,18 @@ function PointLabel({
   index?: number;
   fill: string;
   isPct: boolean;
+  maxY?: number;
   getDy: (idx: number) => number;
 }) {
+  if (value === null || value === undefined || value === "" || value === "0%") return null;
   const nx = Number(x);
   const ny = Number(y);
-  const num = Number(value ?? 0);
-  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
-  const dy = getDy(index);
+  const num = Number(value);
+  if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(num) || num <= 0) {
+    return null;
+  }
+  const rawDy = getDy(index);
+  const dy = maxY > 0 && num <= maxY * 0.05 && rawDy > 0 ? -10 : rawDy;
   return (
     <text
       x={nx}
@@ -359,6 +365,17 @@ export function DigitalProspekSection({
 
   const { totals, monthly_trend, sales_rows, active_year, prev_year } = data;
 
+  const maxTrendY = useMemo(() => {
+    let m = 0;
+    for (const row of monthly_trend) {
+      const a = chartUnit === "pct" ? row.curr_pct : row.curr_actual;
+      const b = chartUnit === "pct" ? row.prev_pct : row.prev_actual;
+      if (a > m) m = a;
+      if (b > m) m = b;
+    }
+    return m;
+  }, [monthly_trend, chartUnit]);
+
   return (
     <div className="space-y-5">
       {/* BARIS ATAS: 3 HERO KPI CARD (Grid 4 Kolom: Card 1 span 2, Card 2 span 1, Card 3 span 1) */}
@@ -459,6 +476,7 @@ export function DigitalProspekSection({
                     tick={{ fontSize: 10.5, fill: "#475569", fontWeight: 600 }}
                     axisLine={{ stroke: "#CBD5E1" }}
                     tickLine={false}
+                    tickMargin={12}
                   />
                   <YAxis
                     tick={{ fontSize: 10.5, fill: "#64748B" }}
@@ -489,6 +507,7 @@ export function DigitalProspekSection({
                           {...props}
                           fill="#16A34A"
                           isPct={chartUnit === "pct"}
+                          maxY={maxTrendY}
                           getDy={(idx) => {
                             const row = monthly_trend[idx];
                             if (!row) return 18;
@@ -519,6 +538,7 @@ export function DigitalProspekSection({
                           {...props}
                           fill="#DC2626"
                           isPct={chartUnit === "pct"}
+                          maxY={maxTrendY}
                           getDy={(idx) => {
                             const row = monthly_trend[idx];
                             if (!row) return -12;
