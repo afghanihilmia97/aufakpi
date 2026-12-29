@@ -213,6 +213,10 @@ export interface TrendPoint {
   prospek: number;
   non_prospek: number;
   conv_rate: number;
+  prev_total?: number;
+  prev_prospek?: number;
+  prev_non_prospek?: number;
+  prev_conv_rate?: number;
 }
 
 export interface SourceStatRow {
@@ -304,7 +308,7 @@ export interface CallAnalyticsPayload {
   };
 }
 
-const SHORT_MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const SHORT_MONTHS = ["", "JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGS", "SEP", "OKT", "NOV", "DES"];
 const FULL_MONTHS = [
   "",
   "Januari",
@@ -550,9 +554,14 @@ export function computeCallAnalytics(params: {
     });
   }
 
-  // Trend Bulanan (Jan..Des pada tahun aktif)
+  // Trend Bulanan (JAN..DES pada tahun aktif + perbandingan YoY tahun sebelumnya)
   const monthlyTrend: TrendPoint[] = [];
   const monthlyByYm = new Map<string, { total: number; prospek: number }>();
+  const prevYear = activeYear - 1;
+  const prevYearPrefix = `${prevYear}-`;
+  const prevYearRows = classifiedAll.filter((r) => r.tanggal_masuk.startsWith(prevYearPrefix));
+  const prevMonthlyByYm = new Map<string, { total: number; prospek: number }>();
+
   for (const r of yearlyRows) {
     const ym = r.tanggal_masuk.slice(0, 7);
     const cur = monthlyByYm.get(ym) || { total: 0, prospek: 0 };
@@ -560,9 +569,19 @@ export function computeCallAnalytics(params: {
     if (r.prospektif === "Prospek") cur.prospek += 1;
     monthlyByYm.set(ym, cur);
   }
+  for (const r of prevYearRows) {
+    const ym = r.tanggal_masuk.slice(0, 7);
+    const cur = prevMonthlyByYm.get(ym) || { total: 0, prospek: 0 };
+    cur.total += 1;
+    if (r.prospektif === "Prospek") cur.prospek += 1;
+    prevMonthlyByYm.set(ym, cur);
+  }
   for (let m = 1; m <= 12; m++) {
-    const key = `${activeYear}-${String(m).padStart(2, "0")}`;
+    const mm = String(m).padStart(2, "0");
+    const key = `${activeYear}-${mm}`;
+    const prevKey = `${prevYear}-${mm}`;
     const bucket = monthlyByYm.get(key) || { total: 0, prospek: 0 };
+    const prevBucket = prevMonthlyByYm.get(prevKey) || { total: 0, prospek: 0 };
     monthlyTrend.push({
       label: SHORT_MONTHS[m],
       key,
@@ -570,6 +589,11 @@ export function computeCallAnalytics(params: {
       prospek: bucket.prospek,
       non_prospek: bucket.total - bucket.prospek,
       conv_rate: bucket.total > 0 ? Number(((bucket.prospek / bucket.total) * 100).toFixed(1)) : 0,
+      prev_total: prevBucket.total,
+      prev_prospek: prevBucket.prospek,
+      prev_non_prospek: prevBucket.total - prevBucket.prospek,
+      prev_conv_rate:
+        prevBucket.total > 0 ? Number(((prevBucket.prospek / prevBucket.total) * 100).toFixed(1)) : 0,
     });
   }
 

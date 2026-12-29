@@ -14,13 +14,12 @@ import {
   X,
 } from "lucide-react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -76,34 +75,145 @@ function TrendTooltip({
   active,
   payload,
   label,
+  mode,
+  activeYear,
 }: {
   active?: boolean;
   payload?: CustomTooltipPayload[];
   label?: string;
+  mode: "daily" | "monthly" | "yearly";
+  activeYear: number;
 }) {
   if (!active || !payload || payload.length === 0 || !payload[0]?.payload) return null;
   const pt = payload[0].payload;
+  const prevYear = activeYear - 1;
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-lg p-3 text-xs space-y-1">
+    <div className="bg-white rounded-xl border border-slate-200 shadow-lg p-3 text-xs space-y-1.5 min-w-[200px]">
       <div className="font-bold text-[#0F1C2E] border-b border-slate-100 pb-1">
-        {pt.key || label}
+        {mode === "monthly" ? `${label} (${activeYear} vs ${prevYear})` : pt.key || label}
       </div>
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-slate-500">Total Call:</span>
-        <span className="font-extrabold text-[#0F1C2E] tabular-nums">{pt.total}</span>
+
+      <div className="space-y-0.5">
+        {mode === "monthly" && (
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#00A859]">
+            Tahun {activeYear}
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-slate-500">Total Call:</span>
+          <span className="font-extrabold text-[#0F1C2E] tabular-nums">{pt.total}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sky-700">Prospek:</span>
+          <span className="font-bold text-sky-800 tabular-nums">{pt.prospek}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-slate-500">Non Prospek:</span>
+          <span className="font-semibold text-slate-700 tabular-nums">{pt.non_prospek}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-emerald-700">Conversion Rate:</span>
+          <span className="font-extrabold text-emerald-700 tabular-nums">{pt.conv_rate}%</span>
+        </div>
       </div>
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-sky-700">Prospek:</span>
-        <span className="font-bold text-sky-800 tabular-nums">{pt.prospek}</span>
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-slate-500">Non Prospek:</span>
-        <span className="font-semibold text-slate-700 tabular-nums">{pt.non_prospek}</span>
-      </div>
-      <div className="flex items-center justify-between gap-4 pt-1 border-t border-slate-100">
-        <span className="text-emerald-700">Conversion Rate:</span>
-        <span className="font-extrabold text-emerald-700 tabular-nums">{pt.conv_rate}%</span>
-      </div>
+
+      {mode === "monthly" && pt.prev_total !== undefined && (
+        <div className="space-y-0.5 pt-1.5 border-t border-slate-100">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+            Tahun {prevYear}
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-500">Total Call:</span>
+            <span className="font-bold text-rose-700 tabular-nums">{pt.prev_total}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-500">Prospek / Non:</span>
+            <span className="font-semibold text-slate-700 tabular-nums">
+              {pt.prev_prospek ?? 0} / {pt.prev_non_prospek ?? 0}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-rose-600">Conversion Rate:</span>
+            <span className="font-bold text-rose-700 tabular-nums">{pt.prev_conv_rate ?? 0}%</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface CustomPointLabelProps {
+  x?: number | string;
+  y?: number | string;
+  value?: number | string;
+  index?: number;
+  fill: string;
+  bold?: boolean;
+  isRate?: boolean;
+  hideZero?: boolean;
+  getDy?: (index: number) => number;
+}
+
+function PointValueLabel({
+  x,
+  y,
+  value,
+  index = 0,
+  fill,
+  bold = false,
+  isRate = false,
+  hideZero = false,
+  getDy,
+}: CustomPointLabelProps) {
+  const nx = Number(x);
+  const ny = Number(y);
+  const numVal = Number(value ?? 0);
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+  if (hideZero && numVal <= 0) return null;
+  const dy = getDy ? getDy(index) : -12;
+  const text = isRate ? `${Math.round(numVal)}%` : numVal.toLocaleString("id-ID");
+  return (
+    <text
+      x={nx}
+      y={ny + dy}
+      fill={fill}
+      fontSize={10.5}
+      fontWeight={bold ? 700 : 600}
+      textAnchor="middle"
+    >
+      {text}
+    </text>
+  );
+}
+
+function LineDotLegend({
+  items,
+}: {
+  items: Array<{ label: string; color: string; bold?: boolean }>;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-5 pt-2 text-xs">
+      {items.map((it) => (
+        <span key={it.label} className="inline-flex items-center gap-2">
+          <span className="relative inline-flex items-center w-6 h-3">
+            <span
+              className="w-full rounded-full"
+              style={{ height: it.bold ? 2.5 : 1.5, backgroundColor: it.color }}
+            />
+            <span
+              className="absolute left-1/2 -translate-x-1/2 rounded-full"
+              style={{
+                width: it.bold ? 8 : 6.5,
+                height: it.bold ? 8 : 6.5,
+                backgroundColor: it.color,
+              }}
+            />
+          </span>
+          <span className={it.bold ? "font-bold text-[#0F1C2E]" : "font-medium text-slate-600"}>
+            {it.label}
+          </span>
+        </span>
+      ))}
     </div>
   );
 }
@@ -113,6 +223,7 @@ export function CallAnalyticsSection({
   regionalLabel,
 }: CallAnalyticsSectionProps) {
   const [trendMode, setTrendMode] = useState<"daily" | "monthly" | "yearly">("monthly");
+  const [metricMode, setMetricMode] = useState<"count" | "rate">("count");
   const [sourceScope, setSourceScope] = useState<"daily" | "monthly" | "yearly">("monthly");
   const [drillDown, setDrillDown] = useState<{
     title: string;
@@ -239,78 +350,372 @@ export function CallAnalyticsSection({
           </div>
         </div>
 
-        {/* Grafik Tren Call (Harian / Bulanan / Tahunan) */}
+        {/* Grafik Tren Call (Harian / Bulanan / Tahunan) - LineChart bertitik dengan label angka langsung */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h3 className="font-bold text-sm text-[#0F1C2E]">
-                Grafik Tren Call ({trendMode === "daily" ? `Harian - ${v.monthly.period_label}` : trendMode === "monthly" ? `Bulanan - ${v.yearly.year_label}` : "Tahunan (Semua Tahun)"})
+                Grafik Tren Call (
+                {trendMode === "daily"
+                  ? `Harian - ${v.monthly.period_label}`
+                  : trendMode === "monthly"
+                    ? `Bulanan - ${analytics.activePeriod.activeYear} vs ${analytics.activePeriod.activeYear - 1}`
+                    : "Tahunan (Semua Tahun)"}
+                )
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Perbandingan Total Call, Prospek, dan Non Prospek beserta Conversion Rate.
+                {metricMode === "rate"
+                  ? "Persentase pencapaian Prospek (% Conversion Rate) per periode."
+                  : trendMode === "monthly"
+                    ? `Perbandingan Year-over-Year jumlah call tahun ${analytics.activePeriod.activeYear} (hijau) vs ${analytics.activePeriod.activeYear - 1} (merah).`
+                    : "Perbandingan Total Call, Prospek, dan Non Prospek beserta Conversion Rate."}
               </p>
             </div>
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
-              {(
-                [
-                  { id: "daily", label: "Harian" },
-                  { id: "monthly", label: "Bulanan" },
-                  { id: "yearly", label: "Tahunan" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTrendMode(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    trendMode === tab.id
-                      ? "bg-[#0F1C2E] text-white shadow-sm"
-                      : "text-slate-600 hover:text-[#0F1C2E]"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                {(
+                  [
+                    { id: "count", label: "Jumlah Call" },
+                    { id: "rate", label: "% Prospek" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMetricMode(m.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      metricMode === m.id
+                        ? "bg-[#00A8E8] text-white shadow-sm"
+                        : "text-slate-600 hover:text-[#0F1C2E]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                {(
+                  [
+                    { id: "daily", label: "Harian" },
+                    { id: "monthly", label: "Bulanan" },
+                    { id: "yearly", label: "Tahunan" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTrendMode(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      trendMode === tab.id
+                        ? "bg-[#0F1C2E] text-white shadow-sm"
+                        : "text-slate-600 hover:text-[#0F1C2E]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="h-72 w-full">
+          <div className="h-80 w-full bg-[#FCFDFE] rounded-xl border border-slate-100 px-2 pt-2 pb-1">
             <ResponsiveContainer width="100%" height="100%">
-              {trendMode === "daily" ? (
-                <AreaChart data={trendData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="gradTotalCall" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0F1C2E" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#0F1C2E" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="gradProspekCall" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00A8E8" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#00A8E8" stopOpacity={0.04} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
-                  <Tooltip content={<TrendTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Area type="monotone" dataKey="total" name="Total Call" stroke="#0F1C2E" strokeWidth={2} fill="url(#gradTotalCall)" />
-                  <Area type="monotone" dataKey="prospek" name="Prospek" stroke="#00A8E8" strokeWidth={2} fill="url(#gradProspekCall)" />
-                  <Area type="monotone" dataKey="non_prospek" name="Non Prospek" stroke="#94A3B8" strokeWidth={1.5} fill="none" />
-                </AreaChart>
-              ) : (
-                <BarChart data={trendData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                  <Tooltip content={<TrendTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="total" name="Total Call" fill="#0F1C2E" radius={[5, 5, 0, 0]} />
-                  <Bar dataKey="prospek" name="Prospek" fill="#00A8E8" radius={[5, 5, 0, 0]} />
-                  <Bar dataKey="non_prospek" name="Non Prospek" fill="#CBD5E1" radius={[5, 5, 0, 0]} />
-                </BarChart>
-              )}
+              <LineChart data={trendData} margin={{ top: 28, right: 24, left: 8, bottom: 12 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10.5, fill: "#475569", fontWeight: 600 }}
+                  axisLine={{ stroke: "#CBD5E1" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 10.5, fill: "#64748B" }}
+                  axisLine={false}
+                  tickLine={false}
+                  allowDecimals={false}
+                  tickFormatter={(val) => (metricMode === "rate" ? `${val}%` : String(val))}
+                  domain={metricMode === "rate" ? [0, "auto"] : [0, "auto"]}
+                />
+                <Tooltip
+                  cursor={{ stroke: "#94A3B8", strokeDasharray: "4 4", strokeWidth: 1 }}
+                  content={
+                    <TrendTooltip
+                      mode={trendMode}
+                      activeYear={analytics.activePeriod.activeYear}
+                    />
+                  }
+                />
+
+                {trendMode === "monthly" ? (
+                  <>
+                    <Line
+                      type="linear"
+                      dataKey={metricMode === "rate" ? "prev_conv_rate" : "prev_total"}
+                      name={String(analytics.activePeriod.activeYear - 1)}
+                      stroke="#E11D48"
+                      strokeWidth={1.5}
+                      dot={{ r: 3.5, fill: "#E11D48", strokeWidth: 0 }}
+                      activeDot={{ r: 5.5, fill: "#E11D48" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey={metricMode === "rate" ? "prev_conv_rate" : "prev_total"}
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#E11D48"
+                            isRate={metricMode === "rate"}
+                            getDy={(idx) => {
+                              const row = trendData[idx];
+                              if (!row) return 18;
+                              const currV = metricMode === "rate" ? row.conv_rate : row.total;
+                              const prevV =
+                                metricMode === "rate"
+                                  ? (row.prev_conv_rate ?? 0)
+                                  : (row.prev_total ?? 0);
+                              return currV >= prevV ? 18 : -12;
+                            }}
+                          />
+                        )}
+                      />
+                    </Line>
+                    <Line
+                      type="linear"
+                      dataKey={metricMode === "rate" ? "conv_rate" : "total"}
+                      name={String(analytics.activePeriod.activeYear)}
+                      stroke="#00A859"
+                      strokeWidth={2.5}
+                      dot={{ r: 4.5, fill: "#00A859", strokeWidth: 0 }}
+                      activeDot={{ r: 6.5, fill: "#00A859" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey={metricMode === "rate" ? "conv_rate" : "total"}
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#00A859"
+                            bold
+                            isRate={metricMode === "rate"}
+                            getDy={(idx) => {
+                              const row = trendData[idx];
+                              if (!row) return -12;
+                              const currV = metricMode === "rate" ? row.conv_rate : row.total;
+                              const prevV =
+                                metricMode === "rate"
+                                  ? (row.prev_conv_rate ?? 0)
+                                  : (row.prev_total ?? 0);
+                              return currV >= prevV ? -12 : 18;
+                            }}
+                          />
+                        )}
+                      />
+                    </Line>
+                  </>
+                ) : trendMode === "daily" ? (
+                  metricMode === "rate" ? (
+                    <Line
+                      type="linear"
+                      dataKey="conv_rate"
+                      name="% Prospek"
+                      stroke="#00A859"
+                      strokeWidth={2.5}
+                      dot={{ r: 4, fill: "#00A859", strokeWidth: 0 }}
+                      activeDot={{ r: 6, fill: "#00A859" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey="conv_rate"
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#00A859"
+                            bold
+                            isRate
+                            hideZero
+                            getDy={() => -12}
+                          />
+                        )}
+                      />
+                    </Line>
+                  ) : (
+                    <>
+                      <Line
+                        type="linear"
+                        dataKey="prospek"
+                        name="Prospek"
+                        stroke="#00A8E8"
+                        strokeWidth={2}
+                        dot={{ r: 3.5, fill: "#00A8E8", strokeWidth: 0 }}
+                        activeDot={{ r: 5.5, fill: "#00A8E8" }}
+                        isAnimationActive={false}
+                      >
+                        <LabelList
+                          dataKey="prospek"
+                          content={(props) => (
+                            <PointValueLabel
+                              {...props}
+                              fill="#00A8E8"
+                              hideZero
+                              getDy={() => 18}
+                            />
+                          )}
+                        />
+                      </Line>
+                      <Line
+                        type="linear"
+                        dataKey="total"
+                        name="Total Call"
+                        stroke="#00A859"
+                        strokeWidth={2.5}
+                        dot={{ r: 4, fill: "#00A859", strokeWidth: 0 }}
+                        activeDot={{ r: 6, fill: "#00A859" }}
+                        isAnimationActive={false}
+                      >
+                        <LabelList
+                          dataKey="total"
+                          content={(props) => (
+                            <PointValueLabel
+                              {...props}
+                              fill="#00A859"
+                              bold
+                              hideZero
+                              getDy={() => -12}
+                            />
+                          )}
+                        />
+                      </Line>
+                    </>
+                  )
+                ) : metricMode === "rate" ? (
+                  <Line
+                    type="linear"
+                    dataKey="conv_rate"
+                    name="% Prospek"
+                    stroke="#00A859"
+                    strokeWidth={2.5}
+                    dot={{ r: 4.5, fill: "#00A859", strokeWidth: 0 }}
+                    activeDot={{ r: 6.5, fill: "#00A859" }}
+                    isAnimationActive={false}
+                  >
+                    <LabelList
+                      dataKey="conv_rate"
+                      content={(props) => (
+                        <PointValueLabel
+                          {...props}
+                          fill="#00A859"
+                          bold
+                          isRate
+                          getDy={() => -12}
+                        />
+                      )}
+                    />
+                  </Line>
+                ) : (
+                  <>
+                    <Line
+                      type="linear"
+                      dataKey="non_prospek"
+                      name="Non Prospek"
+                      stroke="#E11D48"
+                      strokeWidth={1.5}
+                      dot={{ r: 3.5, fill: "#E11D48", strokeWidth: 0 }}
+                      activeDot={{ r: 5.5, fill: "#E11D48" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey="non_prospek"
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#E11D48"
+                            getDy={(idx) => {
+                              const row = trendData[idx];
+                              if (!row) return 18;
+                              return row.non_prospek > row.prospek ? -12 : 18;
+                            }}
+                          />
+                        )}
+                      />
+                    </Line>
+                    <Line
+                      type="linear"
+                      dataKey="prospek"
+                      name="Prospek"
+                      stroke="#00A8E8"
+                      strokeWidth={2}
+                      dot={{ r: 4, fill: "#00A8E8", strokeWidth: 0 }}
+                      activeDot={{ r: 6, fill: "#00A8E8" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey="prospek"
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#00A8E8"
+                            bold
+                            getDy={(idx) => {
+                              const row = trendData[idx];
+                              if (!row) return -12;
+                              return row.prospek >= row.non_prospek ? -12 : 18;
+                            }}
+                          />
+                        )}
+                      />
+                    </Line>
+                    <Line
+                      type="linear"
+                      dataKey="total"
+                      name="Total Call"
+                      stroke="#00A859"
+                      strokeWidth={2.5}
+                      dot={{ r: 4.5, fill: "#00A859", strokeWidth: 0 }}
+                      activeDot={{ r: 6.5, fill: "#00A859" }}
+                      isAnimationActive={false}
+                    >
+                      <LabelList
+                        dataKey="total"
+                        content={(props) => (
+                          <PointValueLabel
+                            {...props}
+                            fill="#00A859"
+                            bold
+                            getDy={() => -12}
+                          />
+                        )}
+                      />
+                    </Line>
+                  </>
+                )}
+              </LineChart>
             </ResponsiveContainer>
           </div>
+
+          {/* Legend Rapi di Bawah Tengah (Garis + Titik Bulat) */}
+          <LineDotLegend
+            items={
+              trendMode === "monthly"
+                ? [
+                    { label: String(analytics.activePeriod.activeYear), color: "#00A859", bold: true },
+                    { label: String(analytics.activePeriod.activeYear - 1), color: "#E11D48" },
+                  ]
+                : trendMode === "daily"
+                  ? metricMode === "rate"
+                    ? [{ label: "% Prospek", color: "#00A859", bold: true }]
+                    : [
+                        { label: "Total Call", color: "#00A859", bold: true },
+                        { label: "Prospek", color: "#00A8E8" },
+                      ]
+                  : metricMode === "rate"
+                    ? [{ label: "% Prospek", color: "#00A859", bold: true }]
+                    : [
+                        { label: "Total Call", color: "#00A859", bold: true },
+                        { label: "Prospek", color: "#00A8E8", bold: true },
+                        { label: "Non Prospek", color: "#E11D48" },
+                      ]
+            }
+          />
         </div>
       </div>
 
