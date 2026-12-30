@@ -27,6 +27,7 @@ import {
   type RankingSalesRowData,
   type RegionalTotals,
 } from "@/components/sales/RankingPerolehanTable";
+import { TeamDailyKpiPanel } from "@/components/sales/TeamDailyKpiPanel";
 import { formatIndoDecimal } from "@/lib/sales-ranking-utils";
 
 interface RegSummary {
@@ -685,6 +686,9 @@ export function ManagerSalesDashboard() {
               </table>
             </div>
           </div>
+
+          {/* 7. KEPATUHAN 7 KPI HARIAN TIM SALES (HARI INI) */}
+          <TeamDailyKpiPanel regionalId={regionalId} />
         </>
       )}
     </div>
