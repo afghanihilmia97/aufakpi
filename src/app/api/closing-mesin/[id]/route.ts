@@ -6,8 +6,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
+    return NextResponse.json(
+      { error: "Hanya Manager Sales atau Admin yang dapat mengubah data closing." },
+      { status: 403 }
+    );
   }
 
   const supabase = await createServerSupabase();
@@ -18,11 +21,33 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .maybeSingle();
 
   if (!existing) return NextResponse.json({ error: "Data closing tidak ditemukan." }, { status: 404 });
-  if (profile.role === "SALES" && existing.sales_id !== profile.sales_id) {
-    return NextResponse.json({ error: "Tidak dapat mengubah data closing milik Sales lain." }, { status: 403 });
-  }
 
   const body = await request.json();
+  let nextUnitCount = existing.unit_count;
+  if (body.unit_count !== undefined) {
+    const rawUnit = Number(body.unit_count);
+    if (!Number.isFinite(rawUnit) || !Number.isInteger(rawUnit) || rawUnit < 1) {
+      return NextResponse.json(
+        { error: "Jumlah Unit harus berupa bilangan bulat (integer) minimal 1." },
+        { status: 400 }
+      );
+    }
+    nextUnitCount = Math.trunc(rawUnit);
+  }
+
+  let nextJumlahPoin = existing.jumlah_poin ?? null;
+  if (body.jumlah_poin !== undefined) {
+    if (body.jumlah_poin === "" || body.jumlah_poin === null) {
+      nextJumlahPoin = null;
+    } else {
+      const rawPoin = Number(String(body.jumlah_poin).replace(",", "."));
+      if (!Number.isFinite(rawPoin) || rawPoin < 0) {
+        return NextResponse.json({ error: "Jumlah Poin harus berupa angka >= 0." }, { status: 400 });
+      }
+      nextJumlahPoin = Number(rawPoin.toFixed(2));
+    }
+  }
+
   const nextCat = body.category || existing.category;
   const nextJenis =
     body.jenis_transaksi === "SEWA" || body.jenis_transaksi === "JUAL"
@@ -32,11 +57,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const fallbackSo = `SO/AJI/${ym[0] || new Date().getFullYear()}/${ym[1] || "01"}/${String(existing.id).slice(0, 4).toUpperCase()}`;
 
   const updates = {
-    sales_id: profile.role === "ADMIN" && body.sales_id ? body.sales_id : existing.sales_id,
+    sales_id: (profile.role === "ADMIN" || profile.role === "MANAGER_SALES") && body.sales_id ? body.sales_id : existing.sales_id,
     transaction_date: body.transaction_date || existing.transaction_date,
     category: nextCat,
     jenis_transaksi: nextJenis,
-    unit_count: Math.max(1, Number(body.unit_count) || existing.unit_count),
+    unit_count: nextUnitCount,
+    jumlah_poin: nextJumlahPoin,
     nilai_transaksi: body.nilai_transaksi !== undefined ? Math.max(0, Number(body.nilai_transaksi) || 0) : existing.nilai_transaksi ?? 0,
     status_pengiriman: body.status_pengiriman !== undefined ? body.status_pengiriman : existing.status_pengiriman || "BELUM_DIKIRIM",
     status_kontrak_sewa: body.status_kontrak_sewa !== undefined ? body.status_kontrak_sewa : existing.status_kontrak_sewa || "BELUM_TERIMA",
@@ -83,8 +109,11 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (profile.role !== "ADMIN" && profile.role !== "MANAGER_SALES") {
+    return NextResponse.json(
+      { error: "Hanya Manager Sales atau Admin yang dapat menghapus data closing." },
+      { status: 403 }
+    );
   }
 
   const supabase = await createServerSupabase();
@@ -95,9 +124,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     .maybeSingle();
 
   if (!existing) return NextResponse.json({ error: "Data closing tidak ditemukan." }, { status: 404 });
-  if (profile.role === "SALES" && existing.sales_id !== profile.sales_id) {
-    return NextResponse.json({ error: "Tidak dapat menghapus data closing milik Sales lain." }, { status: 403 });
-  }
 
   const { error } = await supabase.from("sales_transactions").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

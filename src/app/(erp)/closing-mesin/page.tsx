@@ -5,12 +5,13 @@ import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 import { NumericInput } from "@/components/ui/NumericInput";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink, FileSpreadsheet, FileText, BadgeDollarSign } from "lucide-react";
+import { Save, Trash2, Edit3, Printer, Upload, Eye, X, ExternalLink, FileSpreadsheet, FileText, BadgeDollarSign, Info } from "lucide-react";
 import type { TransactionCategory } from "@/types/database";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
 import { ApprovalStepper } from "@/components/sales/ApprovalStepper";
 import { generateSalesOrderExcel, generateSalesOrderPdf } from "@/lib/sales-documents";
+import { formatIndoDecimal } from "@/lib/sales-ranking-utils";
 
 const CATEGORIES: { value: TransactionCategory; label: string; badge: string }[] = [
   { value: "JUAL_BARU", label: "Jual Baru", badge: "bg-emerald-100 text-emerald-800" },
@@ -30,6 +31,7 @@ interface ClosingRow {
   category: TransactionCategory;
   jenis_transaksi?: "SEWA" | "JUAL";
   unit_count: number;
+  jumlah_poin?: number | null;
   nilai_transaksi?: number;
   status_pengiriman?: "BELUM_DIKIRIM" | "TERKIRIM";
   status_kontrak_sewa?: "BELUM_TERIMA" | "SUDAH_TERIMA";
@@ -60,13 +62,15 @@ export default function ClosingMesinPage() {
   const [status, setStatus] = useState<{ type: "success" | "error"; msg: string } | null>(null);
 
   const [editId, setEditId] = useState<string | null>(null);
+  const [selectedSalesId, setSelectedSalesId] = useState("");
   const [transactionDate, setTransactionDate] = useState(now.toISOString().slice(0, 10));
   const [customerName, setCustomerName] = useState("");
   const [instansi, setInstansi] = useState("");
   const [machineType, setMachineType] = useState("");
   const [category, setCategory] = useState<TransactionCategory>("JUAL_BARU");
   const [jenisTransaksi, setJenisTransaksi] = useState<"SEWA" | "JUAL">("JUAL");
-  const [unitCount, setUnitCount] = useState(1);
+  const [unitCount, setUnitCount] = useState<string>("1");
+  const [jumlahPoin, setJumlahPoin] = useState<string>("");
   const [nilaiTransaksi, setNilaiTransaksi] = useState(0);
   const [statusPengiriman, setStatusPengiriman] = useState<"BELUM_DIKIRIM" | "TERKIRIM">("BELUM_DIKIRIM");
   const [statusKontrakSewa, setStatusKontrakSewa] = useState<"BELUM_TERIMA" | "SUDAH_TERIMA">("BELUM_TERIMA");
@@ -88,7 +92,9 @@ export default function ClosingMesinPage() {
     if (res.ok) {
       setRows(json.data || []);
       setViewerRole(json.viewer_role || null);
-      setSalesOptions(json.sales_options || []);
+      const opts = json.sales_options || [];
+      setSalesOptions(opts);
+      setSelectedSalesId((prev) => prev || opts[0]?.id || "");
     }
     setLoading(false);
   }, [year, month, categoryFilter, salesFilter]);
@@ -105,7 +111,8 @@ export default function ClosingMesinPage() {
     setMachineType("");
     setCategory("JUAL_BARU");
     setJenisTransaksi("JUAL");
-    setUnitCount(1);
+    setUnitCount("1");
+    setJumlahPoin("");
     setNilaiTransaksi(0);
     setStatusPengiriman("BELUM_DIKIRIM");
     setStatusKontrakSewa("BELUM_TERIMA");
@@ -130,16 +137,34 @@ export default function ClosingMesinPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const parsedUnit = Number(unitCount);
+    if (!Number.isFinite(parsedUnit) || !Number.isInteger(parsedUnit) || parsedUnit < 1) {
+      setStatus({ type: "error", msg: "Jumlah Unit wajib berupa bilangan bulat (integer) minimal 1." });
+      return;
+    }
+    const parsedPoin =
+      jumlahPoin.trim() === "" ? null : Number(jumlahPoin.replace(",", "."));
+    if (parsedPoin !== null && (!Number.isFinite(parsedPoin) || parsedPoin < 0)) {
+      setStatus({ type: "error", msg: "Jumlah Poin harus berupa angka >= 0 (boleh desimal, misal 0.5 / 1.5)." });
+      return;
+    }
+    if (!selectedSalesId) {
+      setStatus({ type: "error", msg: "Pilih Sales terlebih dahulu." });
+      return;
+    }
+
     setSaving(true);
     setStatus(null);
     const payload = {
+      sales_id: selectedSalesId,
       transaction_date: transactionDate,
       customer_name: customerName,
       instansi,
       machine_type: machineType,
       category,
       jenis_transaksi: jenisTransaksi,
-      unit_count: unitCount,
+      unit_count: Math.trunc(parsedUnit),
+      jumlah_poin: parsedPoin !== null ? Number(parsedPoin.toFixed(2)) : null,
       nilai_transaksi: nilaiTransaksi,
       status_pengiriman: statusPengiriman,
       status_kontrak_sewa: statusKontrakSewa,
@@ -183,6 +208,7 @@ export default function ClosingMesinPage() {
 
   const totalUnits = filtered.reduce((acc, r) => acc + (Number(r.unit_count) || 0), 0);
   const showSalesFilter = viewerRole !== null && viewerRole !== "SALES";
+  const canInputClosing = viewerRole === "MANAGER_SALES" || viewerRole === "ADMIN";
 
   // Rekap unit per Sales untuk periode & filter aktif
   const perSales = Object.values(
@@ -216,6 +242,16 @@ export default function ClosingMesinPage() {
         </div>
       )}
 
+      {viewerRole === "SALES" && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3.5 text-xs font-medium text-sky-900 flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-[#00A8E8] shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Data closing mesin diinput oleh Manager Sales. Anda dapat memantau riwayat closing Anda dan klik <strong>Ajukan Insentif</strong> pada transaksi yang tersedia.
+          </span>
+        </div>
+      )}
+
+      {canInputClosing && (
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <div className="flex items-center justify-between border-b pb-3">
           <h2 className="font-bold text-base text-[#0B1F3A]">{editId ? "Edit Data Closing Mesin" : "Input Data Closing Mesin Baru"}</h2>
@@ -226,7 +262,16 @@ export default function ClosingMesinPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Nama Sales <span className="text-rose-600">*</span></label>
+            <select required value={selectedSalesId} onChange={(e) => setSelectedSalesId(e.target.value)} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
+              <option value="">-- Pilih Sales --</option>
+              {salesOptions.map((s) => (
+                <option key={s.id} value={s.id}>{s.name} ({s.sales_code})</option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Closing</label>
             <input type="date" required value={transactionDate} onChange={(e) => setTransactionDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border text-sm" />
@@ -247,7 +292,7 @@ export default function ClosingMesinPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Kategori Closing</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Kategori Produk</label>
             <select value={category} onChange={(e) => { const c = e.target.value as TransactionCategory; setCategory(c); setJenisTransaksi(c.startsWith("SEWA") ? "SEWA" : "JUAL"); }} className="w-full px-3 py-2 rounded-xl border text-sm bg-white">
               {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
@@ -260,8 +305,31 @@ export default function ClosingMesinPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Unit</label>
-            <NumericInput min={1} required value={unitCount} onValueChange={setUnitCount} className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums" />
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Unit (Bilangan Bulat) <span className="text-rose-600">*</span></label>
+            <input
+              type="number"
+              step="1"
+              min="1"
+              required
+              value={unitCount}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (/^\d*$/.test(v)) setUnitCount(v);
+              }}
+              className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah Poin (Desimal, mis. 0.5 / 1.5)</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Otomatis / isi manual"
+              value={jumlahPoin}
+              onChange={(e) => setJumlahPoin(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border text-sm tabular-nums bg-white"
+            />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">Nilai Transaksi (Rp)</label>
@@ -313,6 +381,7 @@ export default function ClosingMesinPage() {
           <Save className="w-4 h-4" /> {saving ? "Menyimpan..." : editId ? "Update Data Closing" : "Simpan Data Closing"}
         </button>
       </form>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
         <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${showSalesFilter ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
@@ -411,11 +480,16 @@ export default function ClosingMesinPage() {
                       {r.notes && <div className="text-[11px] text-slate-500 mt-0.5 max-w-[200px] truncate">{r.notes}</div>}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${cat?.badge || "bg-slate-100 text-slate-700"}`}>
                           {cat?.label || r.category}
                         </span>
-                        <span className="font-bold text-emerald-700">{r.unit_count} unit</span>
+                        <span className="font-bold text-emerald-700">{Math.trunc(Number(r.unit_count || 1))} unit</span>
+                        {r.jumlah_poin !== null && r.jumlah_poin !== undefined && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 text-[11px] font-bold tabular-nums">
+                            {formatIndoDecimal(Number(r.jumlah_poin))} pt
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-600 mt-0.5">{r.machine_type || "-"}</div>
                       <div className="text-xs font-bold text-[#0F1C2E] tabular-nums">
@@ -466,61 +540,73 @@ export default function ClosingMesinPage() {
                         >
                           <FileSpreadsheet className="w-3 h-3" /> SO Excel
                         </button>
-                        {incReq && incReq.status !== "REVISION_SALES" ? (
+                        {incReq && incReq.status !== "REVISION_SALES" && incReq.status !== "REJECTED" ? (
                           <span className="px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
-                            Insentif: {incReq.status.replace(/_/g, " ")}
+                            {incReq.status === "PENDING_MANAGER"
+                              ? "Diajukan / Menunggu Verifikasi"
+                              : `Claim: ${incReq.status.replace(/_/g, " ")}`}
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={!canClaim}
-                            title={
-                              canClaim
-                                ? incReq?.status === "REVISION_SALES"
-                                  ? "Ajukan ulang insentif yang direvisi"
-                                  : "Ajukan Insentif Sales untuk transaksi ini"
-                                : `Syarat belum terpenuhi: ${missingReasons.join(" & ")}`
-                            }
-                            onClick={() => {
-                              setIncentiveModalRow(r);
-                              setIncentiveAmount(incReq?.incentive_amount || 0);
-                              setIncentiveNotes("");
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00A8E8] text-white text-[11px] font-semibold hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
-                          >
-                            <BadgeDollarSign className="w-3 h-3" /> {incReq?.status === "REVISION_SALES" ? "Ajukan Ulang" : "Ajukan Insentif"}
-                          </button>
+                          (viewerRole === "SALES" || viewerRole === "ADMIN") && (
+                            <button
+                              type="button"
+                              title={
+                                incReq?.status === "REVISION_SALES"
+                                  ? "Ajukan ulang claim insentif yang direvisi"
+                                  : "Ajukan Claim Insentif untuk transaksi ini"
+                              }
+                              onClick={() => {
+                                setIncentiveModalRow(r);
+                                setIncentiveAmount(incReq?.incentive_amount || 0);
+                                setIncentiveNotes("");
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00A8E8] text-white text-[11px] font-semibold hover:bg-sky-600 cursor-pointer"
+                            >
+                              <BadgeDollarSign className="w-3 h-3" />{" "}
+                              {incReq?.status === "REVISION_SALES" ? "Ajukan Ulang" : "Ajukan Insentif"}
+                            </button>
+                          )
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditId(r.id);
-                            setTransactionDate(r.transaction_date);
-                            setCustomerName(r.customer_name || "");
-                            setInstansi(r.instansi || "");
-                            setMachineType(r.machine_type || "");
-                            setCategory(r.category);
-                            setJenisTransaksi(jenis);
-                            setUnitCount(r.unit_count);
-                            setNilaiTransaksi(Number(r.nilai_transaksi || 0));
-                            setStatusPengiriman(r.status_pengiriman || "BELUM_DIKIRIM");
-                            setStatusKontrakSewa(r.status_kontrak_sewa || "BELUM_TERIMA");
-                            setStatusPembayaran(r.status_pembayaran || "BELUM_LUNAS");
-                            setNotes(r.notes || "");
-                            setProofUrl(r.proof_url || "");
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          <Edit3 className="w-3 h-3" /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(r.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" /> Hapus
-                        </button>
+                        {canInputClosing && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditId(r.id);
+                                setSelectedSalesId(r.sales_id);
+                                setTransactionDate(r.transaction_date);
+                                setCustomerName(r.customer_name || "");
+                                setInstansi(r.instansi || "");
+                                setMachineType(r.machine_type || "");
+                                setCategory(r.category);
+                                setJenisTransaksi(jenis);
+                                setUnitCount(String(Math.trunc(Number(r.unit_count || 1))));
+                                setJumlahPoin(
+                                  r.jumlah_poin !== null && r.jumlah_poin !== undefined
+                                    ? String(r.jumlah_poin)
+                                    : ""
+                                );
+                                setNilaiTransaksi(Number(r.nilai_transaksi || 0));
+                                setStatusPengiriman(r.status_pengiriman || "BELUM_DIKIRIM");
+                                setStatusKontrakSewa(r.status_kontrak_sewa || "BELUM_TERIMA");
+                                setStatusPembayaran(r.status_pembayaran || "BELUM_LUNAS");
+                                setNotes(r.notes || "");
+                                setProofUrl(r.proof_url || "");
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(r.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -1,52 +1,115 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import type { SalesPerformanceRow } from "@/types/database";
+import {
+  RankingPerolehanTable,
+  type RankingSalesRowData,
+  type RegionalTotals,
+} from "@/components/sales/RankingPerolehanTable";
+
+const MONTH_OPTIONS = [
+  { value: 0, label: "Semua Bulan" },
+  { value: 1, label: "Januari" },
+  { value: 2, label: "Februari" },
+  { value: 3, label: "Maret" },
+  { value: 4, label: "April" },
+  { value: 5, label: "Mei" },
+  { value: 6, label: "Juni" },
+  { value: 7, label: "Juli" },
+  { value: 8, label: "Agustus" },
+  { value: 9, label: "September" },
+  { value: 10, label: "Oktober" },
+  { value: 11, label: "November" },
+  { value: 12, label: "Desember" },
+];
+
+interface RankingApiResp {
+  period: {
+    month_title: string;
+    updated_label: string;
+  };
+  ranking_tables: {
+    regional1: { rows: RankingSalesRowData[]; totals: RegionalTotals };
+    regional2: { rows: RankingSalesRowData[]; totals: RegionalTotals };
+    grand_total: RegionalTotals;
+  };
+}
 
 export default function RankingSalesPage() {
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
   const [regionalId, setRegionalId] = useState("");
-  const [rows, setRows] = useState<SalesPerformanceRow[]>([]);
+  const [data, setData] = useState<RankingApiResp | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const qs = regionalId ? `?regionalId=${regionalId}` : "";
-    fetch(`/api/dashboard${qs}`).then((r) => r.json()).then((d) => setRows(d.sales_performance || []));
-  }, [regionalId]);
+    setLoading(true);
+    const qs = new URLSearchParams({ year: String(year), month: String(month) });
+    if (regionalId) qs.set("regionalId", regionalId);
+    fetch(`/api/sales/manager-dashboard?${qs.toString()}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setData(d))
+      .finally(() => setLoading(false));
+  }, [month, year, regionalId]);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#0B1F3A]">Ranking Sales Otomatis</h1>
-          <p className="text-sm text-slate-500">Data live langsung dari PostgreSQL / Supabase.</p>
+          <h1 className="text-2xl font-bold text-[#0F1C2E]">Ranking Sales</h1>
+          <p className="text-sm text-slate-500">
+            Urutan ranking otomatis mengikuti konfigurasi 5 kriteria di menu Perhitungan Sales.
+          </p>
         </div>
-        <select value={regionalId} onChange={(e) => setRegionalId(e.target.value)} className="px-3 py-2 rounded-xl border bg-white text-sm">
-          <option value="">Ranking Gabungan</option>
-          <option value="1">Regional 1</option>
-          <option value="2">Regional 2</option>
-        </select>
-      </div>
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-[#0B1F3A] text-white">
-            <tr>
-              <th className="p-2.5">Rank</th><th className="p-2.5">Nama Sales</th><th className="p-2.5">Regional</th><th className="p-2.5 text-right">Call Prospek</th><th className="p-2.5 text-right">Unit</th><th className="p-2.5 text-right">Point</th><th className="p-2.5 text-right">Pencapaian</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.sales_id} className="border-b">
-                <td className="p-2.5 font-bold">#{r.rank}</td>
-                <td className="p-2.5 font-bold text-[#0B1F3A]">{r.sales_name}</td>
-                <td className="p-2.5">{r.regional_name}</td>
-                <td className="p-2.5 text-right">{r.call_prospek}</td>
-                <td className="p-2.5 text-right font-semibold">{r.unit}</td>
-                <td className="p-2.5 text-right font-extrabold text-sky-700">{r.point}</td>
-                <td className="p-2.5 text-right font-semibold text-emerald-600">{r.persentase_pencapaian}%</td>
-              </tr>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={month}
+            onChange={(e) => setMonth(Number(e.target.value))}
+            className="px-3 py-2 rounded-xl border bg-white text-sm"
+          >
+            {MONTH_OPTIONS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
             ))}
-          </tbody>
-        </table>
+          </select>
+          <select
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            className="px-3 py-2 rounded-xl border bg-white text-sm"
+          >
+            {[2024, 2025, 2026, 2027].map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <select
+            value={regionalId}
+            onChange={(e) => setRegionalId(e.target.value)}
+            className="px-3 py-2 rounded-xl border bg-white text-sm"
+          >
+            <option value="">Semua Regional</option>
+            <option value="1">Regional 1</option>
+            <option value="2">Regional 2</option>
+          </select>
+        </div>
       </div>
+
+      {loading || !data ? (
+        <div className="h-80 rounded-2xl bg-slate-200 animate-pulse" />
+      ) : (
+        <RankingPerolehanTable
+          monthTitle={data.period.month_title}
+          updatedLabel={data.period.updated_label}
+          regional1={data.ranking_tables.regional1}
+          regional2={data.ranking_tables.regional2}
+          grandTotal={data.ranking_tables.grand_total}
+          showRegional1={!regionalId || regionalId === "1"}
+          showRegional2={!regionalId || regionalId === "2"}
+        />
+      )}
     </div>
   );
 }

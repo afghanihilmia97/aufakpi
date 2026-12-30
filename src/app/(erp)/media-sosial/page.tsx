@@ -3,10 +3,11 @@
 import { uploadFileDirectToSupabase } from "@/lib/client-upload";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Share2, ExternalLink, Image as ImageIcon, X } from "lucide-react";
+import { Share2, ExternalLink, Image as ImageIcon, X, Wallet } from "lucide-react";
 import { getCached, setCached, invalidateCache } from "@/lib/client-cache";
 import { TablePaginationBar } from "@/components/ui/TablePagination";
 import { useTablePagination } from "@/hooks/useTablePagination";
+import { SocialMediaBudgetPanel } from "@/components/marketing/SocialMediaBudgetPanel";
 
 type Platform = "INSTAGRAM" | "FACEBOOK" | "TIKTOK";
 type ContentType = "REELS" | "FEED" | "STORY" | "VIDEO" | "CAROUSEL" | "LIVE";
@@ -53,6 +54,7 @@ const CONTENT_TYPES: { value: ContentType; label: string }[] = [
 ];
 
 export default function MediaSosialPage() {
+  const [activeTab, setActiveTab] = useState<"KONTEN" | "BUDGET">("KONTEN");
   const [items, setItems] = useState<SocialItem[]>([]);
   const [salesList, setSalesList] = useState<SalesOption[]>([]);
   const [viewer, setViewer] = useState<ViewerInfo | null>(null);
@@ -212,16 +214,49 @@ export default function MediaSosialPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#0B1F3A] flex items-center gap-2">
-          <Share2 className="w-6 h-6 text-sky-600" /> Media Sosial Sales
-        </h1>
-        <p className="text-sm text-slate-500">
-          Catat dan pantau task upload konten harian Sales di Instagram, Facebook, dan TikTok.
-        </p>
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0B1F3A] flex items-center gap-2">
+            <Share2 className="w-6 h-6 text-sky-600" /> Media Sosial Sales
+          </h1>
+          <p className="text-sm text-slate-500">
+            Catat task upload konten harian Sales serta pantau topup budget &amp; iklan Media Sosial per Sales.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 self-start">
+          <button
+            type="button"
+            onClick={() => setActiveTab("KONTEN")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === "KONTEN"
+                ? "bg-[#0F1C2E] text-white shadow-xs"
+                : "text-slate-600 hover:text-[#0F1C2E]"
+            }`}
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            Upload Konten Harian
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("BUDGET")}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === "BUDGET"
+                ? "bg-[#0F1C2E] text-white shadow-xs"
+                : "text-slate-600 hover:text-[#0F1C2E]"
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            Monitoring Budget &amp; Iklan per Sales
+          </button>
+        </div>
       </div>
 
-      {/* Ringkasan per Platform */}
+      {activeTab === "BUDGET" ? (
+        <SocialMediaBudgetPanel />
+      ) : (
+        <>
+          {/* Ringkasan per Platform */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="text-xs text-slate-500">Total Konten</div>
@@ -520,6 +555,8 @@ export default function MediaSosialPage() {
             )}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

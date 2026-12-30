@@ -183,13 +183,11 @@ export default function PipelinePage() {
       setRows(pJson.data || []);
       setCached("pipeline:init", { rows: pJson.data || [], sources: sJson.data || [], sales: loadedSales, viewer: loadedViewer, counts: loadedCounts, selectedId: sid });
       setLoadingRows(false);
-    } else if (loadedSales.length > 0) {
-      const firstWithData = loadedSales.find((s) => (loadedCounts[s.id] || 0) > 0) || loadedSales[0];
-      setSelectedSalesId(firstWithData.id);
-      const firstRes = await fetchPipelineForSales(firstWithData.id);
-      setCached("pipeline:init", { rows: firstRes.data || [], sources: sJson.data || [], sales: loadedSales, viewer: loadedViewer, counts: loadedCounts, selectedId: firstWithData.id });
     } else {
+      // Default Semua Sales (All Sales) untuk MANAGER_SALES, ADMIN, MANAGER_MARKETING, REGIONAL, dll
+      setSelectedSalesId("");
       setRows(pJson.data || []);
+      setCached("pipeline:init", { rows: pJson.data || [], sources: sJson.data || [], sales: loadedSales, viewer: loadedViewer, counts: loadedCounts, selectedId: "" });
       setLoadingRows(false);
     }
   }
@@ -752,10 +750,14 @@ export default function PipelinePage() {
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#0B1F3A]">Filter 1 Sales:</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0B1F3A]">Filter Sales:</span>
             {activeSalesObj ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1F3A] text-white text-xs font-semibold">
                 {activeSalesObj.name} ({activeSalesObj.sales_code}) &middot; {rows.length} data
+              </span>
+            ) : !isSalesRole ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00A8E8] text-white text-xs font-semibold">
+                Semua Sales (All Sales) &middot; {rows.length} data
               </span>
             ) : (
               <span className="text-xs text-slate-500">{viewer?.full_name || "Memuat sales..."}</span>
@@ -784,6 +786,26 @@ export default function PipelinePage() {
 
         {!isSalesRole && salesList.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSelectSales("")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                selectedSalesId === ""
+                  ? "bg-[#00A8E8] text-white border-[#00A8E8] shadow-sm"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300"
+              }`}
+            >
+              Semua Sales (All Sales)
+              <span
+                className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] ${
+                  selectedSalesId === ""
+                    ? "bg-white/20 text-white"
+                    : "bg-white text-slate-500 border border-slate-200"
+                }`}
+              >
+                {Object.values(salesCounts).reduce((a, b) => a + b, 0)}
+              </span>
+            </button>
             {visibleSalesTabs.map((s) => {
               const active = s.id === selectedSalesId;
               const cnt = salesCounts[s.id] || 0;

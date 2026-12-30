@@ -16,6 +16,7 @@ import {
   generateIncentiveBatchExcel,
   generateIncentiveBatchPdf,
 } from "@/lib/sales-documents";
+import { formatIndoDecimal } from "@/lib/sales-ranking-utils";
 
 interface IncentiveReq {
   id: string;
@@ -35,6 +36,13 @@ interface IncentiveReq {
   revision_notes: string | null;
   created_at: string;
   sales?: { id: string; name: string; sales_code: string; regional_id: number } | null;
+  transaction?: {
+    id: string;
+    transaction_date?: string | null;
+    category?: string | null;
+    unit_count?: number | null;
+    jumlah_poin?: number | null;
+  } | null;
 }
 
 interface IncentiveBatch {
@@ -54,6 +62,7 @@ const REQ_BADGE: Record<string, string> = {
   PENDING_MANAGER: "bg-amber-100 text-amber-900 border-amber-200",
   APPROVED_MANAGER: "bg-emerald-100 text-emerald-900 border-emerald-200",
   REVISION_SALES: "bg-rose-100 text-rose-800 border-rose-200",
+  REJECTED: "bg-rose-200 text-rose-900 border-rose-300",
   BATCHED: "bg-sky-100 text-sky-900 border-sky-200",
 };
 
@@ -103,7 +112,29 @@ export default function InsentifSalesPage() {
     loadData();
   }, [loadData]);
 
-  const isManager = viewerRole === "ADMIN" || viewerRole === "MANAGER_SALES";
+  const isManager =
+    viewerRole === "ADMIN" || viewerRole === "MANAGER_SALES" || viewerRole === "MANAGER_FINANCE";
+
+  async function handleManagerReject(id: string) {
+    const reason = window.prompt("Masukkan alasan penolakan claim insentif:");
+    if (!reason || reason.trim().length < 3) return;
+    setProcessing(true);
+    setStatusMsg("");
+    setErrorMsg("");
+    const res = await fetch("/api/sales/incentives", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "REJECT_MANAGER", id, revision_notes: reason.trim() }),
+    });
+    const json = await res.json();
+    setProcessing(false);
+    if (res.ok) {
+      setStatusMsg("Claim insentif ditolak.");
+      loadData();
+    } else {
+      setErrorMsg(json.error || "Gagal menolak pengajuan.");
+    }
+  }
 
   async function handleManagerApprove(id: string) {
     setProcessing(true);
@@ -204,10 +235,10 @@ export default function InsentifSalesPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#0F1C2E] flex items-center gap-2">
-            <BadgeDollarSign className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" /> Verifikasi &amp; Batch Insentif Sales
+            <BadgeDollarSign className="w-6 h-6 text-[#00A8E8]" aria-hidden="true" /> Claim Insentive
           </h1>
           <p className="text-sm text-slate-600">
-            Alur verifikasi insentif Sales Manager, revisi ke Sales, pembuatan Batch Rekap (PDF/Excel), hingga approval Regional Head &amp; HRD.
+            Daftar pengajuan claim insentif dari Data Closing Mesin, verifikasi Manager Sales &amp; Finance, hingga Batch Rekap (PDF/Excel).
           </p>
         </div>
 
@@ -340,7 +371,9 @@ export default function InsentifSalesPage() {
                         )}
                         <td className="p-2.5">
                           <div className="font-mono font-bold text-[#0F1C2E]">{r.so_number || "-"}</div>
-                          <div className="text-[10px] text-slate-500">{String(r.created_at || "").slice(0, 10)}</div>
+                          <div className="text-[10px] text-slate-500">
+                            Closing: {r.transaction?.transaction_date || String(r.created_at || "").slice(0, 10)}
+                          </div>
                         </td>
                         <td className="p-2.5 font-semibold text-[#0F1C2E]">{r.sales?.name || "-"}</td>
                         <td className="p-2.5">
@@ -348,7 +381,10 @@ export default function InsentifSalesPage() {
                           <div className="text-[11px] text-slate-500">{r.instansi || "-"}</div>
                         </td>
                         <td className="p-2.5">
-                          <span className="font-semibold">{r.jenis_transaksi}</span> ({r.unit_count} unit)
+                          <span className="font-semibold">{r.transaction?.category || r.jenis_transaksi}</span> ({r.unit_count} unit
+                          {r.transaction?.jumlah_poin !== null && r.transaction?.jumlah_poin !== undefined
+                            ? ` / ${formatIndoDecimal(Number(r.transaction.jumlah_poin))} pt`
+                            : ""})
                           <div className="text-[10px] text-slate-500">{r.machine_type || "-"}</div>
                         </td>
                         <td className="p-2.5 text-right font-extrabold text-emerald-800 tabular-nums">
@@ -378,9 +414,17 @@ export default function InsentifSalesPage() {
                                 type="button"
                                 disabled={processing}
                                 onClick={() => { setRevRow(r); setRevNotes(""); }}
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold hover:bg-amber-100 cursor-pointer"
+                              >
+                                Revisi
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processing}
+                                onClick={() => handleManagerReject(r.id)}
                                 className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-semibold hover:bg-rose-100 cursor-pointer"
                               >
-                                Perlu Perbaikan
+                                Tolak
                               </button>
                             </div>
                           )}

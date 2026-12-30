@@ -75,6 +75,7 @@ export async function GET(request: Request) {
 
   const enriched = txRows.map((r) => ({
     ...r,
+    jumlah_poin: r.jumlah_poin !== null && r.jumlah_poin !== undefined ? Number(r.jumlah_poin) : null,
     jenis_transaksi: r.jenis_transaksi || (String(r.category || "").startsWith("SEWA") ? "SEWA" : "JUAL"),
     nilai_transaksi: Number(r.nilai_transaksi || 0),
     status_pengiriman: r.status_pengiriman || "BELUM_DIKIRIM",
@@ -98,17 +99,36 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "SALES" && profile.role !== "ADMIN") {
-    return NextResponse.json({ error: "Hanya Sales dan Admin yang dapat menginput data closing mesin." }, { status: 403 });
+  if (profile.role !== "MANAGER_SALES" && profile.role !== "ADMIN") {
+    return NextResponse.json(
+      { error: "Data closing mesin hanya dapat diinput oleh Manager Sales atau Admin." },
+      { status: 403 }
+    );
   }
 
   const body = await request.json();
-  const targetSalesId = profile.role === "SALES" ? profile.sales_id : body.sales_id;
-  if (!targetSalesId) return NextResponse.json({ error: "Identitas Sales wajib diisi." }, { status: 400 });
+  const targetSalesId = body.sales_id;
+  if (!targetSalesId) return NextResponse.json({ error: "Identitas Sales wajib dipilih." }, { status: 400 });
   if (!body.transaction_date) return NextResponse.json({ error: "Tanggal closing wajib diisi." }, { status: 400 });
   if (!ALLOWED_CATS.includes(body.category)) return NextResponse.json({ error: "Kategori closing tidak valid." }, { status: 400 });
 
-  const unitCount = Math.max(1, Number(body.unit_count) || 1);
+  const rawUnit = Number(body.unit_count);
+  if (!Number.isFinite(rawUnit) || !Number.isInteger(rawUnit) || rawUnit < 1) {
+    return NextResponse.json(
+      { error: "Jumlah Unit harus berupa bilangan bulat (integer) minimal 1." },
+      { status: 400 }
+    );
+  }
+  const unitCount = Math.trunc(rawUnit);
+
+  const rawPoin = body.jumlah_poin !== undefined && body.jumlah_poin !== "" && body.jumlah_poin !== null
+    ? Number(String(body.jumlah_poin).replace(",", "."))
+    : null;
+  if (rawPoin !== null && (!Number.isFinite(rawPoin) || rawPoin < 0)) {
+    return NextResponse.json({ error: "Jumlah Poin harus berupa angka >= 0." }, { status: 400 });
+  }
+  const jumlahPoin = rawPoin !== null ? Number(rawPoin.toFixed(2)) : null;
+
   const jenisTransaksi =
     body.jenis_transaksi === "SEWA" || body.jenis_transaksi === "JUAL"
       ? body.jenis_transaksi
@@ -134,6 +154,7 @@ export async function POST(request: Request) {
     category: body.category,
     jenis_transaksi: jenisTransaksi,
     unit_count: unitCount,
+    jumlah_poin: jumlahPoin,
     nilai_transaksi: Math.max(0, Number(body.nilai_transaksi) || 0),
     status_pengiriman: body.status_pengiriman === "TERKIRIM" ? "TERKIRIM" : "BELUM_DIKIRIM",
     status_kontrak_sewa: body.status_kontrak_sewa === "SUDAH_TERIMA" ? "SUDAH_TERIMA" : "BELUM_TERIMA",

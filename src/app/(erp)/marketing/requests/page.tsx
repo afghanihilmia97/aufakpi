@@ -39,6 +39,10 @@ import {
   exportMarketingRequestsPdf,
   parseMarketingRequestsExcel,
 } from "@/lib/marketing-requests-io";
+import {
+  analyzeRequestPriority,
+  isValidHttpOrDomainUrl,
+} from "@/lib/request-priority-analyzer";
 
 const MONTH_OPTIONS = [
   { value: "01", label: "Januari" },
@@ -305,8 +309,21 @@ export default function MarketingRequestsPage() {
     }
   }
 
+  const analyzedPriority = useMemo(
+    () => analyzeRequestPriority(form.detail_request, form.category),
+    [form.detail_request, form.category]
+  );
+
   async function handleSaveForm(e: React.FormEvent) {
     e.preventDefault();
+    if (!isValidHttpOrDomainUrl(form.website_url)) {
+      setFormError("Website / URL wajib diisi dengan format domain atau URL yang valid (contoh: https://fotocopy.id).");
+      return;
+    }
+    if (!form.evidence_link.trim() || !isValidHttpOrDomainUrl(form.evidence_link)) {
+      setFormError("Bukti Link / URL wajib diisi dengan format URL atau domain yang valid (contoh: https://...).");
+      return;
+    }
     if (isMarketing && form.status === "Rejected" && !form.marketing_action_result.trim()) {
       setFormError("Alasan penolakan (Hasil Tindakan Marketing) wajib diisi jika status Rejected.");
       return;
@@ -315,7 +332,9 @@ export default function MarketingRequestsPage() {
     setFormError("");
     setToast(null);
     try {
-      const payload = editingItem ? { id: editingItem.id, ...form } : form;
+      const resolvedPriority = isMarketing ? form.priority : analyzedPriority.priority;
+      const submitBody = { ...form, priority: resolvedPriority };
+      const payload = editingItem ? { id: editingItem.id, ...submitBody } : submitBody;
       const res = await fetch("/api/marketing/requests", {
         method: editingItem ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -1093,33 +1112,64 @@ export default function MarketingRequestsPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Prioritas *
+                    {isMarketing ? "Prioritas *" : "Prioritas Otomatis (Analisa Sistem)"}
                   </label>
-                  <select
-                    value={form.priority}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, priority: e.target.value as RequestPriority }))
-                    }
-                    className="w-full h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs text-[#0F1C2E]"
-                  >
-                    {REQUEST_PRIORITIES.map((p) => (
-                      <option key={p} value={p}>
-                        {p} - {PRIORITY_META[p].description}
-                      </option>
-                    ))}
-                  </select>
+                  {isMarketing ? (
+                    <div className="space-y-1">
+                      <select
+                        value={form.priority}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, priority: e.target.value as RequestPriority }))
+                        }
+                        className="w-full h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs text-[#0F1C2E]"
+                      >
+                        {REQUEST_PRIORITIES.map((p) => (
+                          <option key={p} value={p}>
+                            {p} - {PRIORITY_META[p].description}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-500">
+                        Saran sistem:{" "}
+                        <span className="font-bold text-[#0F1C2E]">{analyzedPriority.priority}</span>{" "}
+                        &mdash; {analyzedPriority.reason}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            PRIORITY_META[analyzedPriority.priority].badgeCls
+                          }`}
+                        >
+                          {analyzedPriority.priority}
+                        </span>
+                        <span className="text-[11px] text-slate-600 font-medium">
+                          {PRIORITY_META[analyzedPriority.priority].description}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Alasan: {analyzedPriority.reason}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Bukti Link URL (Opsional)
+                    Bukti Link / URL *
                   </label>
                   <input
                     type="text"
+                    required
                     value={form.evidence_link}
                     onChange={(e) => setForm((f) => ({ ...f, evidence_link: e.target.value }))}
-                    placeholder="https://..."
+                    placeholder="https://... (wajib diisi)"
                     className="w-full h-9 px-3 rounded-xl border border-slate-300 text-xs text-[#0F1C2E]"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Wajib menyertakan link halaman / bukti URL terkait temuan.
+                  </p>
                 </div>
               </div>
 

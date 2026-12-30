@@ -48,14 +48,14 @@ async function notifyRoles(
 export async function GET() {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!["ADMIN", "MANAGER_SALES", "SALES", "REGIONAL_1", "REGIONAL_2", "HRD"].includes(profile.role)) {
+  if (!["ADMIN", "MANAGER_SALES", "MANAGER_FINANCE", "STAFF_FINANCE", "SALES", "REGIONAL_1", "REGIONAL_2", "HRD"].includes(profile.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const admin = getAdminSupabase();
   let reqQuery = admin
     .from("sales_incentive_requests")
-    .select("*, sales:sales_id(id, name, sales_code, regional_id, user_id)")
+    .select("*, sales:sales_id(id, name, sales_code, regional_id, user_id), transaction:transaction_id(id, transaction_date, category, unit_count, jumlah_poin)")
     .order("created_at", { ascending: false })
     .limit(1000);
 
@@ -129,40 +129,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Tidak dapat mengajukan insentif untuk closing milik Sales lain." }, { status: 403 });
   }
 
-  // Eligibility Gate Ketat di Server
   const jenis = tx.jenis_transaksi || (String(tx.category || "").startsWith("SEWA") ? "SEWA" : "JUAL");
-  if (tx.status_pengiriman !== "TERKIRIM") {
-    return NextResponse.json(
-      { error: "Syarat belum terpenuhi: Status Pengiriman unit harus TERKIRIM terlebih dahulu." },
-      { status: 400 }
-    );
-  }
-  if (jenis === "SEWA" && tx.status_kontrak_sewa !== "SUDAH_TERIMA") {
-    return NextResponse.json(
-      { error: "Syarat belum terpenuhi: Untuk transaksi SEWA, Status Kontrak Sewa harus SUDAH_TERIMA." },
-      { status: 400 }
-    );
-  }
-  if (jenis === "JUAL" && tx.status_pembayaran !== "LUNAS") {
-    return NextResponse.json(
-      { error: "Syarat belum terpenuhi: Untuk transaksi JUAL, Status Pembayaran harus LUNAS." },
-      { status: 400 }
-    );
-  }
 
   const { data: existing } = await admin
     .from("sales_incentive_requests")
     .select("id, status")
-    .eq("transaction_id", txId)
+    .or(`transaction_id.eq.${txId},closing_id.eq.${txId}`)
     .maybeSingle();
 
   const salesObj = tx.sales as unknown as { name?: string } | null;
 
   let savedRow;
   if (existing) {
-    if (existing.status !== "REVISION_SALES") {
+    if (existing.status !== "REVISION_SALES" && existing.status !== "REJECTED") {
       return NextResponse.json(
-        { error: `Pengajuan insentif untuk transaksi ini sudah ada dengan status ${existing.status}.` },
+        { error: `Pengajuan claim insentif untuk transaksi ini sudah ada (${existing.status}).` },
         { status: 409 }
       );
     }
@@ -170,6 +151,7 @@ export async function POST(request: Request) {
       .from("sales_incentive_requests")
       .update({
         incentive_amount: incentiveAmount,
+        nilai_insentif: incentiveAmount,
         notes: notes || null,
         status: "PENDING_MANAGER",
         revision_notes: null,
@@ -187,8 +169,12 @@ export async function POST(request: Request) {
     const { data: inserted, error } = await admin
       .from("sales_incentive_requests")
       .insert({
+        closing_id: tx.id,
         transaction_id: tx.id,
         sales_id: tx.sales_id,
+        sales_user_id: profile.id,
+        sales_name: salesObj?.name || profile.full_name,
+        client_name: tx.instansi || tx.customer_name || null,
         so_number: soNo,
         customer_name: tx.customer_name || null,
         instansi: tx.instansi || null,
@@ -196,6 +182,7 @@ export async function POST(request: Request) {
         machine_type: tx.machine_type || null,
         unit_count: tx.unit_count || 1,
         nilai_transaksi: Number(tx.nilai_transaksi || 0),
+        nilai_insentif: incentiveAmount,
         incentive_amount: incentiveAmount,
         notes: notes || null,
         status: "PENDING_MANAGER",
@@ -231,20 +218,20 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const profile = await getSessionProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!["ADMIN", "MANAGER_SALES"].includes(profile.role)) {
-    return NextResponse.json({ error: "Hanya Manager Sales atau Admin yang dapat memverifikasi / membuat batch insentif." }, { status: 403 });
+  if (!["ADMIN", "MANAGER_SALES", "MANAGER_FINANCE"].includes(profile.role)) {
+    return NextResponse.json({ error: "Hanya Manager Sales, Finance, atau Admin yang dapat memverifikasi / membuat batch insentif." }, { status: 403 });
   }
 
   const body = await request.json();
   const action = String(body?.action || "");
   const admin = getAdminSupabase();
 
-  if (action === "APPROVE_MANAGER" || action === "REVISION_SALES") {
+  if (action === "APPROVE_MANAGER" || action === "REVISION_SALES" || action === "REJECT_MANAGER") {
     const id = typeof body?.id === "string" ? body.id : "";
     const revisionNotes = typeof body?.revision_notes === "string" ? body.revision_notes.trim() : "";
     if (!id) return NextResponse.json({ error: "ID pengajuan wajib diisi." }, { status: 400 });
-    if (action === "REVISION_SALES" && revisionNotes.length < 3) {
-      return NextResponse.json({ error: "Catatan revisi wajib diisi saat mengembalikan ke Sales." }, { status: 400 });
+    if ((action === "REVISION_SALES" || action === "REJECT_MANAGER") && revisionNotes.length < 3) {
+      return NextResponse.json({ error: "Catatan wajib diisi saat meminta revisi atau menolak." }, { status: 400 });
     }
 
     const { data: reqRow } = await admin
@@ -254,12 +241,17 @@ export async function PATCH(request: Request) {
       .maybeSingle();
     if (!reqRow) return NextResponse.json({ error: "Pengajuan insentif tidak ditemukan." }, { status: 404 });
 
-    const nextStatus = action === "APPROVE_MANAGER" ? "APPROVED_MANAGER" : "REVISION_SALES";
+    const nextStatus =
+      action === "APPROVE_MANAGER"
+        ? "APPROVED_MANAGER"
+        : action === "REJECT_MANAGER"
+          ? "REJECTED"
+          : "REVISION_SALES";
     const { data: updated, error } = await admin
       .from("sales_incentive_requests")
       .update({
         status: nextStatus,
-        revision_notes: action === "REVISION_SALES" ? revisionNotes : null,
+        revision_notes: action === "APPROVE_MANAGER" ? null : revisionNotes,
         verified_by: profile.id,
         verified_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

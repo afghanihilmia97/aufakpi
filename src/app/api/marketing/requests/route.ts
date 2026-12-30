@@ -10,6 +10,10 @@ import {
   type MarketingRequestItem,
   type MarketingRequestsResponse,
 } from "@/lib/marketing-requests";
+import {
+  analyzeRequestPriority,
+  isValidHttpOrDomainUrl,
+} from "@/lib/request-priority-analyzer";
 import type { UserRole } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -211,8 +215,27 @@ export async function POST(request: NextRequest) {
     }
 
     const d = parsed.data;
+    if (!isValidHttpOrDomainUrl(d.website_url)) {
+      return NextResponse.json(
+        { error: "Website / URL tidak valid. Gunakan domain atau URL (contoh: https://fotocopy.id)." },
+        { status: 400 }
+      );
+    }
+    const evidenceLinkClean = String(d.evidence_link || "").trim();
+    if (!evidenceLinkClean || !isValidHttpOrDomainUrl(evidenceLinkClean)) {
+      return NextResponse.json(
+        { error: "Bukti Link / URL wajib diisi dengan format URL atau domain yang valid." },
+        { status: 400 }
+      );
+    }
+
     const isSalesOnly = profile.role === "SALES";
     const resolvedStatus = isMarketing ? d.status || "Open" : "Open";
+    const normalizedCat = normalizeCategory(d.category);
+    const analyzed = analyzeRequestPriority(d.detail_request, normalizedCat);
+    const resolvedPriority = isMarketing
+      ? d.priority || analyzed.priority
+      : analyzed.priority;
 
     if (resolvedStatus === "Rejected" && !d.marketing_action_result) {
       return NextResponse.json(
@@ -243,10 +266,10 @@ export async function POST(request: NextRequest) {
         pic_sales_id: profile.id,
         pic_sales_name: picSalesName,
         website_url: d.website_url,
-        category: normalizeCategory(d.category),
+        category: normalizedCat,
         detail_request: d.detail_request,
-        priority: d.priority,
-        evidence_link: d.evidence_link || null,
+        priority: resolvedPriority,
+        evidence_link: evidenceLinkClean,
         evidence_screenshot_url: d.evidence_screenshot_url || null,
         status: resolvedStatus,
         pic_marketing_id: isMarketing && picMarketingName ? profile.id : null,
@@ -360,7 +383,12 @@ export async function PATCH(request: NextRequest) {
       }
       if (body.website_url !== undefined) {
         const u = String(body.website_url || "").trim();
-        if (u.length < 2) return NextResponse.json({ error: "Website / URL wajib diisi." }, { status: 400 });
+        if (!isValidHttpOrDomainUrl(u)) {
+          return NextResponse.json(
+            { error: "Website / URL wajib diisi dengan format URL atau domain yang valid." },
+            { status: 400 }
+          );
+        }
         salesUpdates.website_url = u.slice(0, 500);
       }
       if (body.category !== undefined) {
@@ -371,11 +399,20 @@ export async function PATCH(request: NextRequest) {
         if (d.length < 3) return NextResponse.json({ error: "Detail Temuan wajib diisi." }, { status: 400 });
         salesUpdates.detail_request = d.slice(0, 3000);
       }
-      if (body.priority !== undefined) {
-        salesUpdates.priority = normalizePriority(String(body.priority));
-      }
+      // Prioritas dihitung otomatis oleh sistem dari kategori & detail temuan untuk Sales
+      const effectiveDetail = String(salesUpdates.detail_request ?? existing.detail_request ?? "");
+      const effectiveCat = String(salesUpdates.category ?? existing.category ?? "Other");
+      salesUpdates.priority = analyzeRequestPriority(effectiveDetail, effectiveCat).priority;
+
       if (body.evidence_link !== undefined) {
-        salesUpdates.evidence_link = body.evidence_link ? String(body.evidence_link).trim().slice(0, 1000) : null;
+        const ev = String(body.evidence_link || "").trim();
+        if (!ev || !isValidHttpOrDomainUrl(ev)) {
+          return NextResponse.json(
+            { error: "Bukti Link / URL wajib diisi dengan format URL atau domain yang valid." },
+            { status: 400 }
+          );
+        }
+        salesUpdates.evidence_link = ev.slice(0, 1000);
       }
       if (body.evidence_screenshot_url !== undefined) {
         salesUpdates.evidence_screenshot_url = body.evidence_screenshot_url

@@ -126,7 +126,7 @@ const SALES_MKT_GROUPS: NavGroup[] = [
       { href: "/media-sosial", label: "Media Sosial", icon: Share2, roles: ["ADMIN", "MANAGER_SALES", "MARKETING", "SALES"] },
       { href: "/visit-canvasing", label: "Schedule Tugas Visit", icon: MapPin, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/closing-mesin", label: "Closing Mesin", icon: Printer, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
-      { href: "/insentif-sales", label: "Verifikasi & Batch Insentif", icon: BadgeDollarSign, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
+      { href: "/insentif-sales", label: "Claim Insentive", icon: BadgeDollarSign, roles: ["ADMIN", "MANAGER_SALES", "SALES"] },
       { href: "/ranking-sales", label: "Ranking Sales", icon: Trophy, roles: ["ADMIN", "MANAGER_SALES", "MANAGER_MARKETING", "MARKETING", "SALES"] },
       { href: "/approval-center", label: "Antrean Approval", icon: ClipboardCheck, roles: ["ADMIN", "MANAGER_SALES"] },
       { href: "/sales", label: "Sales", icon: Users, roles: ["ADMIN", "MANAGER_SALES"] },
